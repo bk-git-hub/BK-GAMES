@@ -15,6 +15,8 @@ export type ListRacingRaceResultsInput = {
   tableCode: string;
   from?: Date;
   to?: Date;
+  // Leave out races whose finish is still ahead of this moment.
+  finishedBefore?: Date;
   limit?: number;
 };
 
@@ -69,6 +71,12 @@ export async function listRacingRaceResults(
 
   if (input.to) {
     conditions.push(sql`${raceDate} < ${input.to}`);
+  }
+
+  if (input.finishedBefore) {
+    conditions.push(
+      sql`${racingRaces.finishedAt} is not null and ${racingRaces.finishedAt} <= ${input.finishedBefore}`,
+    );
   }
 
   const races = await db

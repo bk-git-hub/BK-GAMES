@@ -100,17 +100,25 @@ const mainRacingTableValues = {
 export async function ensureMainRacingSeed(): Promise<MainRacingSeedResult> {
   return db.transaction(async (tx) => {
     const table = await ensureMainRacingTable(tx);
-    const horses = [];
-
-    for (const horse of MAIN_RACING_HORSES) {
-      horses.push(await ensureRacingHorse(tx, horse));
-    }
+    const horses = await ensureRacingHorsesInTransaction(tx);
 
     return {
       table,
       horses,
     };
   });
+}
+
+export async function ensureRacingHorsesInTransaction(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+) {
+  const horses = [];
+
+  for (const horse of MAIN_RACING_HORSES) {
+    horses.push(await ensureRacingHorse(tx, horse));
+  }
+
+  return horses;
 }
 
 export async function getRacingTableByCode(tableCode: string) {

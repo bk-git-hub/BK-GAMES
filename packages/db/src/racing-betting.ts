@@ -1432,7 +1432,7 @@ function buildCancelRefundWalletMutationInput(
   };
 }
 
-async function insertRacingAction(
+export async function insertRacingAction(
   tx: WalletMutationTransaction,
   input: {
     raceId: string;

@@ -1422,6 +1422,8 @@ export const racingTables = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     code: text("code").notNull(),
     name: text("name").notNull(),
+    // Set on a player's private single-player table; null on shared tables.
+    ownerUserId: text("owner_user_id").references(() => authUsers.id),
     status: text("status").default("OPEN").notNull(),
     fieldSize: integer("field_size").default(6).notNull(),
     minBet: pointAmount("min_bet").notNull(),
@@ -1450,6 +1452,9 @@ export const racingTables = pgTable(
   },
   (table) => [
     uniqueIndex("racing_tables_code_unique").on(table.code),
+    uniqueIndex("racing_tables_owner_user_unique")
+      .on(table.ownerUserId)
+      .where(sql`${table.ownerUserId} is not null`),
     index("racing_tables_status_idx").on(table.status),
     check(
       "racing_tables_code_not_empty",
@@ -1550,6 +1555,8 @@ export const racingRaces = pgTable(
       .default(emptyJsonArray)
       .notNull(),
     runtimeSnapshot: jsonb("runtime_snapshot").$type<JsonObject>(),
+    // Client command that created a single-player race; makes the start retry-safe.
+    startCommandId: text("start_command_id"),
     createdAt: now(),
     updatedAt: updatedAt(),
   },
@@ -1559,6 +1566,9 @@ export const racingRaces = pgTable(
       table.tableId,
       table.raceNo,
     ),
+    uniqueIndex("racing_races_table_start_command_unique")
+      .on(table.tableId, table.startCommandId)
+      .where(sql`${table.startCommandId} is not null`),
     index("racing_races_table_scheduled_start_idx").on(
       table.tableId,
       table.scheduledStartAt,

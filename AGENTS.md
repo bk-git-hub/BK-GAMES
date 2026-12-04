@@ -4,11 +4,11 @@ Keep this file concise and current. It contains repository-wide guidance only; t
 
 ## Repository Map
 
-- `apps/web`: Next.js UI, web routes, and frontend-only state.
-- `apps/game-server`: NestJS authentication bridge and authoritative real-time game server.
+- `apps/web`: Next.js UI, web routes, BK Derby's API route handlers, and frontend-only state.
+- `apps/game-server`: NestJS authentication bridge and authoritative real-time server for the dormant card games; BK Derby does not use it.
 - `packages/db`: Drizzle schema, migrations, wallet, ledger, rewards, betting, and settlement.
 - `packages/game-engine`: Pure game rules and deterministic simulations.
-- `packages/shared`: Public cross-app types, socket contracts, and the deterministic race simulation used for live results.
+- `packages/shared`: Public cross-app types, the BK Derby HTTP contract, card-game socket contracts, and the deterministic race simulation that settles each race and drives its replay.
 - `docs`: Architecture, domain specifications, implementation decisions, and operational reports.
 - `private`: Personal reference material; never treat it as implementation authority or commit it.
 
@@ -19,9 +19,9 @@ Read only the documents relevant to the task:
 - Cross-cutting architecture: `docs/02_ARCHITECTURE.md`
 - Security-critical implementation decisions: `docs/11_AI_AGENT_IMPLEMENTATION_DECISIONS.md`
 - Database and wallet: `packages/db/src/schema.ts` (all tables, including racing), `docs/06_POINT_WALLET.md`; `docs/05_DATABASE_SCHEMA.md` is a blackjack-era draft
-- Socket contracts: `packages/shared/src/socket-events.ts` (all namespaces, including racing); `docs/04_SOCKET_EVENTS.md` is a blackjack-only draft
+- Socket contracts: `packages/shared/src/socket-events.ts` (blackjack and baccarat; racing has no socket namespace); `docs/04_SOCKET_EVENTS.md` is a blackjack-only draft
 - HTTP APIs and admin behavior: `docs/07_API_SPEC.md`, `docs/08_ADMIN_SPEC.md`
-- Horse racing (BK Derby, the only live game): `docs/15_HORSE_RACING_BACKEND_SPEC.md` (pre-implementation spec)
+- Horse racing (BK Derby, the only live game, single-player over HTTP): `packages/db/src/racing-solo.ts`, `packages/shared/src/racing-solo.ts`, `apps/web/src/lib/racing-solo.ts`, and the route handlers under `apps/web/src/app/api/racing/solo`; `docs/15_HORSE_RACING_BACKEND_SPEC.md` is the pre-implementation multiplayer spec
 - Dormant card games (blackjack, baccarat; off unless `CARD_GAMES_ENABLED=true`): `docs/archive/card-games/00_INDEX.md`
 - Boxing: `docs/16_BOXING_BACKEND_SPEC.md`
 - Deployment: `docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md`

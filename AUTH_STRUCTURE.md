@@ -1,6 +1,6 @@
 # BK Games Authentication Structure
 
-Last updated: 2026-10-01
+Last updated: 2026-12-04
 
 This document explains how Better Auth is wired into BK Games and what is intentionally left for later work.
 
@@ -35,8 +35,8 @@ Implemented now:
 - Transaction-safe wallet mutation helper in `@bk-games/db`.
 - Root `.env` loading for package-level Drizzle commands and DB client usage.
 - Daily reward claim through a server action on the home page.
-- Short-lived game token issued by `POST /api/game-token` and verified by the game server.
-- Socket.IO client wiring on the racing screen that requests the game token and sends it in the handshake.
+- BK Derby route handlers under `/api/racing/solo` that read the Better Auth session server-side and take every ticket's user id from it.
+- Short-lived game token issued by `POST /api/game-token` and verified by the game server, for the card-game sockets.
 - Admin role check in `@bk-games/db` for the admin point adjustment route.
 
 Not implemented yet:
@@ -108,8 +108,11 @@ Game token bridge:
 - `apps/web/src/app/api/game-token/route.ts`
 - `apps/game-server/src/auth/game-token.service.ts`
 - `apps/game-server/src/auth/socket-auth.guard.ts` (provided by AuthModule; not currently applied by any gateway)
-- `apps/game-server/src/racing/racing.gateway.ts`
-- `apps/game-server/src/racing/racing-bets.controller.ts`
+
+BK Derby session use:
+
+- `apps/web/src/lib/racing-solo.ts`
+- `apps/web/src/app/api/racing/solo/`
 
 Dev database:
 
@@ -153,7 +156,19 @@ Dev database:
 
 The browser never sends the `userId` used for bootstrap. The user id comes from the trusted server-side Better Auth session.
 
+### BK Derby Requests
+
+1. The browser calls the route handlers under `/api/racing/solo` with its Better Auth session cookie. No game token is involved.
+2. Each route handler reads the session server-side with `auth.api.getSession`.
+3. `GET /api/racing/solo` answers a guest with the lineup, limits, and timings only. For a signed-in user it calls `ensureUserGameAccount` and adds the wallet balance and race state.
+4. Starting a race and reading race or ticket history require a session. Without one, the route answers `401`.
+5. The user id passed to `startSoloRacingRace` comes from the session, never from the request body.
+
+Guests run practice races in the browser, which need no session and touch no points.
+
 ### Game Token For Socket.IO
+
+Only the card-game sockets use a game token, and the card games are off unless `CARD_GAMES_ENABLED=true`.
 
 1. The authenticated browser calls `POST /api/game-token`.
 2. The Next.js route reads the Better Auth session server-side.
@@ -161,11 +176,7 @@ The browser never sends the `userId` used for bootstrap. The user id comes from 
 4. The route signs a short-lived HS256 game token with `GAME_TOKEN_SECRET`.
 5. The Socket.IO client sends the token in `handshake.auth.token`.
 6. The NestJS game server verifies issuer, audience, expiration, signature, user id, nickname, and role.
-7. Point-changing socket commands, such as `bet:place` on the `/racing` namespace, use the verified token identity instead of browser-supplied `userId`.
-
-Watching a race does not require a token. `table:join` without a token joins as a guest viewer, and a guest cannot issue a ticket.
-
-The ticket history API (`GET /racing/bets`) takes the same game token as a bearer token.
+7. Point-changing socket commands on the card-game namespaces use the verified token identity instead of browser-supplied `userId`.
 
 The game-server dev fallback is disabled by default. It only accepts handshake/query identity when `GAME_SOCKET_DEV_AUTH=true`.
 
@@ -203,6 +214,7 @@ The value is the architecture:
 - Auth data stays in our PostgreSQL database.
 - Drizzle keeps schema and query types close to the rest of the backend.
 - Next.js owns login/session routes.
+- Next.js route handlers, such as BK Derby's, read the session directly.
 - The NestJS game server validates user identity through a controlled boundary, the game token, instead of owning browser login.
 - Authorization remains application-specific and can be enforced around wallet, table, and admin actions.
 
@@ -234,9 +246,9 @@ The database package now includes the first real wallet authorization boundary f
 
 The game server now has a trusted Socket.IO identity bridge using short-lived game tokens. Socket commands should use the verified token identity, not browser payload user ids.
 
-Ticket placement on the `/racing` namespace uses the verified socket identity and never accepts a browser-supplied user id for the wallet debit.
+BK Derby ticket placement takes the user id from the Better Auth session read in the route handler and never accepts a browser-supplied user id for the wallet debit.
 
-Daily rewards are claimed through a server action on the home page, which reads the Better Auth session server-side. Payouts and refunds are applied by the server during settlement and are never triggered by a client command.
+Daily rewards are claimed through a server action on the home page, which reads the Better Auth session server-side. Payouts and refunds are computed and applied by the server during settlement, and no client command names a payout or refund amount. In BK Derby, settlement runs in the same transaction as the start request.
 
 Admin point adjustment checks the caller's `user_profiles.role` inside the same transaction as the adjustment.
 

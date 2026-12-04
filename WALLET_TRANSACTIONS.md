@@ -1,6 +1,6 @@
 # BK Games Wallet Transactions
 
-Last updated: 2026-10-01
+Last updated: 2026-12-04
 
 This document explains the current wallet mutation helper and the flows built on it.
 
@@ -17,6 +17,7 @@ Implemented helper:
 - `packages/db/src/wallet-transactions.ts`
 - `packages/db/src/daily-rewards.ts`
 - `packages/db/src/racing-betting.ts`
+- `packages/db/src/racing-solo.ts`
 - Exported from `@bk-games/db`
 
 ## Current Scope
@@ -35,6 +36,8 @@ Implemented:
 - Daily reward smoke script: `pnpm --filter @bk-games/db smoke:daily-reward`
 - Racing ticket placement, settlement, and cancellation refund helpers: `packages/db/src/racing-betting.ts`
 - Racing wallet smoke script: `pnpm --filter @bk-games/db smoke:racing-wallet`
+- Single-player race start that places the slip, draws the seed, and settles in one transaction: `packages/db/src/racing-solo.ts`
+- Single-player racing smoke script: `pnpm --filter @bk-games/db smoke:racing-solo`
 - Admin point adjustment helper and API route: `packages/db/src/admin.ts`, `POST /api/admin/users/[userId]/points/adjust`
 
 Not implemented yet:
@@ -50,6 +53,7 @@ claimDailyReward(input);
 placeRacingBet(input);
 settleRacingRace(input);
 cancelRacingRace(input);
+startSoloRacingRace(input);
 ```
 
 Important input fields:
@@ -144,6 +148,22 @@ racing:cancel:{raceId}:{betId}
 
 Losing tickets do not create a settlement ledger row. Calling settlement or cancellation again for a finished race returns the stored result instead of moving points twice.
 
+Single-player BK Derby runs all three steps in one transaction, using the `InTransaction` variants of the same helpers:
+
+```text
+startSoloRacingRace
+  lock the player's private racing table
+  return the stored race if this commandId already started one
+  lock wallet row and check the slip's total against available balance
+  create the race and its entries
+  for each ticket: placeRacingBetInTransaction (BET)
+  draw a random seed and run the race simulation
+  settleRacingRaceInTransaction (PAYOUT for each winner)
+    or cancelRacingRaceInTransaction (CANCEL_REFUND) when no seed finishes in time
+```
+
+The start's `commandId` is unique per private table (`racing_races.start_command_id`), and ticket `n` on the slip uses `{commandId}:{n}` in its `racing:bet` key. A retry with the same `commandId` returns the stored race without moving points; the same `commandId` with different tickets fails with `IDEMPOTENCY_CONFLICT`. If any ticket is refused, the whole start rolls back.
+
 ## Why Existing Ledger Is Checked Twice
 
 Two identical requests can arrive at almost the same time.
@@ -198,6 +218,7 @@ Run:
 pnpm --filter @bk-games/db smoke:wallet
 pnpm --filter @bk-games/db smoke:daily-reward
 pnpm --filter @bk-games/db smoke:racing-wallet
+pnpm --filter @bk-games/db smoke:racing-solo
 ```
 
 The wallet smoke script creates a temporary user, profile, and wallet, then checks:
@@ -258,6 +279,18 @@ The racing wallet smoke script checks:
 - Settlement pays each winning ticket once, pays nothing for a losing ticket, and is idempotent when repeated.
 - Cancelling a second race refunds its ticket once, and repeating the cancellation is idempotent.
 - Final balance is `31070` after a `10000` grant, with `18` ledger rows.
+- Temporary test data is deleted afterward.
+
+The single-player racing smoke script checks:
+
+- A start places the slip and settles it: the balance moves by the payout minus the stake, with one `BET` row per ticket and one `PAYOUT` row per winning ticket.
+- Replaying the race from its seed lands on the settled finish order.
+- Retrying a start with the same `commandId` charges once, including a retry that races the original.
+- Reusing a `commandId` with different tickets fails with `IDEMPOTENCY_CONFLICT`; a wrong selection count or a stake under the minimum is refused.
+- A slip that costs more than the wallet holds, or holds a ticket over the stake limit, is refused as a whole, leaving the wallet and the race count unchanged.
+- While the race is on screen, the state returns it with its seed; afterwards it appears in race and ticket history.
+- Each player has a private table, so another player starts from race 1.
+- Concurrent starts by one player are serialized on the private table.
 - Temporary test data is deleted afterward.
 
 ## Next Work

@@ -1,8 +1,8 @@
 # BK Derby Web
 
-Next.js frontend for BK Derby. The workspace package is named `web` and lives in the `bk-games` repository.
+Next.js frontend and API for BK Derby. The workspace package is named `web` and lives in the `bk-games` repository.
 
-This app owns the public home page, auth screens, the BK Derby race screen, and web-facing API routes such as Better Auth and `POST /api/game-token`.
+This app owns the public home page, auth screens, the BK Derby race screen, and its API: Better Auth, the BK Derby route handlers under `/api/racing/solo`, and `POST /api/game-token` for the card-game sockets.
 
 ## Current Routes
 
@@ -11,18 +11,21 @@ This app owns the public home page, auth screens, the BK Derby race screen, and 
 | `/` | Home page: entry to BK Derby plus a guest/login-aware daily reward and wallet panel | Public; login required to claim |
 | `/auth` | Sign in and sign up | Public |
 | `/lobby` | Legacy redirect to `/` | Public |
-| `/racing/bk-derby` | BK Derby race screen | Public to watch; login and the game server required to issue a ticket |
+| `/racing/bk-derby` | BK Derby race screen | Public for practice races; login required for point tickets |
 
 ## BK Derby Screen
 
-`/racing/bk-derby` renders what the game server broadcasts:
+`/racing/bk-derby` is single-player. The player fills a ticket slip and presses start, and the race runs on this page:
 
-- Live track driven by `table:state` and `table:event` on the `/racing` Socket.IO namespace
-- Ticket window for the seven ticket types, with the stake limits sent by the server
-- Race history, horse records, and the signed-in user's ticket history
-- Wallet balance updated from private `wallet:updated` events
+- Ticket slip for the seven ticket types, up to ten tickets per race, with the stake limits from `GET /api/racing/solo`
+- Start button: `POST /api/racing/solo/races` places the tickets, settles the race, and returns its seed
+- Track that replays the shared deterministic simulation from that seed on a clock aligned to the server time
+- Race history, horse records, and the signed-in user's ticket history from `GET /api/racing/solo/races` and `GET /api/racing/solo/bets`
+- Wallet balance from the API responses, holding back a payout until the race finishes on screen
 
-Guests connect without a token and can watch. A signed-in user requests a short-lived token from `POST /api/game-token` and sends it in the socket handshake. If the socket is not connected, the screen falls back to polling `GET /racing/tables` on the game server.
+The page renders the first state on the server and asks again after mounting. Guests, and players who start with an empty slip, run practice races: the browser draws the seed, and nothing touches points or the database.
+
+The race model, request shapes, and settlement steps are in the [repository README](../../README.md#race-model).
 
 ## Local Development
 
@@ -54,12 +57,13 @@ corepack pnpm --filter web build
 
 The public home page should render without requiring the game server.
 
-Authenticated or ticket flows require the relevant backend pieces:
+BK Derby needs only this app and PostgreSQL:
 
 - Better Auth session routes
-- PostgreSQL-backed auth/wallet data
-- `POST /api/game-token`
-- `NEXT_PUBLIC_GAME_SERVER_URL` for Socket.IO and game-server REST calls
+- PostgreSQL-backed auth, wallet, and racing data
+- The BK Derby route handlers under `/api/racing/solo`
+
+The card games, which are off unless `CARD_GAMES_ENABLED=true`, also need `POST /api/game-token` and the game server at `NEXT_PUBLIC_GAME_SERVER_URL`.
 
 ## Vercel Notes
 
@@ -71,8 +75,8 @@ Minimum production environment variables for a working authenticated deployment:
 DATABASE_URL
 BETTER_AUTH_SECRET
 BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL
-GAME_TOKEN_SECRET
-NEXT_PUBLIC_GAME_SERVER_URL
 ```
 
-`NEXT_PUBLIC_GAME_SERVER_URL` should be the game-server origin only. Do not include `/racing` in that value.
+Run the functions next to the database. A race start makes several queries in one transaction, so every round trip counts. With the Neon database in Singapore (`ap-southeast-1`), set the project's function region to Singapore (`sin1`).
+
+Only when the card games are on, also set `CARD_GAMES_ENABLED=true`, `GAME_TOKEN_SECRET`, and `NEXT_PUBLIC_GAME_SERVER_URL`. `NEXT_PUBLIC_GAME_SERVER_URL` should be the game-server origin only, without a Socket.IO namespace.

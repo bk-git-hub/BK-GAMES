@@ -27,7 +27,7 @@ Boxing은 현재 visible game list, web route, game-server module, DB transactio
 | `09_INITIAL_SETUP.md` | 프로젝트 생성 순서 (historical) |
 | `10_FIRST_TASKS.md` | 첫 작업/커밋 단위 (historical) |
 | `11_AI_AGENT_IMPLEMENTATION_DECISIONS.md` | AI 에이전트용 확정 구현 기준 |
-| `15_HORSE_RACING_BACKEND_SPEC.md` | 실시간 경마(BK Derby) 백엔드 구현 사양 |
+| `15_HORSE_RACING_BACKEND_SPEC.md` | 구현 전에 쓴 멀티플레이 경마(BK Derby) 백엔드 설계 사양. 지금의 BK Derby는 싱글플레이 |
 | `16_BOXING_BACKEND_SPEC.md` | archived/future 복싱 백엔드 사양, 현재 활성 게임 아님 |
 | `17_BACKEND_TECHNICAL_OVERVIEW.md` | 현재 백엔드 구조/기술 선택/포트폴리오 설명 기준 (경마 전용) |
 | `18_BACKEND_DEPLOYMENT_CHECKLIST.md` | 백엔드 배포 전 환경변수/DB 초기화/검증 체크리스트 |
@@ -35,7 +35,7 @@ Boxing은 현재 visible game list, web route, game-server module, DB transactio
 | `20_PPR_PERFORMANCE_BASELINE.md` | PPR 적용 전·중간 성능 기준선 측정 |
 | `21_PPR_FINAL_PERFORMANCE_REPORT.md` | PPR 최종 성능 보고서 |
 
-`02`, `04`~`11`은 첫 테이블 게임이었던 블랙잭을 예시로 쓴 초기 문서다. 서버 권위, 지갑/원장 멱등성, 환불 규칙은 경마에도 그대로 적용된다. `15_HORSE_RACING_BACKEND_SPEC.md`는 구현 전에 쓴 경마 설계 스펙이고, 실제 구현과 다른 부분은 코드와 `17_BACKEND_TECHNICAL_OVERVIEW.md`가 우선한다.
+`02`, `04`~`11`은 첫 테이블 게임이었던 블랙잭을 예시로 쓴 초기 문서다. 서버 권위, 지갑/원장 멱등성, 환불 규칙은 경마에도 그대로 적용된다. `15_HORSE_RACING_BACKEND_SPEC.md`는 구현 전에 쓴 멀티플레이 경마 설계 스펙이고, 지금의 BK Derby는 싱글플레이다. 실제 구현과 다른 부분은 코드와 `17_BACKEND_TECHNICAL_OVERVIEW.md`가 우선한다.
 
 `private/` 폴더의 문서는 개인 참고용이다.
 구현 에이전트는 `docs/` 문서와 `11_AI_AGENT_IMPLEMENTATION_DECISIONS.md`를 기준으로 작업한다.
@@ -62,15 +62,15 @@ Boxing은 현재 visible game list, web route, game-server module, DB transactio
 ## 현재 방향
 
 ```text
-Next.js 단일 풀스택 앱으로 시작하지 않는다.
-Next.js web + 별도 NestJS realtime game-server 구조로 시작한다.
+BK Derby는 Next.js web(route handler)과 PostgreSQL만으로 운영한다.
+NestJS realtime game-server는 기본값으로 꺼진 카드 게임에만 쓴다.
 ```
 
 이유:
 
-- 실시간 게임은 서버가 타이머와 진행 상태를 계속 쥐고 있어야 하기 때문 (처음 이 결정을 내릴 때의 기준은 첫 게임이었던 실시간 멀티플레이 블랙잭이었고, 경마의 스케줄/틱 방송에도 같은 이유가 적용된다)
-- 테이블/라운드/타이머/재접속/동시성 관리가 필요하기 때문
-- Next/Vercel 단독 구조는 WebSocket 게임 서버 역할에 적합하지 않고, NestJS Gateway 구조가 실시간 테이블 도메인 분리에 적합하기 때문
+- 프로젝트는 Next.js web + 별도 NestJS realtime game-server 구조로 시작했다. 실시간 멀티플레이 게임은 서버가 타이머와 진행 상태를 계속 쥐고 있어야 했기 때문이다 (첫 게임이었던 실시간 멀티플레이 블랙잭, 이후 공유 테이블 경마의 스케줄/틱 방송).
+- 2026-12에 BK Derby를 싱글플레이로 바꾸면서 서버가 쥐고 있을 타이머와 연결이 사라졌다. 출발 요청 한 번에 티켓 접수, seed 추첨, 정산을 끝내고 브라우저가 그 seed로 레이스를 재생하므로 serverless request/response로 충분하다.
+- 카드 게임을 다시 켜면 테이블/라운드/타이머/재접속/동시성 관리가 필요하므로 NestJS Gateway 구조를 그대로 쓴다.
 
 ---
 

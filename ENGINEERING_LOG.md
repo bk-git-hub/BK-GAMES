@@ -272,6 +272,26 @@ Correction:
 - Kept the card game source, unit tests, table definitions, and migrations so the games can be revived; wallet, ledger, settlement, socket contract, and racing behavior were not changed.
 - Moved the card game specs and log entries to `docs/archive/card-games/`, with `00_INDEX.md` as the revival runbook, and tagged the last all-games commit as `archive/card-games-2026-10-01`.
 
+### BK Derby Goes Single-Player (2026-12-04)
+
+Problem:
+
+- BK Derby's shared race table needed a long-running NestJS Socket.IO server, so the game could not run serverless. On Render's free plan, that server slept after 15 idle minutes and took about a minute to wake.
+- The race seed was derived from the race id and number, so anyone could compute a result before the race.
+
+Correction:
+
+- Turned BK Derby into a single-player game. Each player gets a private racing table (`racing_tables.owner_user_id`), fills a slip of up to ten tickets, and starts races whenever they like.
+- Moved racing into Next.js route handlers under `/api/racing/solo`, so BK Derby runs on Vercel and PostgreSQL alone. The game server now serves only the card games, which stay off by default.
+- A start places every ticket, draws a seed from `node:crypto` only after the tickets are locked, runs the shared deterministic simulation, and settles, all in one database transaction. A retried start with the same `commandId` returns the same race (`racing_races.start_command_id`, migration `0011`); the same id with different tickets is refused.
+- The browser replays the race from the returned seed on a 100 ms clock aligned to the server time. It holds the payout and ticket results back until the last horse crosses the line on screen, and race history leaves the race out until then, so a reload mid-race resumes the replay instead of spoiling the result.
+- Guests, and players who start with an empty slip, run practice races in the browser without points.
+- Removed the racing gateway, scheduler, runner, tick broadcast, the `/racing` socket contract, and their smoke scripts, and added `smoke:racing-solo`. Wallet and ledger rules, ticket types, multipliers, and per-ticket stake limits are unchanged. The multiplayer build is in the git history up to `da6a4dc`.
+
+Lesson:
+
+- Once no other player shares the race, the server no longer needs to own a clock. Deciding the result in the start request and letting the client replay a deterministic simulation keeps the server authoritative without a long-running process.
+
 ## Current Public Status
 
 Ready to show as portfolio material:
@@ -287,5 +307,4 @@ Still worth improving:
 - Production deployment plan and cost model
 - Public demo environment
 - Admin UI polish
-- Frontend removal of any gameplay-level local replay logic in favor of server ticks
 - More deterministic end-to-end scenario tests

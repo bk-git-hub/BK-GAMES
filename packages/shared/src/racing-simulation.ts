@@ -58,6 +58,16 @@ const minimumTickIntervalMs = 10;
 // Keep natural pace faster than the race window so final results do not need a hard deadline push.
 const naturalFinishPaceRatio = 0.82;
 
+const unfinishedErrorPrefix = "Racing simulation did not finish entry ";
+
+// True for the error buildRacingSimulationFinal throws when a horse is still
+// short of the line at the end of the run window.
+export function isRacingSimulationUnfinishedError(error: unknown) {
+  return (
+    error instanceof Error && error.message.startsWith(unfinishedErrorPrefix)
+  );
+}
+
 export function buildRacingSimulationTick(
   input: BuildRacingSimulationInput,
 ): RacingSimulationTick {
@@ -386,9 +396,7 @@ function calculateStepSpeed(input: {
 
 function requireFinishedAtMs(position: RacingSimulationPosition) {
   if (position.finishedAtMs === null) {
-    throw new Error(
-      `Racing simulation did not finish entry ${position.raceEntryId}.`,
-    );
+    throw new Error(`${unfinishedErrorPrefix}${position.raceEntryId}.`);
   }
 
   return position.finishedAtMs;

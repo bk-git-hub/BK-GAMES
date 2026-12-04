@@ -8,7 +8,7 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/racing-simulation.test.ts src/racing-solo.test.ts"
+    "test": "node --test src/racing-simulation.test.ts src/racing-solo.test.ts src/racing-tickets.test.ts src/racing-local.test.ts"
   },
   "dependencies": {
     "zod": "^4.4.3"

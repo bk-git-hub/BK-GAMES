@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { BaccaratBetType, RacingBetType } from '@bk-games/shared';
+import type { BaccaratBetType } from '@bk-games/shared';
 import type { BlackjackSettlementRequest } from '../blackjack/blackjack-table.service';
 
 @Injectable()
@@ -42,19 +42,6 @@ export class WalletService {
     const db = (await import(dbPackageName)) as GameDbModule;
 
     return db.placeBlackjackInsuranceBet(input);
-  }
-
-  async placeRacingBet(input: PlaceRacingBetInput) {
-    const db = (await import(dbPackageName)) as GameDbModule;
-
-    return db.placeRacingBet({
-      raceId: input.raceId,
-      userId: input.userId,
-      amount: input.amount,
-      commandId: input.commandId,
-      betType: input.betType,
-      selections: input.raceEntryIds,
-    });
   }
 
   async placeBaccaratBet(input: PlaceBaccaratBetInput) {
@@ -114,15 +101,6 @@ export type PlaceBlackjackInsuranceBetInput = {
   seatNo: number;
   userId: string;
   commandId: string;
-};
-
-export type PlaceRacingBetInput = {
-  raceId: string;
-  userId: string;
-  amount: bigint;
-  commandId: string;
-  betType: RacingBetType;
-  raceEntryIds: string[];
 };
 
 export type PlaceBaccaratBetInput = {
@@ -186,7 +164,6 @@ type GameDbModule = {
   settleBlackjackRound(
     input: DbSettleBlackjackRoundInput,
   ): Promise<BlackjackSettlementResult>;
-  placeRacingBet(input: DbPlaceRacingBetInput): Promise<RacingBetResult>;
   placeBaccaratBet(
     input: DbPlaceBaccaratBetInput,
   ): Promise<BaccaratBetResult>;
@@ -207,10 +184,6 @@ type DbPlaceBlackjackInitialBetInput = {
 };
 
 type DbSettleBlackjackRoundInput = Omit<BlackjackSettlementRequest, 'tableId'>;
-
-type DbPlaceRacingBetInput = Omit<PlaceRacingBetInput, 'raceEntryIds'> & {
-  selections: string[];
-};
 
 type DbPlaceBaccaratBetInput = Omit<PlaceBaccaratBetInput, 'tableId'> & {
   tableCode: string;
@@ -322,31 +295,6 @@ export type BlackjackSettlementSideBetResult = {
       delta: bigint | string;
     };
   } | null;
-};
-
-export type RacingBetResult = {
-  race: { id: string };
-  table: { id: string };
-  bet: {
-    id: string;
-    betType: RacingBetType;
-    amount: bigint | string;
-  };
-  selections: RacingBetSelectionResult[];
-  walletMutation: {
-    wallet: { balance: bigint | string };
-    ledger: {
-      id: string;
-      delta: bigint | string;
-    };
-  };
-};
-
-export type RacingBetSelectionResult = {
-  raceEntryId: string;
-  horseId: string;
-  selectionOrder: number;
-  expectedRank: number;
 };
 
 export type BaccaratBetResult = {

@@ -13,10 +13,6 @@ jest.mock('./health/health.module', () => ({
   HealthModule: class HealthModule {},
 }));
 
-jest.mock('./racing/racing.module', () => ({
-  RacingModule: class RacingModule {},
-}));
-
 jest.mock('./wallet/wallet.module', () => ({
   WalletModule: class WalletModule {},
 }));
@@ -56,7 +52,7 @@ describe('AppModule', () => {
     const imports = Reflect.getMetadata('imports', AppModule) as unknown[];
 
     expect(mockCardModuleLoads).toEqual([]);
-    expect(imports).toHaveLength(4);
+    expect(imports).toHaveLength(3);
     expect(imports).toEqual(expect.arrayContaining(alwaysOnModules()));
 
     for (const cardGameModule of cardGameModules()) {
@@ -115,9 +111,6 @@ function alwaysOnModules(): unknown[] {
     jest.requireMock<typeof import('./health/health.module')>(
       './health/health.module',
     ).HealthModule,
-    jest.requireMock<typeof import('./racing/racing.module')>(
-      './racing/racing.module',
-    ).RacingModule,
     jest.requireMock<typeof import('./wallet/wallet.module')>(
       './wallet/wallet.module',
     ).WalletModule,

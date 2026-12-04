@@ -1,4 +1,3 @@
-import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   AdminMutationError,
@@ -7,7 +6,7 @@ import {
   type JsonObject,
 } from "@bk-games/db";
 
-import { auth } from "@/lib/auth";
+import { getRequestSession } from "@/lib/auth";
 
 export class AdminRouteError extends Error {
   readonly status: number;
@@ -22,9 +21,7 @@ export class AdminRouteError extends Error {
 }
 
 export async function requireSessionUserId() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+  const session = await getRequestSession();
 
   if (!session) {
     throw new AdminRouteError(401, "UNAUTHENTICATED", "Login is required.");

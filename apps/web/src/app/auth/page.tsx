@@ -1,11 +1,10 @@
 import { Suspense } from "react";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { AuthForm } from "./auth-form";
 import { AuthSessionFallback } from "./auth-session-fallback";
 import { AuthShell } from "./auth-shell";
-import { auth } from "@/lib/auth";
+import { getRequestSession } from "@/lib/auth";
 
 export default function AuthPage() {
   return (
@@ -18,9 +17,7 @@ export default function AuthPage() {
 }
 
 async function AuthSessionGate() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+  const session = await getRequestSession();
 
   if (session) {
     redirect("/");

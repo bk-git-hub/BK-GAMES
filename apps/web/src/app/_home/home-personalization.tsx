@@ -2,7 +2,6 @@ import "server-only";
 
 import { cache } from "react";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { LogIn } from "lucide-react";
 import {
@@ -17,7 +16,7 @@ import {
   type DailyRewardFeedback,
 } from "./account-reward-panel";
 import { SignOutButton } from "@/components/auth/sign-out-button";
-import { auth } from "@/lib/auth";
+import { getRequestSession } from "@/lib/auth";
 
 export type HomeSearchParams = {
   code?: string | string[];
@@ -104,9 +103,7 @@ export async function HomeAccountReward({
 
 const getOptionalHomeSession = cache(async () => {
   try {
-    return await auth.api.getSession({
-      headers: await headers(),
-    });
+    return await getRequestSession();
   } catch (error) {
     unstable_rethrow(error);
     console.error("Failed to load home session.", error);

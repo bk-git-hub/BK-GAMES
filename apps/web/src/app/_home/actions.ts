@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   claimDailyReward,
@@ -10,12 +9,10 @@ import {
   WalletMutationError,
 } from "@bk-games/db";
 
-import { auth } from "@/lib/auth";
+import { getRequestSession } from "@/lib/auth";
 
 export async function claimDailyRewardAction() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+  const session = await getRequestSession();
 
   if (!session) {
     redirect("/auth");

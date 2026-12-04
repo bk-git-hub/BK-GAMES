@@ -1,10 +1,9 @@
-import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { ensureUserGameAccount } from "@bk-games/db";
 import type { GameTokenRole } from "@bk-games/shared/src/types";
 import { SignJWT } from "jose";
 
-import { auth } from "@/lib/auth";
+import { getRequestSession } from "@/lib/auth";
 
 const gameTokenIssuer = "bk-games-web";
 const gameTokenAudience = "bk-games-game-server";
@@ -12,9 +11,7 @@ const gameTokenExpiresInSeconds = 15 * 60;
 const secretEncoder = new TextEncoder();
 
 export async function POST() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+  const session = await getRequestSession();
 
   if (!session) {
     return NextResponse.json(

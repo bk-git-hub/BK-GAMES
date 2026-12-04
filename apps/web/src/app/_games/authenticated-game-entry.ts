@@ -1,15 +1,12 @@
 import "server-only";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ensureUserGameAccount } from "@bk-games/db";
 
-import { auth } from "@/lib/auth";
+import { getRequestSession } from "@/lib/auth";
 
 export async function getAuthenticatedGameEntry() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+  const session = await getRequestSession();
 
   if (!session) {
     redirect("/auth");

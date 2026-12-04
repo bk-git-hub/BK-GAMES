@@ -1,6 +1,5 @@
 import "server-only";
 
-import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
 import {
@@ -42,7 +41,7 @@ import type {
   RacingSoloViewer,
 } from "@bk-games/shared/src/racing-solo";
 
-import { auth } from "@/lib/auth";
+import { getRequestSession } from "@/lib/auth";
 
 // Server side of single-player BK Derby, shared by the /api/racing/solo
 // routes and the page. Responses never carry auth user IDs.
@@ -76,9 +75,7 @@ export class RacingSoloRouteError extends Error {
 }
 
 export async function getRacingSoloSession(): Promise<RacingSoloSession | null> {
-  return auth.api.getSession({
-    headers: await headers(),
-  });
+  return getRequestSession();
 }
 
 export async function requireRacingSoloSession() {

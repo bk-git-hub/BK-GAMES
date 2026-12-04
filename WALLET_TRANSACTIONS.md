@@ -4,6 +4,8 @@ Last updated: 2026-12-04
 
 This document explains the current wallet mutation helper and the flows built on it.
 
+BK Derby, the only live game, no longer uses this server wallet: it keeps its points on the device (see [On-Device Wallet](#on-device-wallet-bk-derby) below). The server wallet, ledger, daily reward, and server BK Derby described here stay in `packages/db` and still pass their tests, but the app does not call them. The database client is created on first use, so importing `@bk-games/db` no longer needs `DATABASE_URL` until a query runs.
+
 ## Goal
 
 The wallet transaction layer answers:
@@ -36,7 +38,7 @@ Implemented:
 - Daily reward smoke script: `pnpm --filter @bk-games/db smoke:daily-reward`
 - Racing ticket placement, settlement, and cancellation refund helpers: `packages/db/src/racing-betting.ts`
 - Racing wallet smoke script: `pnpm --filter @bk-games/db smoke:racing-wallet`
-- Single-player race start that places the slip, draws the seed, and settles in one transaction: `packages/db/src/racing-solo.ts`
+- Single-player race start that places the slip, draws the seed, and settles in one transaction (dormant server BK Derby): `packages/db/src/racing-solo.ts`
 - Single-player racing smoke script: `pnpm --filter @bk-games/db smoke:racing-solo`
 - Admin point adjustment helper and API route: `packages/db/src/admin.ts`, `POST /api/admin/users/[userId]/points/adjust`
 
@@ -148,7 +150,7 @@ racing:cancel:{raceId}:{betId}
 
 Losing tickets do not create a settlement ledger row. Calling settlement or cancellation again for a finished race returns the stored result instead of moving points twice.
 
-Single-player BK Derby runs all three steps in one transaction, using the `InTransaction` variants of the same helpers:
+The dormant server BK Derby runs all three steps in one transaction, using the `InTransaction` variants of the same helpers:
 
 ```text
 startSoloRacingRace
@@ -163,6 +165,27 @@ startSoloRacingRace
 ```
 
 The start's `commandId` is unique per private table (`racing_races.start_command_id`), and ticket `n` on the slip uses `{commandId}:{n}` in its `racing:bet` key. A retry with the same `commandId` returns the stored race without moving points; the same `commandId` with different tickets fails with `IDEMPOTENCY_CONFLICT`. If any ticket is refused, the whole start rolls back.
+
+## On-Device Wallet (BK Derby)
+
+The live BK Derby keeps its wallet in the browser. `packages/shared/src/racing-local.ts` holds the rules as pure functions over a state object, and `apps/web/src/lib/bk-derby-local.ts` stores that state in `localStorage` under `bk-games:bk-derby:v1`:
+
+```text
+{ version: 1, balance, lastDailyRewardDate, nextRaceNo, races: [{ commandId, fingerprint, race }] }
+```
+
+The server wallet's rules carry over in on-device form:
+
+- **One write per change.** Each change runs inside a Web Lock (`bk-games:bk-derby`), re-reads the stored state, computes the next state, and writes it once. Two tabs cannot interleave, and a change is never half applied.
+- **All-or-nothing starts.** `startRacingLocalRace` validates the whole slip before anything changes: request shape, then idempotency, then the slip's total against the balance, then each ticket's stake limits, the same order and error codes as the server. A refused slip leaves the state untouched.
+- **Idempotency.** A start is keyed by its `commandId`. Retrying returns the stored race without charging again; the same `commandId` with different tickets (compared by a fingerprint of type, horses, and stake) fails with `IDEMPOTENCY_CONFLICT`.
+- **Settlement in the same change.** The start debits the stakes, draws the seed after the tickets are fixed, settles each ticket with integer payout math (`packages/shared/src/racing-tickets.ts`), and credits the payouts. If no seed finishes in time, the race is cancelled and each ticket refunds its stored stake.
+- **Daily reward.** 1,000 points once per Korea-time (UTC+9) day; claiming again the same day changes nothing.
+- **Bounded history.** The device keeps the latest 50 races. Damaged records are dropped when the state is read, and the race numbers keep counting up.
+
+There is no ledger: each race record carries its tickets, stakes, and payouts, which is the history the race screen shows. If storage is blocked, the game runs from memory until the page closes. The store asks the browser to keep the storage persistent (`navigator.storage.persist()`), which installed apps are usually granted.
+
+The device is the authority, so a player can edit their own balance. That is acceptable here: the points are free, have no value, never leave the device, and buy nothing. Clearing site data or switching devices starts over at zero.
 
 ## Why Existing Ledger Is Checked Twice
 

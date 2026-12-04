@@ -1,8 +1,8 @@
 # Horse Racing Backend Spec
 
 > This spec was written before implementation for a shared, scheduled multiplayer race, and the shipped multiplayer build already differed from it in places (ticket types, event names, timing).
-> The live game is now single-player: each player starts their own races over HTTP, and the server settles each race within the request that starts it. The schedule, ticket window, socket, and tick broadcast sections no longer describe the code. The multiplayer build is in the git history up to `da6a4dc`.
-> Where they differ, the code (`packages/db/src/racing-solo.ts`, `packages/shared/src/racing-solo.ts`, `packages/db/src/schema.ts`, `apps/web/src/app/api/racing/solo`) and `docs/17_BACKEND_TECHNICAL_OVERVIEW.md` win.
+> The live game is now single-player with no account: it settles each race on the device (`packages/shared/src/racing-local.ts`), keeps its points in browser storage, and plays offline as a PWA. A server version that settles each race within the HTTP request that starts it remains in the code, dormant. The schedule, ticket window, socket, and tick broadcast sections no longer describe the code. The multiplayer build is in the git history up to `da6a4dc`.
+> Where they differ, the code (`packages/shared/src/racing-local.ts`, `packages/shared/src/racing-tickets.ts`, `packages/shared/src/racing-solo.ts`, and for the dormant server version `packages/db/src/racing-solo.ts`, `packages/db/src/schema.ts`, `apps/web/src/app/api/racing/solo`) and `docs/17_BACKEND_TECHNICAL_OVERVIEW.md` win.
 
 This document defines the backend-facing specification for the BK Games horse racing game.
 

@@ -2,7 +2,9 @@
 
 이 문서는 BK Games 백엔드 구현을 포트폴리오/면접 설명에 연결하기 위한 현재 기준 문서다.
 
-현재 운영 라인업은 싱글플레이 경마 BK Derby 하나다. BK Derby는 Next.js route handler와 PostgreSQL만으로 돌아가며 상시 실행 game-server가 필요 없다. 공유 테이블에서 정해진 시간마다 출발하던 멀티플레이 버전(NestJS + Socket.IO)은 2026-12에 싱글플레이로 바꾸면서 제거했고, git 기록(`da6a4dc`까지)에 남아 있다. `docs/15_HORSE_RACING_BACKEND_SPEC.md`는 구현 전에 쓴 멀티플레이 설계 스펙이며, 실제 구현과 다른 부분은 코드와 이 문서가 우선한다. 이 문서는 상세 룰보다 다음 질문에 답하는 것을 목표로 한다.
+현재 운영 라인업은 싱글플레이 경마 BK Derby 하나다. BK Derby는 가입 없이 기기(브라우저) 안에서 출발부터 정산까지 처리하고, 포인트와 기록을 브라우저 저장소에 둔다. 설치형 PWA라서 한 번 연 뒤에는 오프라인에서도 돈다. 서버는 앱 파일을 내려줄 뿐이다.
+
+BK Derby는 세 단계를 거쳤다. 공유 테이블에서 정해진 시간마다 출발하던 멀티플레이 버전(NestJS + Socket.IO)은 git 기록(`da6a4dc`까지)에 있다. 그다음의 서버 권위 싱글플레이 버전(Next.js route handler + PostgreSQL, 출발 요청 한 번에 정산)은 휴면 상태로 코드에 남아 있고 지금도 빌드·테스트된다. 이 문서의 서버 쪽 설명(인증, 지갑, route handler)은 그 휴면 경로와 카드 게임에 해당한다. `docs/15_HORSE_RACING_BACKEND_SPEC.md`는 구현 전에 쓴 멀티플레이 설계 스펙이며, 실제 구현과 다른 부분은 코드와 이 문서가 우선한다. 이 문서는 상세 룰보다 다음 질문에 답하는 것을 목표로 한다.
 
 ```text
 어떤 백엔드 구조를 선택했는가?
@@ -23,16 +25,18 @@ BK Games는 무료 포인트 기반 게임 플랫폼이다.
 
 ```text
 apps/web
-  Next.js app, Better Auth session, web-facing API route, BK Derby route handler (/api/racing/solo)
+  Next.js app: 로비, BK Derby 화면과 기기 내 저장소(src/lib/bk-derby-local.ts), PWA(manifest, public/sw.js),
+  휴면: Better Auth session/화면, BK Derby route handler(/api/racing/solo), game token route
 
 apps/game-server
   NestJS + Socket.IO realtime game server (기본값으로 꺼진 카드 게임 전용, BK Derby는 사용하지 않는다)
 
 packages/shared
-  BK Derby HTTP contract와 replay timeline, card-game socket contract, deterministic racing simulation
+  BK Derby 기기 내 엔진(racing-local.ts)과 티켓 규칙(racing-tickets.ts), deterministic racing simulation과 replay timeline,
+  BK Derby HTTP contract, card-game socket contract
 
 packages/db
-  PostgreSQL schema, Drizzle queries, wallet/ledger transaction helpers, 싱글플레이 race transaction, seed/smoke scripts
+  PostgreSQL schema, Drizzle queries, wallet/ledger transaction helpers, 휴면 서버 race transaction, seed/smoke scripts
 
 packages/game-engine
   pure deterministic game-domain logic (현재 운영 경로에서는 사용하지 않는다)
@@ -40,11 +44,9 @@ packages/game-engine
 
 중요한 원칙:
 
-- 클라이언트는 화면을 렌더링하고 명령을 보낸다.
-- 서버가 베팅 가능 여부, 레이스 seed, 최종 결과, 정산을 결정한다. 브라우저는 서버가 준 seed로 같은 시뮬레이션을 재생할 뿐 결과를 정하지 않는다.
-- 포인트 증감은 `packages/db`의 transaction helper를 통해서만 처리한다.
-- 포인트 변경은 `wallets.balance`와 `point_ledgers`를 같은 DB transaction 안에서 갱신한다.
-- 잔액과 티켓은 로그인한 본인에게만 응답으로 돌려준다. BK Derby는 아무것도 broadcast하지 않는다.
+- BK Derby는 기기 내 엔진이 베팅 가능 여부, 레이스 seed, 최종 결과, 정산을 결정한다. 화면은 같은 seed로 같은 시뮬레이션을 재생한다. 지갑은 브라우저 저장소에만 있고 어디로도 보내지 않는다.
+- 무료 포인트 솔로 게임이라 플레이어가 자기 포인트를 고쳐도 지킬 대상이 없다. 그래서 서버 권위 원칙의 예외로 둔다(`AGENTS.md`). 대신 멱등성, 전부-아니면-전무 출발, 정수 배당 계산은 기기 안에서도 지킨다.
+- 서버 경로(휴면 서버 경마, 카드 게임)는 기존 원칙을 그대로 따른다. 포인트 증감은 `packages/db`의 transaction helper로만 처리하고, `wallets.balance`와 `point_ledgers`를 같은 DB transaction 안에서 갱신하며, 잔액은 본인에게만 돌려준다.
 
 ---
 
@@ -52,18 +54,20 @@ packages/game-engine
 
 | 영역 | 사용 기술 | 선택 이유 |
 |---|---|---|
-| Web | Next.js App Router, React, TypeScript | 인증 UI, 라우팅, 프론트 화면, web-facing API route, BK Derby route handler 처리 |
+| Web | Next.js App Router, React, TypeScript | 정적 페이지로 로비와 BK Derby 화면 제공, 휴면 인증 UI와 route handler |
+| 기기 내 저장 | `localStorage`, Web Locks | BK Derby 지갑과 기록 저장, 탭 사이 이중 지출 방지 |
+| PWA | Web App Manifest, service worker(`apps/web/public/sw.js`) | 홈 화면 설치와 오프라인 플레이 |
 | Realtime server | NestJS, Socket.IO | 카드 게임용 long-running WebSocket 서버, namespace/room, gateway/service 구조 분리 (기본값으로 꺼짐) |
-| DB | PostgreSQL | 지갑, 원장, 게임 결과, 히스토리처럼 정합성이 필요한 영속 데이터 저장 |
+| DB | PostgreSQL | 서버 지갑, 원장, 게임 결과, 히스토리 저장 (휴면 서버 기능과 카드 게임) |
 | ORM/query | Drizzle ORM | TypeScript schema와 SQL transaction helper를 코드 가까이에 유지 |
-| Auth | Better Auth | PostgreSQL-backed session, Drizzle adapter, Next.js auth route 통합 |
+| Auth | Better Auth | PostgreSQL-backed session, Drizzle adapter, Next.js auth route 통합 (휴면: 지금은 가입 없음) |
 | Game token | jose JWT | web session을 카드 게임 socket identity로 안전하게 bridge |
 | Shared contract | TypeScript shared package | 프론트/서버 HTTP·socket payload type 불일치 감소 |
-| Race simulation | `packages/shared/src/racing-simulation.ts` pure functions | 서버 정산과 브라우저 재생이 같은 seed에서 같은 레이스를 계산 |
+| Race simulation | `packages/shared/src/racing-simulation.ts` pure functions | 정산과 화면 재생이 같은 seed에서 같은 레이스를 계산 |
 | Test | Jest, Vitest, node:test, smoke scripts | game-server service/gateway, pure engine, shared simulation, DB client, DB transaction path 검증 |
 | Local infra | Docker Compose PostgreSQL | 로컬 DB 개발/검증 환경 구성 |
 
-Redis는 현재 MVP 필수 구성에 넣지 않았다. BK Derby는 상태를 process memory에 두지 않으므로 instance 수와 무관하다.
+Redis는 현재 MVP 필수 구성에 넣지 않았다. BK Derby는 서버 상태가 아예 없다.
 
 카드 게임 server의 도입 기준:
 
@@ -74,7 +78,7 @@ Redis는 현재 MVP 필수 구성에 넣지 않았다. BK Derby는 상태를 pro
 
 ---
 
-## 3. 왜 BK Derby는 Next.js route handler만으로 도는가
+## 3. 왜 BK Derby는 서버 없이 기기 안에서 도는가
 
 처음 BK Derby는 모든 접속자가 하나의 공유 테이블에서 같은 레이스를 보는 멀티플레이 구조였다. 정해진 시간마다 출발하고 서버가 100ms마다 말 위치를 broadcast했기 때문에, 다음 책임을 지는 long-running NestJS + Socket.IO game-server가 필요했다.
 
@@ -83,32 +87,41 @@ Redis는 현재 MVP 필수 구성에 넣지 않았다. BK Derby는 상태를 pro
 - reconnect snapshot 제공
 - 서버 권위 상태 전환과 DB settlement handoff
 
-싱글플레이로 바꾸면서 이 책임이 사라졌다. 플레이어가 출발을 누르면 HTTP 요청 한 번이 티켓 접수, seed 추첨, 정산을 한 DB transaction으로 끝내고 seed를 돌려준다. 레이스 진행 화면은 브라우저가 같은 deterministic simulation을 그 seed로 재생해서 그린다. 서버가 들고 있어야 할 timer, room, 연결 상태가 없으므로 request/response 모델인 serverless function으로 충분하다.
+싱글플레이로 바꾸면서 이 책임이 사라졌다. 플레이어가 출발을 누르면 HTTP 요청 한 번이 티켓 접수, seed 추첨, 정산을 한 DB transaction으로 끝내고 seed를 돌려주었다. 서버가 들고 있어야 할 timer, room, 연결 상태가 없으므로 serverless function으로 충분했다.
+
+그다음 목표가 "가입 없이 PWA로 설치해 매일 무료 포인트로 혼자 가볍게 즐기는 게임"으로 정해졌다. 공유하는 상태가 없고 포인트에 가치가 없으니 서버가 결과를 지켜야 할 이유도 사라졌다. 그래서 출발과 정산을 기기로 옮겼다. 엔진(`packages/shared/src/racing-local.ts`)은 HTTP API와 같은 검사 순서·에러 코드·응답 타입을 쓰므로 BK Derby 화면은 거의 바뀌지 않았다.
 
 ```text
-Next.js (Vercel)
-  browser session, auth route, frontend, BK Derby route handler (start, state, history)
+정적 호스팅 (Vercel)
+  로비와 BK Derby 페이지, 스크립트, 그림/음악 파일만 내려준다
 
-PostgreSQL
-  durable account/wallet/ledger/race records
+브라우저 (기기)
+  기기 내 엔진이 검증, seed 추첨, 정산을 하고 localStorage에 기록한다
+  service worker가 앱을 캐시해 오프라인에서도 연다
 
-NestJS game-server
-  기본값으로 꺼진 카드 게임 전용 (CARD_GAMES_ENABLED=true일 때만)
+휴면 (코드에 남아 있음)
+  Better Auth, PostgreSQL 지갑/원장, /api/racing/solo route handler
+  NestJS game-server: 기본값으로 꺼진 카드 게임 전용 (CARD_GAMES_ENABLED=true일 때만)
 ```
+
+대가:
+
+- 포인트가 그 브라우저 저장소에 묶인다. 사이트 데이터를 지우거나 기기를 바꾸면 0부터 시작한다.
+- 플레이어가 저장소를 고쳐 자기 포인트를 바꿀 수 있다. 무료이고 가치가 없으며 기기 밖으로 나가지 않으므로 허용한다.
 
 면접 설명:
 
 ```text
-처음에는 공유 테이블 실시간 경마라서 WebSocket 연결, 타이머, room broadcast를 유지하는 NestJS Socket.IO 서버를 따로 두었습니다. 싱글플레이로 바꾸면서 출발 요청 한 번에 서버가 결과를 정하고 정산까지 끝내며, 브라우저는 서버가 준 seed로 같은 deterministic simulation을 재생하도록 바꿨습니다. 그래서 지금은 상시 실행 서버 없이 Vercel serverless function과 PostgreSQL만으로 운영합니다.
+처음에는 공유 테이블 실시간 경마라서 WebSocket 연결, 타이머, room broadcast를 유지하는 NestJS Socket.IO 서버를 따로 두었습니다. 싱글플레이로 바꾸면서 출발 요청 한 번에 서버가 결과를 정하고 정산까지 끝내도록 serverless route handler로 옮겼고, 마지막으로 가입 없이 혼자 즐기는 무료 포인트 게임이라는 목표에 맞춰 같은 규칙을 기기 내 엔진으로 옮겼습니다. 지킬 대상이 없는 곳에서는 서버 권위를 내려놓고, 멱등성과 전부-아니면-전무 출발 같은 정합성 규칙은 기기 안에서 그대로 지켰습니다. 지금은 계정, DB, 네트워크 없이 설치형 PWA로 오프라인에서도 돕니다.
 ```
 
 ---
 
 ## 4. 인증과 게임 서버 연결
 
-Better Auth는 web app이 소유한다.
+Better Auth는 web app이 소유한다. 지금은 휴면 상태다. BK Derby에는 계정이 없고, `/auth`는 `/`로 리다이렉트한다. Better Auth는 처음 쓸 때 만들어지므로 `BETTER_AUTH_SECRET` 없이도 앱이 빌드되고 돈다. session 읽기는 `apps/web/src/lib/auth.ts`의 `getRequestSession()`으로 모았다(request header를 먼저 읽어서 빌드 중에 Better Auth를 만들지 않는다).
 
-BK Derby route handler는 Better Auth session cookie를 server-side에서 직접 읽고, 티켓의 `userId`를 session에서만 가져온다. 브라우저가 보낸 `userId`는 쓰지 않으며 game token도 필요 없다.
+휴면 서버 BK Derby route handler는 Better Auth session cookie를 server-side에서 직접 읽고, 티켓의 `userId`를 session에서만 가져온다. 브라우저가 보낸 `userId`는 쓰지 않으며 game token도 필요 없다.
 
 카드 게임 socket을 켜면 게임 서버는 브라우저가 보낸 `userId`를 신뢰하지 않는다. 대신 다음 흐름을 사용한다.
 
@@ -183,6 +196,26 @@ commit
 포인트 변경은 PostgreSQL transaction 안에서 wallet row lock, idempotency key, ledger insert, balance update를 함께 처리했습니다. 이를 통해 중복 요청과 동시 요청에서도 잔액과 변경 이력이 어긋나지 않도록 설계했습니다.
 ```
 
+### 기기 내 지갑 (BK Derby)
+
+BK Derby의 지갑은 브라우저 `localStorage`(`bk-games:bk-derby:v1`)에 있다. 위 서버 규칙을 기기 안의 형태로 옮겼다.
+
+```text
+Web Lock(bk-games:bk-derby) 획득
+  저장된 상태를 다시 읽는다
+  순수 함수가 다음 상태를 계산한다 (검증 → 차감 → seed → 정산)
+  새 상태를 한 번에 쓴다
+Web Lock 해제
+```
+
+- 탭 두 개가 같은 포인트를 두 번 쓰지 못한다.
+- 출발은 `commandId`로 멱등하다. 재시도하면 같은 레이스를 돌려주고, 같은 id에 다른 티켓이면 `IDEMPOTENCY_CONFLICT`로 거절한다.
+- 거절된 슬립은 상태를 바꾸지 않는다. 출발은 전부 반영되거나 전혀 반영되지 않는다.
+- ledger 대신 각 레이스 기록이 티켓, 스테이크, 배당을 담는다. 최근 50개 레이스만 남긴다.
+- 일일 보상은 한국 시간 하루에 1,000P 한 번이다.
+
+자세한 내용은 `WALLET_TRANSACTIONS.md`의 "On-Device Wallet"에 있다.
+
 관련 문서:
 
 - `WALLET_TRANSACTIONS.md`
@@ -194,9 +227,9 @@ commit
 
 ## 6. API Contract와 Private Data
 
-BK Derby의 HTTP contract는 `packages/shared/src/racing-solo.ts`에, 카드 게임 socket contract는 `packages/shared/src/socket-events.ts`에 모은다. BK Derby에는 socket namespace가 없다.
+BK Derby의 HTTP contract는 `packages/shared/src/racing-solo.ts`에, 카드 게임 socket contract는 `packages/shared/src/socket-events.ts`에 모은다. BK Derby에는 socket namespace가 없다. 기기 내 엔진도 HTTP contract와 같은 응답 타입과 에러 코드를 돌려주므로, 화면은 두 경로를 같은 코드로 그린다.
 
-BK Derby 응답 규칙:
+휴면 서버 BK Derby의 응답 규칙:
 
 - `GET /api/racing/solo`의 lineup, 한도, bet type, timing은 누구에게나 같다.
 - wallet balance, 다음 레이스 번호, 화면에 남은 레이스, 레이스·티켓 내역은 로그인한 본인 응답에만 담는다.
@@ -206,12 +239,13 @@ BK Derby 응답 규칙:
 
 ---
 
-## 7. BK Derby 백엔드 구현 상태
+## 7. BK Derby 구현 상태
 
 상태:
 
 ```text
-싱글플레이 경마 backend/API 구현됨 (Next.js route handler + PostgreSQL)
+가입 없는 싱글플레이 경마, 기기 내 엔진 + 설치형 오프라인 PWA로 운영
+서버 권위 싱글플레이 backend/API(Next.js route handler + PostgreSQL)는 휴면 상태로 유지
 ```
 
 레이스 timing:
@@ -221,17 +255,15 @@ BK Derby 응답 규칙:
 replay tick interval: 100ms (브라우저)
 ```
 
-주요 구현:
+주요 구현 (기기 내 엔진):
 
-- 플레이어마다 private racing table (`racing_tables.owner_user_id`). 레이스 번호는 플레이어별로 세고, 한 플레이어의 출발이 다른 플레이어를 기다리지 않는다
-- `POST /api/racing/solo/races`가 티켓 접수, seed 추첨, 정산을 한 DB transaction으로 처리 (`startSoloRacingRace`)
-- 출발 요청의 `commandId`를 private table 단위로 unique하게 저장해(`racing_races.start_command_id`) 재시도하면 같은 레이스를 돌려주고, 같은 id에 다른 티켓을 보내면 거절
-- 티켓을 모두 잠근 뒤에 `node:crypto`로 무작위 seed를 뽑는다. 50초 안에 끝나는 seed가 나올 때까지 최대 8번 뽑고, 끝내 없으면 레이스를 취소하고 전액 환불
-- seed를 `racing_races.seed`와 `seed_locked_at`에 고정하고, final rank와 finishedAtMs를 DB에 저장
-- 브라우저는 응답의 seed로 같은 deterministic simulation을 재생 (`buildRacingSimulationTimeline`)
-- `finishedAt`은 마지막 말이 화면에서 결승선을 통과하는 시각이다. 그 전까지 레이스 내역 API는 그 레이스를 빼고, 브라우저는 배당과 티켓 결과를 보여주지 않는다. 레이스 도중 새로고침해도 결과가 미리 보이지 않고 재생이 이어진다
-- 게스트와 빈 슬립으로 출발한 플레이어는 브라우저에서만 도는 연습 레이스를 한다 (포인트·DB 사용 없음)
-- 레이스 내역 API, 본인 티켓 내역 API (로그인 필요)
+- `startRacingLocalRace`가 요청 형태 → 멱등성 → 잔액 → 티켓별 한도 순서로 검사하고(서버와 같은 순서와 에러 코드), 통과하면 스테이크 차감, seed 추첨, 정산을 한 번의 상태 변경으로 처리
+- 티켓을 모두 확정한 뒤에 `crypto.getRandomValues`로 무작위 seed를 뽑는다. 50초 안에 끝나는 seed가 나올 때까지 최대 8번 뽑고, 끝내 없으면 레이스를 취소하고 전액 환불
+- 적중 판정과 배당은 `packages/shared/src/racing-tickets.ts`의 정수 계산 (배당률 분자/분모를 티켓에 저장)
+- 화면은 같은 seed로 deterministic simulation을 재생 (`buildRacingSimulationTimeline`)
+- `finishedAt`은 마지막 말이 화면에서 결승선을 통과하는 시각이다. 그 전까지 레이스 내역은 그 레이스를 빼고, 화면은 배당과 티켓 결과를 보여주지 않는다. 레이스 도중 새로고침해도 결과가 미리 보이지 않고 재생이 이어진다
+- 빈 슬립으로 출발하면 포인트를 쓰지 않는 연습 레이스를 한다 (기록하지 않음)
+- 일일 보상(한국 시간 하루 1,000P)은 로비와 경주 화면에서 받는다
 
 현재 bet types:
 
@@ -248,35 +280,51 @@ TRIFECTA
 정확한 설명:
 
 ```text
-BK Derby는 플레이어가 출발을 누르면 서버가 티켓을 모두 잠근 뒤 무작위 seed를 뽑아 DB에 고정하고, 같은 transaction 안에서 deterministic simulation으로 최종 순위를 계산해 정산합니다. 브라우저는 응답으로 받은 seed로 같은 시뮬레이션을 재생해 레이스를 그리고, 배당은 화면에서 레이스가 끝난 뒤에 보여줍니다.
+BK Derby는 플레이어가 출발을 누르면 기기 내 엔진이 슬립 전체를 검증하고, 티켓을 확정한 뒤 무작위 seed를 뽑아 deterministic simulation으로 최종 순위를 계산하고 정산합니다. 이 결과를 Web Lock 안에서 브라우저 저장소에 한 번에 기록하고, 화면은 같은 seed로 레이스를 재생하며 배당은 화면에서 레이스가 끝난 뒤에 보여줍니다.
 ```
 
 주의할 표현:
 
 ```text
-"서버가 레이스를 실시간으로 중계한다"라고 말하면 현재 구현과 다르다. 서버는 출발 요청 한 번에 결과를 정하고, 진행 화면은 브라우저가 seed로 재생한다.
-"모든 tick을 DB에 저장한다"도 현재 구현과 다르다. schema에는 racing_ticks 테이블이 있지만 쓰지 않는다. seed만 있으면 어느 tick이든 다시 계산할 수 있다.
+"서버가 결과를 정한다"는 지금의 BK Derby와 다르다. 결과는 기기에서 정하고, 서버 권위 버전은 휴면 상태다.
+"서버가 레이스를 실시간으로 중계한다", "모든 tick을 DB에 저장한다"도 현재 구현과 다르다. seed만 있으면 어느 tick이든 다시 계산할 수 있다.
 ```
 
-추후 개선 후보:
+### 휴면 서버 구현
 
-- 출발 요청 body의 runtime schema validation
-- web 단위 테스트 (브라우저 race model)
+- 플레이어마다 private racing table (`racing_tables.owner_user_id`). 레이스 번호는 플레이어별로 센다
+- `POST /api/racing/solo/races`가 티켓 접수, seed 추첨(`node:crypto`), 정산을 한 DB transaction으로 처리 (`startSoloRacingRace`)
+- 출발 요청의 `commandId`를 private table 단위로 unique하게 저장(`racing_races.start_command_id`)
+- seed를 `racing_races.seed`와 `seed_locked_at`에 고정하고, final rank와 finishedAtMs를 DB에 저장
+- 레이스 내역 API, 본인 티켓 내역 API (로그인 필요)
 
 관련 문서/코드:
 
-- `packages/db/src/racing-solo.ts`
-- `packages/shared/src/racing-solo.ts`
+- `packages/shared/src/racing-local.ts` (기기 내 엔진)
+- `packages/shared/src/racing-tickets.ts` (티켓 규칙과 배당)
 - `packages/shared/src/racing-simulation.ts`
-- `apps/web/src/lib/racing-solo.ts`
-- `apps/web/src/app/api/racing/solo/`
+- `packages/shared/src/racing-solo.ts` (contract)
+- `apps/web/src/lib/bk-derby-local.ts` (저장소, Web Lock)
+- `apps/web/src/app/racing/bk-derby/`
+- 휴면: `packages/db/src/racing-solo.ts`, `apps/web/src/lib/racing-solo.ts`, `apps/web/src/app/api/racing/solo/`
 - `docs/15_HORSE_RACING_BACKEND_SPEC.md` (구현 전 멀티플레이 설계)
+
+### 오프라인 PWA
+
+- `apps/web/src/app/manifest.ts`, `public/icons`, `apple-icon.png`, `favicon.ico`로 설치 정보 제공
+- `apps/web/public/sw.js`가 로비와 BK Derby 페이지를 그 페이지가 참조하는 `/_next` 파일 전부와 함께 캐시하고, 경마 그림과 음악도 캐시한다. 페이지는 파일이 모두 캐시된 뒤에만 저장하므로 캐시된 페이지는 항상 오프라인에서 열린다
+- 페이지 요청은 네트워크 우선, 3초 안에 응답이 없거나 실패하면 캐시. 캐시에 없는 페이지는 오프라인일 때 로비로 보낸다
+- `/sw.js?v=<build>`로 등록하고 빌드마다 버전이 바뀌므로, 배포마다 새 캐시를 만들고 이전 캐시를 지운다. 그림/음악은 별도 캐시에 두고 조건부 요청으로 재검증한다
+- 음악의 byte range 요청은 캐시된 파일에서 잘라 응답한다 (Safari 오프라인 재생에 필요)
+- 로비에 설치 버튼(Chromium의 설치 프롬프트)과 iPhone Safari용 공유 메뉴 안내를 보여준다
 
 ---
 
 ## 8. API Surface
 
-BK Derby (Next.js route handler):
+BK Derby는 API를 호출하지 않는다. 아래 route handler는 휴면 서버 버전이다.
+
+휴면 서버 BK Derby (Next.js route handler):
 
 | API | 목적 |
 |---|---|
@@ -316,7 +364,9 @@ corepack pnpm --filter @bk-games/db test
 corepack pnpm --filter @bk-games/shared test
 ```
 
-DB smoke:
+BK Derby 기기 내 엔진은 `@bk-games/shared` 테스트(`racing-local.test.ts`, `racing-tickets.test.ts`)가 검증한다: 한국 시간 일일 보상 경계, 거절된 슬립의 무변경, 멱등 재시도와 충돌, 정산과 배당, replay 결정성, 내역 노출 시점, 저장 상태 파싱.
+
+DB smoke (휴면 서버 경로):
 
 ```text
 corepack pnpm --filter @bk-games/db smoke:wallet
@@ -335,19 +385,18 @@ corepack pnpm --filter @bk-games/db smoke:racing-solo
 
 ## 10. 배포 관점
 
-백엔드 배포에서 중요한 점:
+배포에서 중요한 점:
 
-- BK Derby는 Vercel serverless function과 PostgreSQL만 있으면 된다. 상시 실행 game-server가 필요 없다.
-- function region을 DB 가까이에 둔다. 출발 요청 하나가 transaction 안에서 여러 query를 보내므로 왕복 지연이 그대로 쌓인다. Neon이 싱가포르(`ap-southeast-1`)라면 Vercel function region도 싱가포르(`sin1`)로 맞춘다.
-- DB는 PostgreSQL/RDB가 맞다.
-- 서버는 tick을 만들지도 저장하지도 않으므로, DB 부하는 출발과 내역 조회 요청만큼만 생긴다.
-- Socket.IO game-server는 카드 게임을 켤 때만 필요하다.
+- BK Derby는 환경변수 없이 정적 페이지만으로 배포된다. 모든 Vercel 배포(미리보기 포함)가 그대로 게임을 서빙한다. DB 클라이언트와 Better Auth는 처음 쓸 때 만들어지므로 `DATABASE_URL`, `BETTER_AUTH_SECRET` 없이도 빌드된다.
+- 서버 부하는 앱 파일 다운로드뿐이다. 설치 뒤에는 service worker가 캐시에서 연다.
+- 배포 주소(origin)마다 브라우저 저장소가 따로라서, 미리보기 주소에서 쌓은 포인트는 정식 주소로 넘어가지 않는다.
+- PostgreSQL, function region, game-server는 휴면 서버 기능이나 카드 게임을 다시 켤 때만 필요하다 (`docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md`).
 
 저비용 demo 배포 조합:
 
 ```text
-Frontend + BK Derby API: Vercel
-DB: Neon / Supabase PostgreSQL
+Frontend + BK Derby: Vercel (환경변수 없음)
+DB: 휴면 서버 기능을 켤 때만 Neon / Supabase PostgreSQL
 Card-game server: 카드 게임을 켤 때만 Railway / Render / Fly small always-on service
 Redis: 초기 생략, 카드 게임 server scale-out 때 도입
 ```
@@ -355,7 +404,7 @@ Redis: 초기 생략, 카드 게임 server scale-out 때 도입
 면접 설명:
 
 ```text
-처음에는 실시간 Socket.IO 서버가 long-running process여야 해서 프론트 배포와 분리했습니다. 경마를 싱글플레이로 바꾸면서 서버가 들고 있던 timer와 연결 상태가 없어졌고, 지금은 BK Derby를 Vercel serverless function과 serverless Postgres만으로 운영합니다. 무료 플랜 서버가 잠들었다 깨어나기를 기다릴 일도 없습니다.
+처음에는 실시간 Socket.IO 서버가 long-running process여야 해서 프론트 배포와 분리했습니다. 경마를 싱글플레이로 바꾸면서 serverless function과 serverless Postgres로 옮겼고, 마지막으로 게임 자체를 기기로 옮겨 지금은 정적 배포 하나로 운영합니다. 서버가 잠들 일도, DB 비용도, 환경변수 설정도 없습니다.
 ```
 
 ---
@@ -367,22 +416,36 @@ Redis: 초기 생략, 카드 게임 server scale-out 때 도입
 ### 서비스 아키텍처 설계와 전환
 
 ```text
-Next.js 웹 앱과 route handler, 공유 contract 패키지, DB 패키지를 모노레포로 구성하고, 공유 테이블 실시간 경마를 NestJS Socket.IO 서버에서 serverless route handler 기반 싱글플레이로 옮겨 상시 실행 서버 없이 운영
+Next.js 웹 앱, 공유 게임 규칙·contract 패키지, DB 패키지를 모노레포로 구성하고, 공유 테이블 실시간 경마를 NestJS Socket.IO 서버에서 serverless route handler 기반 싱글플레이로, 다시 가입 없는 기기 내 엔진으로 옮기면서 같은 규칙·응답 타입·에러 코드를 유지
 ```
 
 근거:
 
-- `apps/web` (`/api/racing/solo` route handler)
-- `packages/shared`
-- `packages/db`
+- `packages/shared/src/racing-local.ts`, `racing-tickets.ts` (기기 내 엔진)
+- `apps/web/src/lib/bk-derby-local.ts`
+- 휴면 서버 버전: `apps/web` (`/api/racing/solo` route handler), `packages/db/src/racing-solo.ts`
 - `apps/game-server` (카드 게임용으로 남김)
 - 멀티플레이 버전은 git 기록(`da6a4dc`까지)
 
-### 서버 권위형 결과 결정
+### 오프라인 PWA
+
+```text
+직접 작성한 service worker로 페이지와 그 페이지가 참조하는 빌드 파일을 함께 캐시해(파일이 모두 캐시된 뒤에만 페이지 저장) 설치형 앱이 오프라인에서도 항상 열리게 하고, 빌드별 캐시 교체와 byte range 응답(Safari 오디오)까지 처리
+```
+
+근거:
+
+- `apps/web/public/sw.js`
+- `apps/web/src/app/manifest.ts`
+- `apps/web/src/app/_pwa/service-worker-registration.tsx`
+
+### 서버 권위형 결과 결정 (휴면 서버 버전)
 
 ```text
 클라이언트가 결과를 계산하지 않고, 서버가 티켓을 잠근 뒤에 seed를 뽑아 결과를 결정·정산하며, 브라우저는 같은 seed로 시뮬레이션을 재생만 하도록 구성해 결과 조작과 사전 노출을 막음
 ```
+
+지금의 BK Derby는 이 경로를 쓰지 않는다. 쓸 때는 "서버 권위 버전을 구현했고, 이후 목표가 바뀌어 기기 내 엔진으로 옮겼다"는 맥락을 함께 말한다.
 
 근거:
 
@@ -393,7 +456,7 @@ Next.js 웹 앱과 route handler, 공유 contract 패키지, DB 패키지를 모
 ### 사용자 활동 기록 안정성 확보
 
 ```text
-사용자별 포인트 변경과 결과 반영 흐름을 PostgreSQL transaction, idempotency key, 변경 이력 테이블 기반으로 처리해 중복 요청과 동시성 문제에 대응
+사용자별 포인트 변경과 결과 반영 흐름을 PostgreSQL transaction, idempotency key, 변경 이력 테이블 기반으로 처리해 중복 요청과 동시성 문제에 대응하고, 기기 내 지갑에서도 Web Lock과 한 번의 쓰기, commandId 멱등성으로 같은 보장을 유지
 ```
 
 근거:
@@ -403,6 +466,7 @@ Next.js 웹 앱과 route handler, 공유 contract 패키지, DB 패키지를 모
 - wallet row lock
 - racing bet/settlement/cancel helpers
 - 출발 요청 멱등성 (`racing_races.start_command_id`)
+- 기기 내 지갑: `apps/web/src/lib/bk-derby-local.ts` (Web Lock), `startRacingLocalRace` (commandId 멱등성)
 
 ### 기능 확장 가능한 데이터 모델 구축
 
@@ -431,21 +495,21 @@ TypeScript typecheck, Jest/Vitest/node:test 테스트, DB smoke script를 통해
 
 - game-server Jest specs
 - game-engine Vitest specs
-- shared node:test (simulation, replay timeline)
+- shared node:test (simulation, replay timeline, 기기 내 엔진, 티켓 규칙)
 - db smoke scripts (`smoke:racing-solo` 포함)
 
 ### deterministic simulation과 replay
 
 ```text
-BK Derby는 티켓을 잠근 뒤 뽑은 seed를 DB에 고정하고, 서버 정산과 브라우저 재생이 같은 deterministic simulation을 쓰도록 구성해 화면의 레이스와 정산 결과를 항상 일치시킴
+BK Derby는 티켓을 확정한 뒤 뽑은 seed를 레이스 기록에 고정하고, 정산과 화면 재생이 같은 deterministic simulation을 쓰도록 구성해 화면의 레이스와 정산 결과를 항상 일치시킴
 ```
 
 근거:
 
-- `racing_races.seed`
-- `buildRacingSimulationFinal` (서버 정산)
-- `buildRacingSimulationTimeline` (브라우저 재생)
-- shared simulation 테스트
+- 레이스 기록의 seed (기기: `racing-local.ts`, 휴면 서버: `racing_races.seed`)
+- `buildRacingSimulationFinal` (정산)
+- `buildRacingSimulationTimeline` (화면 재생)
+- shared simulation과 기기 내 엔진의 replay 결정성 테스트
 
 주의:
 
@@ -457,9 +521,10 @@ BK Derby는 티켓을 잠근 뒤 뽑은 seed를 DB에 고정하고, 서버 정�
 
 배포 전/후로 개선하면 좋은 항목:
 
-- production 환경 변수 정리
-- deployed health check / logging / error monitoring
-- BK Derby 출발 요청 body의 runtime schema validation
+- 블랙잭/바카라를 BK Derby처럼 기기 내 오프라인 구조로 전환할지 판단
+- web 단위 테스트 (BK Derby 화면의 race model)
+- 휴면 서버 경로(`packages/db`의 racing helper)가 `packages/shared/src/racing-tickets.ts`의 티켓 규칙을 쓰도록 중복 정리
+- deployed error monitoring
 - game-server graceful shutdown (카드 게임)
 - CORS origin 운영값 정리 (카드 게임)
 - Redis adapter 도입 여부 판단 (카드 게임)
@@ -482,9 +547,9 @@ BK Derby는 티켓을 잠근 뒤 뽑은 seed를 DB에 고정하고, 서버 정�
 - `WALLET_TRANSACTIONS.md`
 - `ENGINEERING_LOG.md`
 
-`docs/02`, `04`, `05`, `06`, `11`은 첫 테이블 게임(블랙잭)을 예시로 쓴 초기 설계 문서다. 서버 권위, 지갑/원장 멱등성, 환불 규칙은 그대로 유효하다. 경마의 설계 의도는 `docs/15_HORSE_RACING_BACKEND_SPEC.md`에 있지만, 이 문서는 구현 전에 쓴 멀티플레이 스펙이므로 실제 구현과 다른 부분은 코드와 이 문서가 우선한다.
+`docs/02`, `04`, `05`, `06`, `11`은 첫 테이블 게임(블랙잭)을 예시로 쓴 초기 설계 문서다. 서버 권위, 지갑/원장 멱등성, 환불 규칙은 서버 경로(카드 게임, 휴면 서버 경마)에서 그대로 유효하고, 지금의 BK Derby는 기기 내 정산이라는 명시적 예외다. 경마의 설계 의도는 `docs/15_HORSE_RACING_BACKEND_SPEC.md`에 있지만, 이 문서는 구현 전에 쓴 멀티플레이 스펙이므로 실제 구현과 다른 부분은 코드와 이 문서가 우선한다.
 
-스펙과 실제 구현이 다르게 보일 때는 실제 코드와 이 문서의 "BK Derby 백엔드 구현 상태"를 우선해서 포트폴리오 문구를 작성한다.
+스펙과 실제 구현이 다르게 보일 때는 실제 코드와 이 문서의 "BK Derby 구현 상태"를 우선해서 포트폴리오 문구를 작성한다.
 
 Boxing은 스펙만 존재하고 runtime/backend implementation이 없다. 배포되는 game-server module이나 DB transaction helper로 연결되어 있지 않다.
 포트폴리오에서 "구현된 게임"으로 말하지 않고, "추후 확장 후보로 backend-facing specification을 작성했다" 정도로만 말한다.

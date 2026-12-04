@@ -1,6 +1,6 @@
 # BK Derby
 
-BK Derby is a single-player horse-racing simulation played with free points. The player fills a ticket slip and starts the race. The server places the tickets, draws the race seed only after they are locked in, decides the finish order, and settles every ticket in one transaction. The browser replays the same seeded simulation as the race animation.
+BK Derby is a single-player horse-racing simulation played with free points. There is no sign-up: the player opens the app, claims the day's free points, fills a ticket slip, and starts the race. The game runs on the device. It locks in the tickets, draws the race seed only afterwards, decides the finish order with a deterministic simulation, settles every ticket, and replays the same simulation as the race animation. It installs as a PWA and plays offline.
 
 Points are free and have no cash value. There is no way to deposit, withdraw, exchange, or transfer them.
 
@@ -8,24 +8,21 @@ The repository and its workspace packages are named `bk-games` (`@bk-games/db`, 
 
 ## What This Project Is
 
-BK Derby is a portfolio-scale full-stack project focused on server-authoritative game logic and point-wallet correctness.
+BK Derby is a portfolio-scale full-stack project focused on deterministic game logic and point-wallet correctness.
 
 - Free points only
 - No cash deposits or withdrawals
 - No point exchange, point transfer, or marketplace
 - Fictional horses only
-- Authenticated accounts with Better Auth
-- Wallet and ledger-backed point movement
-- Server-authoritative tickets, results, and settlement
-- Serverless: Next.js route handlers and PostgreSQL, with no long-running game server
+- No account: points, tickets, and race history stay in the browser on the device
+- Installable PWA that plays offline
+- Idempotent, all-or-nothing race starts with integer payout math
 
-The core loop is simple: open the home page, sign in to claim the daily free points, add tickets to the slip, press start, watch the five-second countdown and the race, and see the tickets settle as the last horse crosses the line. Guests can run practice races without points.
+The core loop is simple: open the app, claim the daily free points, add tickets to the slip, press start, watch the five-second countdown and the race, and see the tickets settle as the last horse crosses the line. Practice races need no points.
+
+The repository also keeps an earlier server version of BK Derby (Better Auth accounts, a PostgreSQL wallet and ledger, and Next.js route handlers) and the card games. They still build, but the app does not use them; see [Dormant Server Features](#dormant-server-features).
 
 ## Screenshots
-
-| Account Access |
-|---|
-| <img src="./docs/screenshots/readme/auth.png" alt="Sign in and sign up page" width="420" /> |
 
 | BK Derby |
 |---|
@@ -35,35 +32,39 @@ Screenshots are local development snapshots.
 
 ## Product Surfaces
 
-| Route | Purpose | Auth |
-|---|---|---|
-| `/` | Home page: entry to BK Derby plus a guest/login-aware daily reward and wallet panel | Public; login required to claim |
-| `/auth` | Sign in and sign up | Public |
-| `/lobby` | Legacy redirect to `/` | Public |
-| `/racing/bk-derby` | BK Derby screen: track, ticket slip and start button, race history, horse records, and personal ticket history | Public for practice races; login required for point tickets |
+| Route | Purpose |
+|---|---|
+| `/` | Lobby: the device's points and daily reward, the entry to BK Derby, and an install button or install steps |
+| `/racing/bk-derby` | BK Derby screen: track, daily reward, ticket slip and start button, race history, horse records, and ticket history |
+| `/lobby` | Legacy redirect to `/` |
+| `/auth` | Redirects to `/`; sign-in is hidden |
+
+None of these pages needs an account.
 
 ## Tech Stack
 
 | Area | Stack |
 |---|---|
-| Web and game API | Next.js 16, React 19, TypeScript, App Router, React Compiler, Cache Components; BK Derby runs in route handlers |
+| Web app | Next.js 16, React 19, TypeScript, App Router, React Compiler, Cache Components; static pages, with BK Derby running in the browser |
+| Offline and install | Web app manifest and a hand-written service worker (`apps/web/public/sw.js`) |
 | Styling and UI | Tailwind CSS 4, Base UI, shadcn/ui primitives |
 | Card-game server | NestJS 11, Socket.IO 4, for blackjack and baccarat, which are off by default |
-| Database | PostgreSQL 17 locally, Drizzle ORM, node-postgres |
-| Auth | Better Auth (email and password); JOSE-issued short-lived game tokens for the card-game sockets |
-| Race simulation | Deterministic seeded TypeScript model in `packages/shared`, run on the server to settle and in the browser to animate |
+| BK Derby storage | `localStorage` on the device, changed under a Web Lock |
+| Race simulation | Deterministic seeded TypeScript model in `packages/shared`, run once to settle and again to animate |
+| Dormant server stack | PostgreSQL 17, Drizzle ORM, node-postgres, Better Auth (email and password), JOSE-issued game tokens for the card-game sockets |
 | Monorepo | pnpm 10 workspaces, Turbo 2 |
 | Local infra | Docker Compose PostgreSQL |
 | Quality gates | TypeScript typecheck, ESLint, Jest game-server tests, Vitest and Node test-runner package tests, PostgreSQL smoke scripts |
 
 ## BK Derby Features
 
-- A private race table for each player, with six fictional horses. Race numbers count per player, and one player's start never waits on another's.
+- Six fictional horses, and race numbers that count up on the device.
+- A daily reward of 1,000 points per Korea-time day, claimed on the lobby or the race screen.
 - No schedule and no ticket window. The player starts each race: a five-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result.
-- Up to ten tickets per race, of the seven types below. Each ticket stakes 100 to 6,000 points, and the slip's total must fit the wallet's available balance. The server re-validates every limit.
-- Fixed multipliers. Each multiplier is the inverse of the ticket's chance in an evenly matched field, times a 90% payout rate. It is stored on the ticket as an integer numerator and denominator when the ticket is accepted, and payouts use integer math.
-- Practice races for guests, and for players who start with an empty slip. The browser draws the seed, and nothing touches points or the database.
-- Recent race history and per-horse records on the race screen, plus a personal ticket history for the signed-in user.
+- Up to ten tickets per race, of the seven types below. Each ticket stakes 100 to 6,000 points, and the slip's total must fit the balance. A slip that breaks a rule is refused whole.
+- Fixed multipliers. Each multiplier is the inverse of the ticket's chance in an evenly matched field, times a 90% payout rate. It is stored on the ticket as an integer numerator and denominator, and payouts use integer math.
+- Practice races, which cost nothing and are not recorded.
+- Recent race history, per-horse records, and ticket history on the race screen; the device keeps the latest 50 races.
 - No spoilers: the payout, the ticket results, and the race's place in history appear only once the race finishes on screen, including after a reload mid-race.
 
 | Ticket | Picks | Wins when | Multiplier with six horses |
@@ -78,24 +79,27 @@ Screenshots are local development snapshots.
 
 ## Planned Work
 
-- Continue production hardening for deployment, observability, and operational recovery.
-- Add runtime schema validation for shared HTTP and Socket.IO payloads. `packages/shared` provides compile-time TypeScript contracts, while the racing route handlers and the card-game gateways validate input by hand.
-- Add an automated web test suite. Its `test` script is a placeholder; most database behavior is verified through PostgreSQL-backed smoke scripts.
+- Bring blackjack and baccarat to the same on-device, offline model.
+- Add an automated web test suite. Its `test` script is a placeholder; the on-device engine is covered by `packages/shared` tests.
+- Add runtime schema validation for the Socket.IO payloads of the dormant card games, which their gateways validate by hand.
 
 ## Architecture
 
 ```text
 apps/web
-  Next.js app for the public home, auth, the BK Derby screen, and the BK Derby API route handlers.
+  Next.js app: the lobby, the BK Derby screen and its on-device store, the PWA manifest and
+  service worker, and the dormant auth pages and API route handlers.
 
 apps/game-server
   NestJS + Socket.IO runtime for the card games, which are off by default. BK Derby does not use it.
 
 packages/shared
-  The BK Derby HTTP contract and replay timeline, the deterministic race simulation, and the card-game socket contracts.
+  BK Derby's on-device engine and ticket rules, the deterministic race simulation and replay
+  timeline, the BK Derby HTTP contract, and the card-game socket contracts.
 
 packages/db
-  Drizzle schema, wallet ledger helpers, the single-player race transaction, ticket placement, settlement, history queries, seed scripts, and smoke scripts.
+  Drizzle schema, wallet ledger helpers, and the dormant server race transaction, ticket placement,
+  settlement, seed scripts, and smoke scripts.
 
 packages/game-engine
   Framework-free TypeScript game-logic modules with Vitest tests. The race does not import this package.
@@ -105,62 +109,77 @@ Runtime dependencies on the race path:
 
 ```mermaid
 flowchart LR
-  Browser["Browser"]
-  Web["apps/web route handlers"]
-  Shared["packages/shared"]
-  DB["packages/db + PostgreSQL"]
+  Page["BK Derby page (browser)"]
+  Store["apps/web/src/lib/bk-derby-local.ts"]
+  Engine["packages/shared racing-local + racing-tickets + racing-simulation"]
+  Storage["localStorage (device)"]
+  Worker["Service worker cache"]
 
-  Browser --> Web
-  Browser --> Shared
-  Web --> DB
-  Web --> Shared
-  DB --> Shared
+  Page --> Store
+  Store --> Engine
+  Store --> Storage
+  Page --> Engine
+  Worker -. "serves pages, scripts, art offline" .-> Page
 ```
 
-The web app owns the Better Auth browser session, and the BK Derby route handlers read it directly. The short-lived game token from `POST /api/game-token` is only for the card-game sockets.
+The server is needed only to download the app. After the first visit, the service worker serves it from the cache.
 
 ## Race Model
 
-The server is the source of truth for accepted tickets, the race seed, the finish order, and settlement. The browser animates the race from the server's seed, but it does not decide outcomes.
-
-BK Derby's API is served by Next.js route handlers under `apps/web/src/app/api/racing/solo`:
-
-| Endpoint | Purpose |
-|---|---|
-| `GET /api/racing/solo` | Lineup, stake limits, ticket types, and timings for everyone; for a signed-in player, also the wallet balance, the next race number, and a race still on screen |
-| `POST /api/racing/solo/races` | Start a race with `{ commandId, tickets: [{ betType, entryNumbers, amount }] }`; login required |
-| `GET /api/racing/solo/races` | The player's finished races, newest first; optional `limit` (default 8, max 50); login required |
-| `GET /api/racing/solo/bets` | The player's tickets; optional `limit` (default 20, max 50); login required |
+The on-device engine in `packages/shared/src/racing-local.ts` is the source of truth for accepted tickets, the race seed, the finish order, and settlement. It is pure: it takes the stored state and returns the next state, and `apps/web/src/lib/bk-derby-local.ts` stores the result. Its responses use the same types and error codes as the server's HTTP contract (`packages/shared/src/racing-solo.ts`), so the race screen renders both the same way.
 
 A start, step by step:
 
-1. **Slip.** The browser sends the slip with a `commandId`. The route handler reads the Better Auth session and checks the request shape.
-2. **Tickets.** `startSoloRacingRace` in `packages/db/src/racing-solo.ts` opens one transaction. It locks the player's private table, returns the earlier race if this `commandId` already started one (and refuses the id if the tickets differ), checks the slip's total against the available balance, creates the race and its entries, and places each ticket with `placeRacingBetInTransaction`, which enforces the stake limits, debits the wallet, and appends the `BET` ledger entry.
-3. **Seed.** Only after every ticket is in does the server draw a random seed. It runs `packages/shared/src/racing-simulation.ts` and keeps the first seed whose race finishes inside 50 seconds, drawing at most eight. If none does, the race is cancelled and every ticket is refunded with a `CANCEL_REFUND` entry.
-4. **Settlement.** In the same transaction, `settleRacingRaceInTransaction` writes the final ranks, marks each ticket won or lost, credits a `PAYOUT` entry for each winner, and marks the race settled. The race's `finishedAt` is the moment its last horse crosses the line on screen.
-5. **Replay.** The response carries the seed, the entries, and the settled tickets. The browser rebuilds the same simulation timeline and plays it on a 100 ms clock aligned to the server time: the five-second countdown, then the race.
-6. **Result.** The browser holds the result back until the race finishes on screen. The wallet it shows leaves out the pending payout, the race's tickets stay pending, and race history leaves the race out until its `finishedAt`, on the server as well. A reload mid-race resumes the replay instead of showing the result.
+1. **Slip.** The race screen hands the slip and a `commandId` to the store. The store takes a Web Lock and re-reads the stored state, so two open tabs never spend the same points.
+2. **Tickets.** `startRacingLocalRace` checks the request shape, returns the earlier race if this `commandId` already started one (and refuses the id if the tickets differ), then checks the slip's total against the balance and each ticket's stake limits, in the same order as the server. A slip that breaks a rule changes nothing.
+3. **Seed.** Only after the tickets are fixed does the engine draw a random seed (`crypto.getRandomValues`). It runs `packages/shared/src/racing-simulation.ts` and keeps the first seed whose race finishes inside 50 seconds, drawing at most eight. If none does, the race is cancelled and every stake is refunded.
+4. **Settlement.** The engine debits the stakes, marks each ticket won or lost with the rules in `packages/shared/src/racing-tickets.ts`, credits the payouts, and records the race. The store writes this new state once, so a start happens completely or not at all. The race's `finishedAt` is the moment its last horse crosses the line on screen.
+5. **Replay.** The race screen rebuilds the same simulation timeline from the seed and plays it on a 100 ms clock: the five-second countdown, then the race.
+6. **Result.** The screen holds the result back until the race finishes on screen. The balance it shows leaves out the pending payout, the race's tickets stay pending, and race history leaves the race out until its `finishedAt`. A reload mid-race resumes the replay instead of showing the result.
 
-Practice races use the same simulation with a seed drawn in the browser. They touch no points and no database rows, and they last only as long as the page.
+Practice races use the same simulation with a seed drawn in the browser. They touch no points and are not recorded.
 
-The simulation is deterministic: the same seed produces the same race in the browser and on the server, so the animation always matches the settled result.
+The simulation is deterministic: the same seed always produces the same race, so the animation always matches the settled result.
 
-`packages/shared` provides compile-time TypeScript contracts rather than runtime schemas. The route handlers parse and validate the request body themselves.
+The device is the only authority, so a player can edit their own points in browser storage. The points are free, have no value, and never leave the device, so there is nothing to protect. Clearing the site's data or changing devices starts over at zero.
 
 ## Wallet And Points
 
-The wallet system is intentionally conservative:
+BK Derby's wallet lives in `localStorage` under `bk-games:bk-derby:v1`, and the rules stay conservative:
 
-- Daily rewards create free points for play: 1,000 points per Korea-time day.
-- Wallet updates and point ledger inserts happen atomically in one database transaction.
-- A race start places every ticket, draws the seed, and settles in one database transaction, so a start happens completely or not at all.
-- Point-changing requests use idempotency keys. A retried start returns the same race and charges once.
-- Cancellation refunds use the stake stored on the ticket and are safe to retry.
-- Balances and tickets go only to their signed-in owner. Nothing is broadcast.
+- The daily reward creates free points for play: 1,000 points per Korea-time day, claimable once per day.
+- Every change re-reads the stored state inside a Web Lock and writes the new state once, so tabs cannot interleave and a change is never half applied.
+- A race start validates the whole slip, draws the seed, and settles in one state change, so a start happens completely or not at all.
+- Starts are idempotent by `commandId`: a retried start returns the same race and charges once.
+- Cancellation refunds use the stake stored on the ticket.
+- Nothing about the wallet is sent anywhere.
 
-Application code treats point ledger rows as append-only. PostgreSQL unique and check constraints protect idempotency, non-negative balances, and ledger balance math, but the database does not currently use a ledger-specific trigger or restricted role to prohibit every `UPDATE` or `DELETE`.
+The app asks the browser to keep this storage persistent, which installed apps are usually granted. If storage is blocked, as in some private windows, the game still runs from memory until the page closes.
 
-This keeps race animation and UX separate from point correctness. UI can be polished freely while the backend remains authoritative.
+The server wallet and ledger in `packages/db` keep their stricter rules (one database transaction per point mutation, idempotency keys, append-only ledger rows); see [WALLET_TRANSACTIONS.md](./WALLET_TRANSACTIONS.md). BK Derby no longer uses them.
+
+## Install And Offline
+
+The app is an installable PWA. `apps/web/src/app/manifest.ts` describes it, and `apps/web/public/sw.js` caches it:
+
+- The lobby and BK Derby pages are cached at install together with every `/_next` file they reference, plus the racing art and audio. A page is stored only once its files are cached, so a cached page always opens offline.
+- Page loads try the network first and fall back to the cache after three seconds or on failure. An uncached page redirects to the lobby offline.
+- The app registers the worker as `/sw.js?v=<build>`, with a version that changes on every build, so each deploy installs a fresh cache. Racing art and audio live in a separate cache and are revalidated with conditional requests rather than downloaded again.
+- Audio byte ranges are served from the cached file, which Safari needs to play the race music offline.
+- The lobby shows an Install app button where the browser offers an install prompt, and the Share-menu steps on iPhone Safari.
+
+The worker registers only in production builds.
+
+## Dormant Server Features
+
+These stay in the repository and still build, but the app no longer uses them:
+
+- Better Auth accounts. `/auth` redirects to `/`, and the lobby shows no sign-in.
+- The server BK Derby: the route handlers under `apps/web/src/app/api/racing/solo`, `apps/web/src/lib/racing-solo.ts`, and `packages/db/src/racing-solo.ts`, which place tickets, draw the seed, and settle in one PostgreSQL transaction.
+- The server wallet, ledger, and daily reward in `packages/db`.
+- Blackjack and baccarat on the NestJS game server, off unless `CARD_GAMES_ENABLED=true`.
+
+The database client and Better Auth are created on first use, so the web app builds and serves BK Derby without `DATABASE_URL` or `BETTER_AUTH_SECRET`.
 
 ## Local Development
 
@@ -170,24 +189,22 @@ Install dependencies:
 corepack pnpm install
 ```
 
-Create a `.env` file at the repository root from `.env.example` and replace the placeholder secrets.
-
-Start local PostgreSQL and apply the migrations:
-
-```bash
-docker compose up -d postgres
-corepack pnpm db:migrate
-```
-
-No seed step is needed. Until the database has horses, the lineup comes from the built-in stable, and the first points race adds it.
-
 Run the web app:
 
 ```bash
 corepack pnpm --filter web dev
 ```
 
-BK Derby needs only the web app and PostgreSQL. Start the game server (`corepack pnpm --filter game-server dev`) only to work on the card games, which also need `CARD_GAMES_ENABLED=true`.
+BK Derby needs only the web app: no database and no environment variables. The service worker registers only in production builds; to try install and offline play locally, run `corepack pnpm --filter web build` and `corepack pnpm --filter web start`.
+
+The dormant server features need more. Create a `.env` file at the repository root from `.env.example`, replace the placeholder secrets, then start PostgreSQL and apply the migrations:
+
+```bash
+docker compose up -d postgres
+corepack pnpm db:migrate
+```
+
+Start the game server (`corepack pnpm --filter game-server dev`) only to work on the card games, which also need `CARD_GAMES_ENABLED=true`.
 
 Default local URLs:
 
@@ -209,7 +226,7 @@ corepack pnpm --filter @bk-games/db smoke:racing-wallet
 corepack pnpm --filter @bk-games/db smoke:racing-solo
 ```
 
-Automated tests run in `apps/game-server` (Jest), `packages/game-engine` (Vitest), and `packages/db` and `packages/shared` (Node test runner). The web package has typecheck and lint coverage, while its `test` script does not yet run unit tests. Database smoke scripts require a configured PostgreSQL instance and matching schema state. `smoke:racing-solo` starts single-player races against it: retries that charge once, overspent and over-limit slips refused whole, per-player race numbers, concurrent starts, and a replay that lands on the settled order.
+Automated tests run in `apps/game-server` (Jest), `packages/game-engine` (Vitest), and `packages/db` and `packages/shared` (Node test runner). The `packages/shared` tests cover BK Derby's on-device engine: the daily reward's Korea-time day, refused slips that change nothing, idempotent retries, settlement and payouts, replay determinism, history timing, and parsing stored state. The web package has typecheck and lint coverage, while its `test` script does not yet run unit tests. Database smoke scripts require a configured PostgreSQL instance and matching schema state, and cover the dormant server wallet and server BK Derby.
 
 ## Documentation Map
 
@@ -217,8 +234,8 @@ Automated tests run in `apps/game-server` (Jest), `packages/game-engine` (Vitest
 |---|---|
 | [AGENTS.md](./AGENTS.md) | AI agent working rules, scope reporting, and commit discipline |
 | [ENGINEERING_LOG.md](./ENGINEERING_LOG.md) | Public engineering progress log |
-| [AUTH_STRUCTURE.md](./AUTH_STRUCTURE.md) | Auth, session, and game-token architecture |
-| [WALLET_TRANSACTIONS.md](./WALLET_TRANSACTIONS.md) | Wallet ledger and transaction strategy |
+| [AUTH_STRUCTURE.md](./AUTH_STRUCTURE.md) | Auth, session, and game-token architecture (dormant) |
+| [WALLET_TRANSACTIONS.md](./WALLET_TRANSACTIONS.md) | Wallet ledger and transaction strategy, server and on-device |
 | [apps/web/README.md](./apps/web/README.md) | Web app routes, validation commands, and deployment notes |
 | [apps/game-server/README.md](./apps/game-server/README.md) | Card-game server modules, socket namespaces, and environment |
 | [docs/15_HORSE_RACING_BACKEND_SPEC.md](./docs/15_HORSE_RACING_BACKEND_SPEC.md) | Original BK Derby design spec for a shared, scheduled race, written before implementation. The live game is single-player, so its schedule, socket, and broadcast sections no longer apply |
@@ -234,10 +251,10 @@ Automated tests run in `apps/game-server` (Jest), `packages/game-engine` (Vitest
 
 BK Derby demonstrates:
 
-- Full-stack monorepo design across a Next.js frontend with route handlers, a shared contract package, and a database package, with a NestJS real-time server kept for the dormant card games.
-- Server-authoritative play without a long-running server: the seed is drawn only after the tickets are locked in, a race settles within the request that starts it, and the browser replays it from the seed on a clock aligned to the server.
-- A deterministic seeded race model, so the animation and the settled result come from the same inputs.
-- Wallet and ledger reasoning around idempotency, row locks, integer multipliers, single-transaction placement, settlement, and refund, and a payout display that never runs ahead of the race on screen.
-- Moving a live multiplayer game off a long-running Socket.IO server onto serverless route handlers while keeping the wallet rules unchanged.
+- Full-stack monorepo design across a Next.js frontend, a shared package for game rules and contracts, and a database package, with a NestJS real-time server kept for the dormant card games.
+- One game moved three times: from a live multiplayer Socket.IO server, to server-authoritative single-player route handlers, to an on-device engine with no account, keeping the same rules, contract types, and error codes throughout.
+- A deterministic seeded race model, so the animation and the settled result come from the same inputs, and a seed drawn only after the tickets are locked in.
+- Wallet reasoning around idempotency, all-or-nothing starts, integer multipliers, settlement, and refund, on PostgreSQL and on the device (Web Locks, one write per change), and a payout display that never runs ahead of the race on screen.
+- An installable, offline PWA built on a hand-written service worker that never caches a page without the files it needs.
 - Measured rendering work with Next.js 16 Cache Components and Partial Prerendering.
 - AI-assisted development with explicit scope control, cross-thread coordination, and reviewable work units.

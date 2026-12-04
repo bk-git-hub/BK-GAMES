@@ -1,6 +1,8 @@
 # AI Agent Implementation Decisions
 
-> **참고 (2026-10-01)**: 이 문서의 예시는 첫 테이블 게임이었던 블랙잭을 기준으로 쓴 초기 설계다. 블랙잭과 바카라는 현재 기본값으로 꺼져 있다(`CARD_GAMES_ENABLED`, [archive/card-games/00_INDEX.md](./archive/card-games/00_INDEX.md)). 서버 권위, 지갑/원장 멱등성, 환불 규칙은 운영 중인 경마(BK Derby)에도 그대로 적용되며, 경마의 구체 사양은 [15_HORSE_RACING_BACKEND_SPEC.md](./15_HORSE_RACING_BACKEND_SPEC.md)를 본다.
+> **참고 (2026-10-01)**: 이 문서의 예시는 첫 테이블 게임이었던 블랙잭을 기준으로 쓴 초기 설계다. 블랙잭과 바카라는 현재 기본값으로 꺼져 있다(`CARD_GAMES_ENABLED`, [archive/card-games/00_INDEX.md](./archive/card-games/00_INDEX.md)). 경마의 구체 사양은 [15_HORSE_RACING_BACKEND_SPEC.md](./15_HORSE_RACING_BACKEND_SPEC.md)를 본다.
+>
+> **참고 (2026-12-04)**: 운영 중인 경마(BK Derby)는 가입 없이 기기 안에서 정산하는 무료 포인트 솔로 게임이라, 이 문서의 서버 권위와 DB 지갑/원장 규칙의 명시적 예외다(`AGENTS.md`). 멱등성(`commandId`), 전부-아니면-전무 출발, 저장된 스테이크 기준 환불, 서버와 같은 한도 검사 순서는 기기 내 엔진(`packages/shared/src/racing-local.ts`)이 그대로 지킨다. 이 문서의 규칙은 서버 경로(카드 게임, 휴면 서버 경마)에 계속 적용된다.
 
 이 문서는 구현을 맡은 AI 에이전트와 개발자가 따라야 하는 확정 지침이다.
 

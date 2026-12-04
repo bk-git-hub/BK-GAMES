@@ -2,22 +2,29 @@
 
 이 문서는 BK Games 배포 직전에 확인할 값을 정리한다.
 
-배포 대상은 경마 전용 제품(BK Derby)이다. BK Derby는 싱글플레이이며 Vercel의 Next.js route handler와 PostgreSQL만으로 돈다. 상시 실행 game-server는 기본 경로에 필요 없다. 블랙잭/바카라는 기본값으로 꺼져 있으며, 켤 때만 game-server를 배포한다(5절).
+배포 대상은 경마 전용 제품(BK Derby)이다. BK Derby는 가입 없는 싱글플레이이며 기기(브라우저) 안에서 정산하고, 설치형 PWA로 오프라인에서도 돈다. 그래서 **환경변수도 DB도 없이 Vercel 정적 배포 하나로 충분하다.** DB 클라이언트와 Better Auth는 처음 쓸 때 만들어지므로 `DATABASE_URL`, `BETTER_AUTH_SECRET`이 없어도 빌드된다. 모든 배포(미리보기 포함)가 그대로 게임을 서빙한다.
+
+아래 1~4절의 환경변수, function region, DB 초기화는 휴면 서버 기능(Better Auth 계정, 서버 지갑, `/api/racing/solo` route handler)을 다시 켤 때만 필요하다. 블랙잭/바카라는 기본값으로 꺼져 있으며, 켤 때만 game-server를 배포한다(5절).
 
 현재 추천 배포 조합:
 
 ```text
-Frontend + BK Derby API: Vercel (function region을 DB 리전에 맞춘다)
-DB: Neon / Supabase / Railway PostgreSQL
+Frontend + BK Derby: Vercel (환경변수 없음)
+DB: 휴면 서버 기능을 켤 때만 Neon / Supabase / Railway PostgreSQL
 Game server: 카드 게임을 켤 때만 Railway / Render / Fly 같은 always-on Node service
 Redis: 생략, 카드 게임 server를 multi-instance로 늘릴 때 도입
 ```
 
+BK Derby 배포 전 확인:
+
+- `apps/web/public/sw.js`가 배포에 포함된다(정적 파일). 빌드마다 등록 URL의 버전(`/sw.js?v=<build>`)이 바뀌므로 따로 캐시 무효화를 할 필요가 없다.
+- 배포 주소(origin)마다 브라우저 저장소가 따로다. 미리보기 주소에서 쌓은 포인트는 정식 주소로 넘어가지 않고, 정식 도메인을 바꾸면 사용자의 포인트도 새로 시작한다.
+
 ---
 
-## 1. 사용자가 준비해야 하는 값
+## 1. 사용자가 준비해야 하는 값 (휴면 서버 기능을 켤 때만)
 
-아래 값은 사용자가 각 서비스에서 생성하거나 복사해야 한다.
+아래 값은 사용자가 각 서비스에서 생성하거나 복사해야 한다. BK Derby만 배포할 때는 필요 없다.
 
 | 값 | 어디서 얻는가 | 어디에 넣는가 |
 |---|---|---|
@@ -42,9 +49,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ---
 
-## 2. Web 환경변수와 function region
+## 2. Web 환경변수와 function region (휴면 서버 기능을 켤 때만)
 
-Vercel web app에 넣을 값:
+BK Derby만 배포할 때는 아무 값도 넣지 않는다. 휴면 서버 기능을 켤 때 Vercel web app에 넣을 값:
 
 ```env
 NODE_ENV=production
@@ -61,20 +68,20 @@ NEXT_PUBLIC_APP_URL=https://your-web.vercel.app
 
 Function region:
 
-- BK Derby 출발 요청 하나는 한 transaction 안에서 여러 query를 차례로 보낸다. function과 DB 사이 왕복 지연이 query 수만큼 쌓이므로 function region을 DB 리전에 맞춘다.
+- 휴면 서버 BK Derby의 출발 요청 하나는 한 transaction 안에서 여러 query를 차례로 보낸다. function과 DB 사이 왕복 지연이 query 수만큼 쌓이므로 function region을 DB 리전에 맞춘다.
 - 운영 DB가 Neon `ap-southeast-1`(싱가포르)이므로 Vercel project 설정의 Functions 항목에서 Function Region을 Singapore(`sin1`)로 바꾼 뒤 다시 배포한다.
 
 ---
 
-## 3. DB 초기화 순서
+## 3. DB 초기화 순서 (휴면 서버 기능을 켤 때만)
 
-배포 DB connection string을 `DATABASE_URL`로 설정한 뒤 실행한다.
+BK Derby는 DB를 쓰지 않는다. 휴면 서버 기능을 켤 때 배포 DB connection string을 `DATABASE_URL`로 설정한 뒤 실행한다.
 
 ```bash
 corepack pnpm db:migrate
 ```
 
-- migration `0011`이 싱글플레이 경마에 필요한 컬럼과 index를 만든다(`racing_tables.owner_user_id`, `racing_races.start_command_id`). 새 web을 배포하기 전에 먼저 적용한다. 적용하지 않으면 로그인한 사용자의 경마 화면과 출발 요청이 실패한다.
+- migration `0011`이 서버 싱글플레이 경마에 필요한 컬럼과 index를 만든다(`racing_tables.owner_user_id`, `racing_races.start_command_id`). 서버 경마 API를 쓰기 전에 먼저 적용한다.
 - `0011`은 nullable 컬럼과 partial unique index를 추가만 하므로, 예전 버전이 돌고 있는 동안 먼저 적용해도 된다.
 - seed는 필요 없다. DB에 말이 없으면 lineup은 코드에 있는 기본 마필로 보여 주고, 첫 포인트 레이스가 말을 DB에 넣는다. `seed:racing-main`은 예전 공유 테이블(`main`)과 말을 만드는 스크립트이며, 실행해도 해는 없다.
 
@@ -84,16 +91,19 @@ migration은 꺼져 있는 블랙잭/바카라 테이블도 함께 만든다. �
 
 ## 4. 배포 후 smoke 확인
 
-최소 확인:
+최소 확인 (BK Derby):
 
 ```text
-1. web /auth sign-up or sign-in works
-2. /racing/bk-derby shows the lineup, and a guest start runs a practice race
-3. after login, a start with tickets counts down for 5 seconds, runs the race, and adds the payout to the wallet only after the last horse finishes
+1. / shows "Player points" and the daily reward; claiming adds 1,000 points
+2. /racing/bk-derby shows the lineup; an empty slip runs a practice race
+3. a start with tickets counts down for 5 seconds, runs the race, and adds the payout to the balance only after the last horse finishes
 4. reloading mid-race resumes the replay without showing the result early
-5. GET /api/racing/solo returns viewer: null for a guest and no user id or email for a signed-in user
-6. /blackjack and /baccarat return 404 (card games stay off)
+5. /manifest.webmanifest loads, and the browser offers to install the app (Chrome: Install app button or menu; iPhone Safari: Share → Add to Home Screen)
+6. after the first visit, turning the network off and reopening /racing/bk-derby still opens the game and runs a race
+7. /auth redirects to /, and /blackjack and /baccarat return 404 (card games stay off)
 ```
+
+휴면 서버 기능을 켰다면 추가로 `/api/racing/solo`가 게스트에게 `viewer: null`을 돌려주고, 로그인한 사용자에게도 user id나 email을 담지 않는지 확인한다.
 
 ---
 
@@ -157,7 +167,8 @@ GET https://your-backend-url/health
 
 ## 6. 현재 배포 한계
 
-- BK Derby는 요청마다 끝나고 상태를 process memory에 두지 않으므로 instance 수와 무관하다. 다만 Vercel function cold start와 Neon scale-to-zero 복귀 때문에 한동안 요청이 없다가 들어온 첫 요청은 느릴 수 있다.
+- BK Derby는 서버 상태가 없고 정적 파일만 내려받으므로 cold start나 DB 복귀를 기다릴 일이 없다. 설치 뒤에는 service worker가 캐시에서 연다.
+- 포인트는 사용자 기기의 브라우저 저장소에만 있다. 서버에서 백업하거나 복구할 수 없다.
 - 카드 게임 server는 single instance 기준이다.
 
 운영 규모가 커질 때 필요한 후속 작업:

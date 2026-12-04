@@ -4,6 +4,8 @@ Last updated: 2026-12-04
 
 This document explains how Better Auth is wired into BK Games and what is intentionally left for later work.
 
+**Status: dormant.** BK Derby, the only live game, now runs on the device with no account (see the [repository README](./README.md#race-model)). The app shows no sign-in: `/auth` redirects to `/` (`apps/web/next.config.ts`), and the lobby no longer reads a session. Everything below stays in the code and still builds, ready for features that need accounts again. Better Auth is created on first use, so the app builds and runs without `BETTER_AUTH_SECRET` until something reads a session.
+
 ## Goal
 
 The current auth layer answers one question:
@@ -28,14 +30,15 @@ Implemented now:
 - Better Auth API route in the Next.js app.
 - Better Auth server instance backed by PostgreSQL through Drizzle.
 - Better Auth React client helper.
-- Basic sign-in/sign-up page.
-- Home page session display and sign-out button.
+- Basic sign-in/sign-up page (hidden: `/auth` redirects to `/`).
+- Session display and sign-out button for the home page (`apps/web/src/app/_home/home-personalization.tsx`, no longer rendered).
 - Idempotent game account bootstrap for authenticated users.
-- Automatic `user_profiles` and `wallets` creation when an authenticated user reaches the home page.
+- Automatic `user_profiles` and `wallets` creation for an authenticated user.
 - Transaction-safe wallet mutation helper in `@bk-games/db`.
 - Root `.env` loading for package-level Drizzle commands and DB client usage.
-- Daily reward claim through a server action on the home page.
-- BK Derby route handlers under `/api/racing/solo` that read the Better Auth session server-side and take every ticket's user id from it.
+- Daily reward claim through a server action (`apps/web/src/app/_home/actions.ts`, no longer used; BK Derby's daily reward is on the device).
+- Server BK Derby route handlers under `/api/racing/solo` (dormant) that read the Better Auth session server-side and take every ticket's user id from it.
+- `getRequestSession()` in `apps/web/src/lib/auth.ts`, the shared server helper for session reads. It reads the request headers before touching Better Auth, so a page that reads a session renders per request instead of creating Better Auth during the build.
 - Short-lived game token issued by `POST /api/game-token` and verified by the game server, for the card-game sockets.
 - Admin role check in `@bk-games/db` for the admin point adjustment route.
 
@@ -71,7 +74,7 @@ Reason:
 
 Server auth instance:
 
-- `apps/web/src/lib/auth.ts`
+- `apps/web/src/lib/auth.ts` (created on first use; `getRequestSession()` for session reads)
 - Explicit auth base path: `/api/auth`
 
 Client auth helper:
@@ -109,7 +112,7 @@ Game token bridge:
 - `apps/game-server/src/auth/game-token.service.ts`
 - `apps/game-server/src/auth/socket-auth.guard.ts` (provided by AuthModule; not currently applied by any gateway)
 
-BK Derby session use:
+Server BK Derby session use (dormant):
 
 - `apps/web/src/lib/racing-solo.ts`
 - `apps/web/src/app/api/racing/solo/`
@@ -137,17 +140,17 @@ Dev database:
 2. `AuthForm` calls `authClient.signIn.email`.
 3. Better Auth validates credentials against the database.
 4. Better Auth creates a session.
-5. The home page reads the session server-side with `auth.api.getSession`.
+5. Server code reads the session with `getRequestSession()`.
 
 ### Sign Out
 
 1. `SignOutButton` calls `authClient.signOut`.
 2. Better Auth clears the session.
-3. The home page refreshes and shows the guest state.
+3. The page refreshes and shows the guest state.
 
 ### Game Account Bootstrap
 
-1. The home page reads the Better Auth session server-side.
+1. Server code reads the Better Auth session (formerly on the home page; today in `POST /api/game-token` and the dormant racing route handlers).
 2. If a session exists, the server calls `ensureUserGameAccount`.
 3. The helper inserts a `user_profiles` row if it does not exist.
 4. The helper inserts a `wallets` row if it does not exist.
@@ -156,10 +159,12 @@ Dev database:
 
 The browser never sends the `userId` used for bootstrap. The user id comes from the trusted server-side Better Auth session.
 
-### BK Derby Requests
+### Server BK Derby Requests (Dormant)
+
+The live BK Derby makes none of these requests; it settles races on the device. The route handlers remain:
 
 1. The browser calls the route handlers under `/api/racing/solo` with its Better Auth session cookie. No game token is involved.
-2. Each route handler reads the session server-side with `auth.api.getSession`.
+2. Each route handler reads the session server-side with `getRequestSession()`.
 3. `GET /api/racing/solo` answers a guest with the lineup, limits, and timings only. For a signed-in user it calls `ensureUserGameAccount` and adds the wallet balance and race state.
 4. Starting a race and reading race or ticket history require a session. Without one, the route answers `401`.
 5. The user id passed to `startSoloRacingRace` comes from the session, never from the request body.
@@ -214,7 +219,7 @@ The value is the architecture:
 - Auth data stays in our PostgreSQL database.
 - Drizzle keeps schema and query types close to the rest of the backend.
 - Next.js owns login/session routes.
-- Next.js route handlers, such as BK Derby's, read the session directly.
+- Next.js route handlers, such as the dormant server BK Derby's, read the session directly.
 - The NestJS game server validates user identity through a controlled boundary, the game token, instead of owning browser login.
 - Authorization remains application-specific and can be enforced around wallet, table, and admin actions.
 
@@ -246,9 +251,9 @@ The database package now includes the first real wallet authorization boundary f
 
 The game server now has a trusted Socket.IO identity bridge using short-lived game tokens. Socket commands should use the verified token identity, not browser payload user ids.
 
-BK Derby ticket placement takes the user id from the Better Auth session read in the route handler and never accepts a browser-supplied user id for the wallet debit.
+The dormant server BK Derby takes the ticket owner's user id from the Better Auth session read in the route handler and never accepts a browser-supplied user id for the wallet debit.
 
-Daily rewards are claimed through a server action on the home page, which reads the Better Auth session server-side. Payouts and refunds are computed and applied by the server during settlement, and no client command names a payout or refund amount. In BK Derby, settlement runs in the same transaction as the start request.
+The dormant daily reward server action reads the Better Auth session server-side. Server payouts and refunds are computed and applied by the server during settlement, and no client command names a payout or refund amount. The live BK Derby keeps its points on the device and involves no user identity at all.
 
 Admin point adjustment checks the caller's `user_profiles.role` inside the same transaction as the adjustment.
 
@@ -256,9 +261,10 @@ Admin point adjustment checks the caller's `user_profiles.role` inside the same 
 
 Recommended order:
 
-1. Add a shared server helper for session reads. Server components, server actions, and route handlers currently each call `auth.api.getSession`.
-2. Add email verification and a password reset email flow.
-3. Add OAuth providers if they are needed.
+1. Add email verification and a password reset email flow.
+2. Add OAuth providers if they are needed.
+
+The shared server helper for session reads is done: `getRequestSession()` in `apps/web/src/lib/auth.ts`.
 
 ## Verification Completed
 

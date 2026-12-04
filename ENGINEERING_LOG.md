@@ -7,7 +7,7 @@ It is intentionally sanitized for portfolio use. The private thread handoff log 
 ## Project Principles
 
 - Free-point games only: no cash, exchange, transfer, or marketplace.
-- Server-authoritative game state for realtime play.
+- Server-authoritative game state for realtime play. Solo games with no shared state, like today's BK Derby, may settle on the device instead.
 - Wallet changes must go through an append-only point ledger.
 - Idempotency keys are required for retryable wallet/game commands.
 - Public table state and private wallet state are separated.
@@ -292,6 +292,24 @@ Lesson:
 
 - Once no other player shares the race, the server no longer needs to own a clock. Deciding the result in the start request and letting the client replay a deterministic simulation keeps the server authoritative without a long-running process.
 
+### BK Derby Moves Onto The Device (2026-12-04)
+
+Problem:
+
+- The goal was a game to install and play alone for a few minutes a day with free daily points. Accounts, a database, and a server stood between the player and the first race, and every race needed the network.
+
+Correction:
+
+- Moved the race start onto the device. `packages/shared/src/racing-local.ts` is a pure engine over a stored state: it checks the slip with the same order and error codes as the HTTP API, draws the seed only after the tickets are fixed, settles with the ticket rules now shared in `packages/shared/src/racing-tickets.ts`, and returns the same response types, so the race screen barely changed.
+- `apps/web/src/lib/bk-derby-local.ts` keeps the state in `localStorage` and applies each change once inside a Web Lock, so tabs cannot double-spend. Starts stay idempotent by `commandId`, and a refused slip changes nothing.
+- Removed sign-in from the UI (`/auth` redirects to `/`). The daily reward of 1,000 points per Korea-time day is claimed on the device. Better Auth, the server wallet, and the server BK Derby stay in the code, dormant.
+- Made the database client and Better Auth lazy, and moved session reads behind `getRequestSession()`, which reads the request headers first. Vercel preview builds had failed without `DATABASE_URL` and `BETTER_AUTH_SECRET`; now every deployment builds and serves the full game with no environment variables.
+- Made the app an installable PWA: a manifest, icons, and a hand-written service worker that caches the pages with every `/_next` file they reference plus the racing art and audio, so BK Derby plays offline. A page is cached only together with its files, page loads go network first with a three-second fallback, each build gets its own cache through a versioned worker URL, and audio ranges are cut from the cached file for Safari.
+
+Lesson:
+
+- A free-points solo game has nothing to protect from its own player. Dropping server authority there removed accounts, the database, and the network from the play loop, while the shared engine kept the rules, idempotency, and all-or-nothing starts. The trade-off is that points live and die with the browser's storage.
+
 ## Current Public Status
 
 Ready to show as portfolio material:
@@ -300,7 +318,8 @@ Ready to show as portfolio material:
 - AI agent workflow rules
 - Auth/game token bridge explanation
 - Wallet ledger documentation
-- Horse racing backend and APIs
+- Horse racing backend and APIs (dormant server version)
+- On-device BK Derby as an installable, offline PWA
 
 Still worth improving:
 

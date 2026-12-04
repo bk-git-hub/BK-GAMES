@@ -251,7 +251,7 @@ async function main() {
     "below the minimum bet",
   );
 
-  // Atomic: the second ticket cannot be paid, so the first is not kept either.
+  // A slip that costs more than the wallet holds is refused as a whole.
   const balanceBeforeOverdraw = await walletBalance(userId);
   await db
     .update(wallets)
@@ -266,8 +266,8 @@ async function main() {
         { betType: "WIN", entryNumbers: [3], amount: BigInt(500) },
       ],
     }),
-    "BET_TOO_HIGH",
-    "second ticket exceeds the balance",
+    "INSUFFICIENT_BALANCE",
+    "the slip costs more than the balance",
   );
   assert.equal(await walletBalance(userId), BigInt(700));
   assert.equal((await getSoloRacingState({ userId })).nextRaceNo, 2);
@@ -275,6 +275,24 @@ async function main() {
     .update(wallets)
     .set({ balance: balanceBeforeOverdraw })
     .where(eq(wallets.userId, userId));
+
+  // Atomic: the second ticket is over the limit, so the first is not kept.
+  const ledgersBeforeAtomic = await ledgerCount(userId);
+  await expectRejects(
+    startSoloRacingRace({
+      userId,
+      commandId: `smoke-${runId}-atomic`,
+      tickets: [
+        { betType: "WIN", entryNumbers: [2], amount: BigInt(500) },
+        { betType: "WIN", entryNumbers: [3], amount: BigInt(6_001) },
+      ],
+    }),
+    "BET_TOO_HIGH",
+    "second ticket exceeds the maximum bet",
+  );
+  assert.equal(await walletBalance(userId), balanceBeforeOverdraw);
+  assert.equal(await ledgerCount(userId), ledgersBeforeAtomic);
+  assert.equal((await getSoloRacingState({ userId })).nextRaceNo, 2);
 
   const finishedAt = first.race.race.finishedAt;
   assert.ok(finishedAt);

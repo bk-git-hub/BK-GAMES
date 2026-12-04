@@ -27,7 +27,11 @@ import {
   wallets,
   type JsonObject,
 } from "./schema.js";
-import type { WalletMutationTransaction } from "./wallet-transactions.js";
+import {
+  WalletMutationError,
+  getActiveWalletForUpdate,
+  type WalletMutationTransaction,
+} from "./wallet-transactions.js";
 
 // Single-player BK Derby. Every player gets a private racing table, so race
 // numbers count per player and one player's start never waits on another's.
@@ -313,6 +317,21 @@ export async function startSoloRacingRace(
       throw new SoloRacingError(
         "TABLE_NOT_OPEN",
         `Racing table ${table.code} is ${table.status}.`,
+      );
+    }
+
+    // Each ticket is checked against what the tickets before it leave, so
+    // check the whole slip first to report an overspent slip as one.
+    const wallet = await getActiveWalletForUpdate(tx, normalizedInput.userId);
+    const totalStake = normalizedInput.tickets.reduce(
+      (total, ticket) => total + ticket.amount,
+      BigInt(0),
+    );
+
+    if (totalStake > wallet.balance - wallet.lockedBalance) {
+      throw new WalletMutationError(
+        "INSUFFICIENT_BALANCE",
+        `The tickets total ${totalStake.toString()} points, more than the wallet holds.`,
       );
     }
 

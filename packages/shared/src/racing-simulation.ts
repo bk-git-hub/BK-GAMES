@@ -31,9 +31,26 @@ export type RacingSimulationFinalEntry = {
   finishedAtMs: number;
 };
 
+export type RacingSimulationTimeline = {
+  distanceM: number;
+  tickIntervalMs: number;
+  // frames[k] is the field k * tickIntervalMs after the start. The last frame
+  // is the moment the final horse crosses the line.
+  frames: RacingSimulationTick[];
+  final: RacingSimulationFinalEntry[];
+};
+
 type RacingSimulationState = RacingSimulationEntryInput & {
   distanceM: number;
   finishedAtMs: number | null;
+};
+
+type PreparedRacingSimulation = {
+  seed: string;
+  distanceM: number;
+  runDurationMs: number;
+  tickIntervalMs: number;
+  states: RacingSimulationState[];
 };
 
 const minimumRaceRunDurationMs = 1_000;
@@ -62,16 +79,175 @@ export function buildRacingSimulationFinal(
     elapsedMs: input.runDurationMs,
   });
 
-  return simulation.positions.map((position, index) => ({
-    raceEntryId: position.raceEntryId,
-    finalRank: index + 1,
-    finishedAtMs: requireFinishedAtMs(position),
-  }));
+  return toFinalEntries(simulation);
+}
+
+// The whole race in one pass, for clients that animate it frame by frame.
+// Frame k matches buildRacingSimulationTick at k * tickIntervalMs, and the
+// final order matches buildRacingSimulationFinal.
+export function buildRacingSimulationTimeline(
+  input: Omit<BuildRacingSimulationInput, "elapsedMs">,
+): RacingSimulationTimeline {
+  const simulation = prepareRacingSimulation(input);
+  const frames = [snapshotRacingSimulation(simulation, 0)];
+  let previousStepMs = 0;
+
+  for (
+    let step = 1;
+    previousStepMs < simulation.runDurationMs &&
+    simulation.states.some((state) => state.finishedAtMs === null);
+    step += 1
+  ) {
+    const stepEndMs = Math.min(
+      step * simulation.tickIntervalMs,
+      simulation.runDurationMs,
+    );
+
+    advanceSimulationStep({
+      seed: simulation.seed,
+      states: simulation.states,
+      step,
+      stepStartMs: previousStepMs,
+      stepEndMs,
+      deltaMs: stepEndMs - previousStepMs,
+      distanceM: simulation.distanceM,
+      runDurationMs: simulation.runDurationMs,
+    });
+
+    previousStepMs = stepEndMs;
+    frames.push(snapshotRacingSimulation(simulation, stepEndMs));
+  }
+
+  const lastFrame = frames[frames.length - 1] as RacingSimulationTick;
+
+  return {
+    distanceM: simulation.distanceM,
+    tickIntervalMs: simulation.tickIntervalMs,
+    frames,
+    final: toFinalEntries(lastFrame),
+  };
+}
+
+// The field at any moment of a timeline. Distance moves linearly between
+// frames; a horse counts as finished from its exact finish time, and the
+// finishers keep their final order.
+export function sampleRacingSimulationTimeline(
+  timeline: RacingSimulationTimeline,
+  elapsedMs: number,
+): RacingSimulationTick {
+  const lastFrame = timeline.frames[
+    timeline.frames.length - 1
+  ] as RacingSimulationTick;
+  const safeElapsedMs = clamp(
+    Number.isFinite(elapsedMs) ? elapsedMs : 0,
+    0,
+    lastFrame.elapsedMs,
+  );
+  const frameIndex = Math.min(
+    timeline.frames.length - 1,
+    Math.floor(safeElapsedMs / timeline.tickIntervalMs),
+  );
+  const frame = timeline.frames[frameIndex] as RacingSimulationTick;
+  const nextFrame = timeline.frames[frameIndex + 1] ?? frame;
+  const frameSpanMs = nextFrame.elapsedMs - frame.elapsedMs;
+  const ratio =
+    frameSpanMs > 0
+      ? clamp((safeElapsedMs - frame.elapsedMs) / frameSpanMs, 0, 1)
+      : 0;
+  const nextByEntryId = new Map(
+    nextFrame.positions.map((position) => [position.raceEntryId, position]),
+  );
+  const finalByEntryId = new Map(
+    timeline.final.map((entry) => [entry.raceEntryId, entry]),
+  );
+  const sampled = frame.positions.map((position, order) => {
+    const next = nextByEntryId.get(position.raceEntryId) ?? position;
+    const finalEntry = finalByEntryId.get(position.raceEntryId);
+    const finishedEntry =
+      finalEntry && safeElapsedMs >= finalEntry.finishedAtMs
+        ? finalEntry
+        : null;
+
+    return {
+      order,
+      finalRank: finishedEntry?.finalRank ?? null,
+      position: {
+        raceEntryId: position.raceEntryId,
+        progress: finishedEntry
+          ? 1
+          : Math.min(lerp(position.progress, next.progress, ratio), 0.9999),
+        rank: position.rank,
+        distanceM: finishedEntry
+          ? timeline.distanceM
+          : Number(lerp(position.distanceM, next.distanceM, ratio).toFixed(3)),
+        finishedAtMs: finishedEntry?.finishedAtMs ?? null,
+      },
+    };
+  });
+
+  sampled.sort((left, right) => {
+    if (left.finalRank !== null || right.finalRank !== null) {
+      if (left.finalRank === null) {
+        return 1;
+      }
+
+      if (right.finalRank === null) {
+        return -1;
+      }
+
+      return left.finalRank - right.finalRank;
+    }
+
+    return (
+      right.position.distanceM - left.position.distanceM ||
+      left.order - right.order
+    );
+  });
+
+  return {
+    elapsedMs: safeElapsedMs,
+    positions: sampled.map((item, index) => ({
+      ...item.position,
+      rank: index + 1,
+    })),
+  };
 }
 
 function simulateRacingPositions(
   input: BuildRacingSimulationInput,
 ): RacingSimulationTick {
+  const simulation = prepareRacingSimulation(input);
+  const elapsedMs = clamp(
+    Math.floor(normalizeNonNegativeNumber(input.elapsedMs, "elapsedMs")),
+    0,
+    simulation.runDurationMs,
+  );
+  let previousStepMs = 0;
+
+  for (let step = 1; previousStepMs < elapsedMs; step += 1) {
+    const stepEndMs = Math.min(step * simulation.tickIntervalMs, elapsedMs);
+    const deltaMs = stepEndMs - previousStepMs;
+
+    advanceSimulationStep({
+      seed: simulation.seed,
+      states: simulation.states,
+      step,
+      stepStartMs: previousStepMs,
+      stepEndMs,
+      deltaMs,
+      distanceM: simulation.distanceM,
+      runDurationMs: simulation.runDurationMs,
+    });
+
+    previousStepMs = stepEndMs;
+  }
+
+  return snapshotRacingSimulation(simulation, elapsedMs);
+}
+
+function prepareRacingSimulation(
+  input: Omit<BuildRacingSimulationInput, "elapsedMs">,
+): PreparedRacingSimulation {
   const seed = input.seed.trim();
   const distanceM = normalizePositiveNumber(input.distanceM, "distanceM");
   const runDurationMs = Math.max(
@@ -82,17 +258,11 @@ function simulateRacingPositions(
     minimumTickIntervalMs,
     normalizePositiveNumber(input.tickIntervalMs, "tickIntervalMs"),
   );
-  const elapsedMs = clamp(
-    Math.floor(normalizeNonNegativeNumber(input.elapsedMs, "elapsedMs")),
-    0,
-    runDurationMs,
-  );
   const states = input.entries.map((entry) => ({
     ...entry,
     distanceM: 0,
     finishedAtMs: null,
   }));
-  let previousStepMs = 0;
 
   if (!seed) {
     throw new Error("Racing simulation seed is required.");
@@ -102,37 +272,39 @@ function simulateRacingPositions(
     throw new Error("Racing simulation requires at least one entry.");
   }
 
-  for (let step = 1; previousStepMs < elapsedMs; step += 1) {
-    const stepEndMs = Math.min(step * tickIntervalMs, elapsedMs);
-    const deltaMs = stepEndMs - previousStepMs;
+  return { seed, distanceM, runDurationMs, tickIntervalMs, states };
+}
 
-    advanceSimulationStep({
-      seed,
-      states,
-      step,
-      stepStartMs: previousStepMs,
-      stepEndMs,
-      deltaMs,
-      distanceM,
-      runDurationMs,
-    });
-
-    previousStepMs = stepEndMs;
-  }
-
-  const rankedStates = rankSimulationStates(states, distanceM);
+function snapshotRacingSimulation(
+  simulation: PreparedRacingSimulation,
+  elapsedMs: number,
+): RacingSimulationTick {
+  const rankedStates = rankSimulationStates(
+    simulation.states,
+    simulation.distanceM,
+  );
 
   return {
     elapsedMs,
     positions: rankedStates.map((state, index) => ({
       raceEntryId: state.raceEntryId,
-      progress: Number((state.distanceM / distanceM).toFixed(4)),
+      progress: Number((state.distanceM / simulation.distanceM).toFixed(4)),
       rank: index + 1,
       distanceM: Number(state.distanceM.toFixed(3)),
       finishedAtMs:
         state.finishedAtMs === null ? null : Math.round(state.finishedAtMs),
     })),
   };
+}
+
+function toFinalEntries(
+  simulation: RacingSimulationTick,
+): RacingSimulationFinalEntry[] {
+  return simulation.positions.map((position, index) => ({
+    raceEntryId: position.raceEntryId,
+    finalRank: index + 1,
+    finishedAtMs: requireFinishedAtMs(position),
+  }));
 }
 
 function advanceSimulationStep(input: {

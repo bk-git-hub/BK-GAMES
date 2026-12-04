@@ -32,7 +32,9 @@ export function HomeShell({ actions, children, identity }: HomeShellProps) {
               {identity}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">{actions}</div>
+            {actions ? (
+              <div className="flex flex-wrap items-center gap-3">{actions}</div>
+            ) : null}
           </div>
         </header>
 

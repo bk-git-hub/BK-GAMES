@@ -13,17 +13,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Home } from "lucide-react";
 import {
-  RACING_SOLO_API_PATH,
-  type RacingSoloBetsResponse,
-  type RacingSoloConfig,
-  type RacingSoloErrorCode,
-  type RacingSoloErrorResponse,
-  type RacingSoloRacePhase,
-  type RacingSoloRacesResponse,
-  type RacingSoloStartRequest,
-  type RacingSoloStartResponse,
-  type RacingSoloStateResponse,
-  type RacingSoloViewer,
+  RacingLocalError,
+  getRacingLocalDate,
+} from "@bk-games/shared/src/racing-local";
+import type {
+  RacingSoloConfig,
+  RacingSoloErrorCode,
+  RacingSoloRacePhase,
+  RacingSoloStateResponse,
+  RacingSoloViewer,
 } from "@bk-games/shared/src/racing-solo";
 import type {
   RacingBetHistorySnapshot,
@@ -34,6 +32,16 @@ import type {
   RacingSettledRaceSnapshot,
 } from "@bk-games/shared/src/socket-events";
 
+import {
+  claimLocalDerbyDailyReward,
+  getLocalDerbyDailyReward,
+  listLocalDerbyBets,
+  listLocalDerbyRaces,
+  loadLocalDerbyState,
+  startLocalDerbyRace,
+  subscribeToLocalDerbyChanges,
+  type LocalDerbyDailyReward,
+} from "@/lib/bk-derby-local";
 import {
   createLineupEntries,
   createPointsRun,
@@ -209,29 +217,20 @@ type SoloPointsRuns = {
 
 type LoadStatus = "loading" | "ready" | "error";
 
-type RacingSoloRequestErrorCode = RacingSoloErrorCode | "NETWORK_ERROR";
-
 type StartRaceOutcome =
   | { ok: true; kind: "points"; replayed: boolean }
   | { ok: true; kind: "practice" }
   | { ok: true; kind: "cancelled" }
-  | { ok: false; code: RacingSoloRequestErrorCode; message: string };
+  | { ok: false; code: RacingSoloErrorCode; message: string };
 
-class RacingSoloRequestError extends Error {
-  readonly code: RacingSoloRequestErrorCode;
-
-  constructor(code: RacingSoloRequestErrorCode, message: string) {
-    super(message);
-    this.code = code;
-    this.name = "RacingSoloRequestError";
-  }
-}
+type DailyRewardOutcome =
+  | { ok: true; claimed: boolean; amount: string }
+  | { ok: false };
 
 const activeClockMs = 100;
 const idleClockMs = 1_000;
 const raceHistoryLimit = 8;
 const betHistoryLimit = 20;
-const startRequestTimeoutMs = 20_000;
 const startCountdownWindowMs = 5_000;
 const startCountdownHoldMs = 1_400;
 const raceBgmLeadMs = 14_000;
@@ -383,15 +382,11 @@ const baseHorseProfiles: DisplayHorse[] = assetHorses.map((horse, index) => ({
   startX: "10.5%",
 }));
 
-export function BkDerbyClient({
-  initialState = null,
-}: {
-  initialState?: RacingSoloStateResponse | null;
-}) {
+export function BkDerbyClient() {
   const router = useRouter();
-  const solo = useSoloRacing(initialState);
+  const solo = useSoloRacing();
   const { clockMs, config, runs, viewer } = solo;
-  const isLoggedIn = viewer !== null;
+  const hasWallet = viewer !== null;
   const run = runs.current;
   const runPhase = run ? getSoloRunPhase(run, clockMs) : null;
   const isRaceActive = runPhase === "COUNTDOWN" || runPhase === "RUNNING";
@@ -404,12 +399,12 @@ export function BkDerbyClient({
       : solo.pointsRuns.previousRaceId;
   const historyRefreshKey = `${finishedPointsRaceId ?? "-"}:${solo.historyVersion}`;
   const raceHistory = useSoloRaceHistory(
-    isLoggedIn,
+    hasWallet,
     solo.isStateFresh,
     historyRefreshKey,
   );
   const betHistory = useSoloBetHistory(
-    isLoggedIn,
+    hasWallet,
     solo.isStateFresh,
     historyRefreshKey,
   );
@@ -437,7 +432,7 @@ export function BkDerbyClient({
     () => (run ? getSoloRunFinishMarks(run, finishedCount) : []),
     [finishedCount, run],
   );
-  const nextIsPractice = !isLoggedIn || slip.length === 0;
+  const nextIsPractice = !hasWallet || slip.length === 0;
   const nextRaceNo = nextIsPractice ? solo.nextPracticeNo : solo.nextRaceNo;
   const trackView = useMemo(
     () =>
@@ -528,13 +523,15 @@ export function BkDerbyClient({
   const raceTimerText = getTimerText(trackView, clockMs);
   const raceTimerLabel = getTimerLabel(trackView);
   const racePhaseValue = getRacePhaseValue(trackView, clockMs);
-  // The server settles at the start; the wallet shows the payout only once
-  // the horses cross the line on screen.
-  const pendingPayout = run
-    ? run.kind === "points" && !isRunFinished
-      ? run.payoutTotal
-      : 0
-    : solo.initialRacePayout;
+  // A race settles when it starts; the wallet shows the payout only once the
+  // horses cross the line on screen.
+  const pendingPayout =
+    run?.kind === "points" && !isRunFinished ? run.payoutTotal : 0;
+  // Claimable again once the Korea-time date turns over.
+  const canClaimDailyReward =
+    solo.dailyReward !== null &&
+    (!solo.dailyReward.claimedToday ||
+      solo.dailyReward.date !== getRacingLocalDate(clockMs));
   const walletBalanceAmount = parseNonNegativePointAmountText(
     solo.walletBalance,
   );
@@ -561,7 +558,7 @@ export function BkDerbyClient({
   );
   const addTicketValidationReason = getAddTicketValidation({
     amountText: betAmount,
-    isLoggedIn,
+    hasWallet,
     isStartPending: solo.isStartPending,
     limits: config?.bettingLimits ?? null,
     maxTickets: config?.maxTicketsPerRace ?? 0,
@@ -583,7 +580,7 @@ export function BkDerbyClient({
     (!betFeedback || betFeedback.atMs < runFeedback.atMs)
       ? runFeedback
       : betFeedback;
-  const feedbackHint = isLoggedIn
+  const feedbackHint = hasWallet
     ? isRaceActive
       ? "경주가 끝나면 다음 경주를 출발할 수 있습니다. 다음 경주 마권은 지금 담아 둘 수 있습니다."
       : slip.length > 0
@@ -884,6 +881,33 @@ export function BkDerbyClient({
     setBetFeedback(null);
   };
 
+  const handleClaimDailyReward = async () => {
+    const outcome = await solo.claimDailyReward();
+
+    if (!outcome.ok) {
+      showFeedback({
+        detail: "잠시 후 다시 시도해 주세요.",
+        title: "포인트 받기 실패",
+        tone: "error",
+      });
+      return;
+    }
+
+    showFeedback(
+      outcome.claimed
+        ? {
+            detail: `+${formatPointText(outcome.amount)}P가 지갑에 들어왔습니다.`,
+            title: "오늘의 포인트",
+            tone: "success",
+          }
+        : {
+            detail: "내일 다시 받을 수 있습니다.",
+            title: "오늘은 이미 받았습니다",
+            tone: "pending",
+          },
+    );
+  };
+
   const handleStartRace = async () => {
     if (startValidationReason) {
       return;
@@ -891,7 +915,7 @@ export function BkDerbyClient({
 
     primeRaceBgm();
 
-    if (!isLoggedIn || slip.length === 0) {
+    if (!hasWallet || slip.length === 0) {
       const outcome = solo.startPracticeRace();
 
       if (outcome.ok) {
@@ -984,7 +1008,7 @@ export function BkDerbyClient({
               <span>
                 {solo.loadStatus === "loading"
                   ? "트랙과 출전마를 준비하고 있습니다."
-                  : "네트워크 상태를 확인한 뒤 다시 시도해 주세요."}
+                  : "이 기기의 저장 공간을 읽지 못했습니다. 다시 시도해 주세요."}
               </span>
               {solo.loadStatus === "error" ? (
                 <button
@@ -1143,12 +1167,12 @@ export function BkDerbyClient({
               <div className={styles.raceHistoryDeck}>
                 <RaceHistoryList
                   emptyText={
-                    isLoggedIn
+                    hasWallet
                       ? "아직 끝난 경주가 없습니다"
                       : "연습 경주 결과가 여기에 표시됩니다"
                   }
                   history={displayedRaceHistory}
-                  title={isLoggedIn ? "My races" : "Practice"}
+                  title={hasWallet ? "My races" : "Practice"}
                 />
                 <HorseRecordViewer
                   history={displayedRaceHistory}
@@ -1160,13 +1184,15 @@ export function BkDerbyClient({
             <div className={styles.betColumn}>
               <RacingBettingPanel
                 addTicketValidationReason={addTicketValidationReason}
+                canClaimDailyReward={canClaimDailyReward}
+                dailyRewardAmount={solo.dailyReward?.amount ?? null}
                 amount={betAmount}
                 availableBetTypes={availableBetTypeConfigs}
                 entries={bettingHorses}
                 feedback={visibleFeedback}
                 feedbackHint={feedbackHint}
                 fieldSize={config?.fieldSize ?? bettingHorses.length}
-                isLoggedIn={isLoggedIn}
+                hasWallet={hasWallet}
                 isRaceActive={isRaceActive}
                 isStartPending={solo.isStartPending}
                 limits={config?.bettingLimits ?? null}
@@ -1177,7 +1203,9 @@ export function BkDerbyClient({
                 onClearSelections={handleClearSelections}
                 onClearSlip={handleClearSlip}
                 onRemoveTicket={handleRemoveTicket}
-                onRequireLogin={() => router.push("/auth")}
+                onClaimDailyReward={() => {
+                  void handleClaimDailyReward();
+                }}
                 onSelectBetType={handleSelectBetType}
                 onSetStake={handleSetStake}
                 onStartRace={() => {
@@ -1200,7 +1228,7 @@ export function BkDerbyClient({
               />
               <TicketHistoryPanel
                 emptyText={getTicketHistoryEmptyText(
-                  isLoggedIn,
+                  hasWallet,
                   betHistory.status,
                   betHistory.errorMessage,
                 )}
@@ -1268,12 +1296,14 @@ const Runner = memo(function Runner({
 function RacingBettingPanel({
   addTicketValidationReason,
   amount,
+  canClaimDailyReward,
+  dailyRewardAmount,
   availableBetTypes,
   entries,
   feedback,
   feedbackHint,
   fieldSize,
-  isLoggedIn,
+  hasWallet,
   isRaceActive,
   isStartPending,
   limits,
@@ -1284,7 +1314,7 @@ function RacingBettingPanel({
   onClearSelections,
   onClearSlip,
   onRemoveTicket,
-  onRequireLogin,
+  onClaimDailyReward,
   onSelectBetType,
   onSetStake,
   onStartRace,
@@ -1302,12 +1332,14 @@ function RacingBettingPanel({
 }: {
   addTicketValidationReason: string | null;
   amount: string;
+  canClaimDailyReward: boolean;
+  dailyRewardAmount: string | null;
   availableBetTypes: RacingBetTypeConfig[];
   entries: BetHorseOption[];
   feedback: BetFeedback | null;
   feedbackHint: string;
   fieldSize: number;
-  isLoggedIn: boolean;
+  hasWallet: boolean;
   isRaceActive: boolean;
   isStartPending: boolean;
   limits: RacingSoloConfig["bettingLimits"] | null;
@@ -1318,7 +1350,7 @@ function RacingBettingPanel({
   onClearSelections: () => void;
   onClearSlip: () => void;
   onRemoveTicket: (ticketId: string) => void;
-  onRequireLogin: () => void;
+  onClaimDailyReward: () => void;
   onSelectBetType: (betType: RacingBetType) => void;
   onSetStake: (amount: number) => void;
   onStartRace: () => void;
@@ -1335,7 +1367,7 @@ function RacingBettingPanel({
   walletBalance: number | null;
 }) {
   const activeConfig = getRacingBetTypeConfig(selectedBetType);
-  const canEditSlip = isLoggedIn && !isStartPending;
+  const canEditSlip = hasWallet && !isStartPending;
   const amountValue = parsePointAmountText(amount);
   const estimatedOdds = getEstimatedOddsMultiplier(selectedBetType, fieldSize);
   const estimatedReturn =
@@ -1361,9 +1393,7 @@ function RacingBettingPanel({
   return (
     <aside
       aria-label="Racing betting terminal"
-      className={`${styles.bettingPanel} ${
-        isLoggedIn ? "" : styles.bettingPanelGuest
-      }`}
+      className={styles.bettingPanel}
     >
       <div className={styles.betPanelHeader}>
         <div>
@@ -1380,17 +1410,26 @@ function RacingBettingPanel({
         <div>
           <span>{playerNickname ?? "Guest"}</span>
           <strong>
-            {isLoggedIn
+            {hasWallet
               ? walletBalance === null
                 ? "Wallet"
                 : `${formatPoints(walletBalance)}P`
               : "Practice only"}
           </strong>
         </div>
-        {!isLoggedIn ? (
-          <a className={styles.betLoginLink} href="/auth">
-            Sign in
-          </a>
+        {hasWallet ? (
+          <button
+            className={`${styles.betRewardButton} ${
+              canClaimDailyReward ? styles.betRewardButtonReady : ""
+            }`}
+            disabled={!canClaimDailyReward}
+            onClick={onClaimDailyReward}
+            type="button"
+          >
+            {canClaimDailyReward
+              ? `오늘 +${formatPointText(dailyRewardAmount)}P`
+              : "오늘 받음"}
+          </button>
         ) : null}
       </div>
 
@@ -1599,16 +1638,6 @@ function RacingBettingPanel({
           )}
         </section>
 
-        {!isLoggedIn ? (
-          <button
-            className={styles.betLoginGate}
-            onClick={onRequireLogin}
-            type="button"
-          >
-            <strong>로그인 후 베팅</strong>
-            <span>연습 경주는 로그인 없이 바로 달릴 수 있습니다</span>
-          </button>
-        ) : null}
       </div>
 
       <button
@@ -1898,22 +1927,18 @@ function RaceHistoryList({
   );
 }
 
-// The player's state, the race on screen and starting races. Points races
-// run on the server; practice races only in this browser.
-function useSoloRacing(initialState: RacingSoloStateResponse | null) {
-  const [config, setConfig] = useState<RacingSoloConfig | null>(
-    initialState?.config ?? null,
+// The player's state, the race on screen and starting races. Everything runs
+// in this browser: points races settle against the on-device wallet, and
+// practice races spend nothing.
+function useSoloRacing() {
+  const [config, setConfig] = useState<RacingSoloConfig | null>(null);
+  const [horses, setHorses] = useState<RacingHorseSnapshot[]>([]);
+  const [viewer, setViewer] = useState<RacingSoloViewer | null>(null);
+  const [walletBalance, setWalletBalance] = useState<string | null>(null);
+  const [dailyReward, setDailyReward] = useState<LocalDerbyDailyReward | null>(
+    null,
   );
-  const [horses, setHorses] = useState<RacingHorseSnapshot[]>(
-    initialState?.horses ?? [],
-  );
-  const [viewer, setViewer] = useState<RacingSoloViewer | null>(
-    initialState?.viewer ?? null,
-  );
-  const [walletBalance, setWalletBalance] = useState<string | null>(
-    initialState?.viewer?.walletBalance ?? null,
-  );
-  const [nextRaceNo, setNextRaceNo] = useState(initialState?.nextRaceNo ?? 1);
+  const [nextRaceNo, setNextRaceNo] = useState(1);
   const [nextPracticeNo, setNextPracticeNo] = useState(1);
   const [runs, setRuns] = useState<SoloRuns>({ current: null, previous: null });
   const [practiceRuns, setPracticeRuns] = useState<SoloRaceRun[]>([]);
@@ -1922,25 +1947,14 @@ function useSoloRacing(initialState: RacingSoloStateResponse | null) {
     previousRaceId: null,
   });
   const [historyVersion, setHistoryVersion] = useState(0);
-  // Starts from the server's clock so the first render matches the server
-  // render; the browser clock takes over once mounted.
-  const [clockMs, setClockMs] = useState(initialState?.serverNowMs ?? 0);
-  const [loadStatus, setLoadStatus] = useState<LoadStatus>(
-    initialState ? "ready" : "loading",
-  );
+  const [clockMs, setClockMs] = useState(0);
+  const [loadStatus, setLoadStatus] = useState<LoadStatus>("loading");
   const [isStartPending, setIsStartPending] = useState(false);
-  // False until this browser has a state with its own clock offset, and with
-  // any race still on screen placed on the track.
-  const [isStateFresh, setIsStateFresh] = useState(false);
   const runsRef = useRef(runs);
   const pendingStartRef = useRef<{
     commandId: string;
     fingerprint: string;
   } | null>(null);
-  const initialRacePayout = useMemo(
-    () => getUnfinishedRacePayout(initialState),
-    [initialState],
-  );
   const isClockFast =
     runs.current !== null && clockMs < runs.current.timeline.roundEndMs;
 
@@ -1954,9 +1968,10 @@ function useSoloRacing(initialState: RacingSoloStateResponse | null) {
       setHorses(state.horses);
       setViewer(state.viewer);
       setWalletBalance(state.viewer?.walletBalance ?? null);
+      setDailyReward(getLocalDerbyDailyReward());
       setNextRaceNo((current) => Math.max(current, state.nextRaceNo));
       setLoadStatus("ready");
-      setIsStateFresh(true);
+      setClockMs(receivedAtMs);
 
       if (!state.currentRace || runsRef.current.current) {
         return;
@@ -1978,22 +1993,15 @@ function useSoloRacing(initialState: RacingSoloStateResponse | null) {
       runsRef.current = nextRuns;
       setRuns(nextRuns);
       setPointsRuns({ last: run, previousRaceId: null });
-      setClockMs(receivedAtMs);
     },
     [],
   );
 
-  const loadState = useCallback(
-    async (signal?: AbortSignal) => {
-      const state = await requestSoloJson<RacingSoloStateResponse>(
-        RACING_SOLO_API_PATH,
-        { signal },
-      );
+  const loadState = useCallback(async () => {
+    const state = await Promise.resolve().then(loadLocalDerbyState);
 
-      applyState(state, Date.now());
-    },
-    [applyState],
-  );
+    applyState(state, Date.now());
+  }, [applyState]);
 
   const reload = useCallback(async () => {
     setLoadStatus((current) => (current === "ready" ? current : "loading"));
@@ -2005,36 +2013,44 @@ function useSoloRacing(initialState: RacingSoloStateResponse | null) {
     }
   }, [loadState]);
 
-  // The server-rendered state carries no usable clock offset by the time the
-  // page runs, so ask again for an exact one before resuming a race.
+  // Browser storage can only be read once mounted. Another tab playing on this
+  // device updates the wallet and the history here as well.
   useEffect(() => {
-    const controller = new AbortController();
-    const mountedAtMs = Date.now();
+    let isActive = true;
+    const load = (changedElsewhere: boolean) => {
+      Promise.resolve()
+        .then(loadLocalDerbyState)
+        .then((state) => {
+          if (!isActive) {
+            return;
+          }
 
-    requestSoloJson<RacingSoloStateResponse>(RACING_SOLO_API_PATH, {
-      signal: controller.signal,
-    })
-      .then((state) => {
-        applyState(state, Date.now());
-      })
-      .catch(() => {
-        if (controller.signal.aborted) {
-          return;
-        }
+          applyState(state, Date.now());
 
-        // Without a fresh answer, the server render is the best there is;
-        // its clock offset then also counts the time the page took to load.
-        if (initialState) {
-          applyState(initialState, mountedAtMs);
-        } else {
-          setLoadStatus("error");
-        }
-      });
+          if (changedElsewhere) {
+            setHistoryVersion((current) => current + 1);
+          }
+        })
+        .catch(() => {
+          if (isActive) {
+            setLoadStatus((current) =>
+              current === "ready" ? current : "error",
+            );
+          }
+        });
+    };
+
+    load(false);
+
+    const unsubscribe = subscribeToLocalDerbyChanges(() => {
+      load(true);
+    });
 
     return () => {
-      controller.abort();
+      isActive = false;
+      unsubscribe();
     };
-  }, [applyState, initialState]);
+  }, [applyState]);
 
   useEffect(() => {
     const timer = window.setInterval(
@@ -2095,8 +2111,8 @@ function useSoloRacing(initialState: RacingSoloStateResponse | null) {
     async (slip: SoloSlipTicket[]): Promise<StartRaceOutcome> => {
       const fingerprint = getSlipFingerprint(slip);
       const pendingStart = pendingStartRef.current;
-      // An unanswered start may still have gone through: retrying the same
-      // slip reuses its command id, so it is never charged twice.
+      // Retrying the same slip reuses its command id, so a start that already
+      // went through is returned instead of charged twice.
       const commandId =
         pendingStart?.fingerprint === fingerprint
           ? pendingStart.commandId
@@ -2106,7 +2122,7 @@ function useSoloRacing(initialState: RacingSoloStateResponse | null) {
       setIsStartPending(true);
 
       try {
-        const response = await requestStartRace({
+        const response = await startLocalDerbyRace({
           commandId,
           tickets: toStartTicketRequests(slip),
         });
@@ -2147,18 +2163,13 @@ function useSoloRacing(initialState: RacingSoloStateResponse | null) {
         return { ok: true, kind: "points", replayed: response.replayed };
       } catch (error) {
         const code =
-          error instanceof RacingSoloRequestError ? error.code : "UNKNOWN_ERROR";
+          error instanceof RacingLocalError ? error.code : "UNKNOWN_ERROR";
 
         if (code === "IDEMPOTENCY_CONFLICT") {
           pendingStartRef.current = null;
         }
 
-        if (
-          code === "UNAUTHORIZED" ||
-          code === "INSUFFICIENT_BALANCE" ||
-          code === "WALLET_NOT_FOUND" ||
-          code === "WALLET_NOT_ACTIVE"
-        ) {
+        if (code === "INSUFFICIENT_BALANCE") {
           void loadState().catch(() => undefined);
         }
 
@@ -2170,16 +2181,28 @@ function useSoloRacing(initialState: RacingSoloStateResponse | null) {
     [loadState, showRun],
   );
 
+  const claimDailyReward = useCallback(async (): Promise<DailyRewardOutcome> => {
+    try {
+      const result = await claimLocalDerbyDailyReward();
+
+      setWalletBalance(result.balance);
+      setDailyReward(result.reward);
+
+      return { ok: true, claimed: result.claimed, amount: result.reward.amount };
+    } catch {
+      return { ok: false };
+    }
+  }, []);
+
   return {
+    claimDailyReward,
     clockMs,
     config,
+    dailyReward,
     historyVersion,
     horses,
-    // Before the fresh state, the server render's wallet already holds what
-    // a race still running pays.
-    initialRacePayout: isStateFresh ? 0 : initialRacePayout,
     isStartPending,
-    isStateFresh,
+    isStateFresh: loadStatus === "ready",
     loadStatus,
     nextPracticeNo,
     nextRaceNo,
@@ -2212,29 +2235,27 @@ function useSoloRaceHistory(
       return;
     }
 
-    const controller = new AbortController();
+    let isActive = true;
 
-    void requestSoloJson<RacingSoloRacesResponse>(
-      `${RACING_SOLO_API_PATH}/races?limit=${raceHistoryLimit}`,
-      { signal: controller.signal },
-    )
+    Promise.resolve()
+      .then(() => listLocalDerbyRaces(raceHistoryLimit))
       .then((body) => {
-        setHistory({ errorMessage: null, races: body.races, status: "ready" });
+        if (isActive) {
+          setHistory({ errorMessage: null, races: body.races, status: "ready" });
+        }
       })
       .catch(() => {
-        if (controller.signal.aborted) {
-          return;
+        if (isActive) {
+          setHistory((current) => ({
+            ...current,
+            errorMessage: "경주 기록을 불러오지 못했습니다",
+            status: "error",
+          }));
         }
-
-        setHistory((current) => ({
-          ...current,
-          errorMessage: "경주 기록을 불러오지 못했습니다",
-          status: "error",
-        }));
       });
 
     return () => {
-      controller.abort();
+      isActive = false;
     };
   }, [enabled, ready, refreshKey]);
 
@@ -2257,29 +2278,27 @@ function useSoloBetHistory(
       return;
     }
 
-    const controller = new AbortController();
+    let isActive = true;
 
-    void requestSoloJson<RacingSoloBetsResponse>(
-      `${RACING_SOLO_API_PATH}/bets?limit=${betHistoryLimit}`,
-      { signal: controller.signal },
-    )
+    Promise.resolve()
+      .then(() => listLocalDerbyBets(betHistoryLimit))
       .then((body) => {
-        setHistory({ bets: body.bets, errorMessage: null, status: "ready" });
+        if (isActive) {
+          setHistory({ bets: body.bets, errorMessage: null, status: "ready" });
+        }
       })
       .catch(() => {
-        if (controller.signal.aborted) {
-          return;
+        if (isActive) {
+          setHistory((current) => ({
+            ...current,
+            errorMessage: "티켓 히스토리를 불러오지 못했습니다",
+            status: "error",
+          }));
         }
-
-        setHistory((current) => ({
-          ...current,
-          errorMessage: "티켓 히스토리를 불러오지 못했습니다",
-          status: "error",
-        }));
       });
 
     return () => {
-      controller.abort();
+      isActive = false;
     };
   }, [enabled, ready, refreshKey]);
 
@@ -2320,135 +2339,25 @@ function useDisplayedRaceHistory(input: {
   }, [finishedPracticeCount, practiceRuns, serverHistory]);
 }
 
-async function requestSoloJson<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
-  let response: Response;
-
-  try {
-    response = await fetch(path, {
-      ...init,
-      cache: "no-store",
-      credentials: "same-origin",
-    });
-  } catch (error) {
-    if (init.signal?.aborted) {
-      throw error;
-    }
-
-    throw new RacingSoloRequestError(
-      "NETWORK_ERROR",
-      "BK Derby request could not reach the server.",
-    );
-  }
-
-  const body = (await response.json().catch(() => null)) as unknown;
-
-  if (!response.ok) {
-    const errorBody = body as Partial<RacingSoloErrorResponse> | null;
-
-    throw new RacingSoloRequestError(
-      errorBody?.error?.code ??
-        (response.status === 401 ? "UNAUTHORIZED" : "UNKNOWN_ERROR"),
-      errorBody?.error?.message ??
-        `BK Derby request failed (${response.status}).`,
-    );
-  }
-
-  return body as T;
-}
-
-async function requestStartRace(body: RacingSoloStartRequest) {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => {
-    controller.abort();
-  }, startRequestTimeoutMs);
-
-  try {
-    return await requestSoloJson<RacingSoloStartResponse>(
-      `${RACING_SOLO_API_PATH}/races`,
-      {
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-        signal: controller.signal,
-      },
-    );
-  } catch (error) {
-    if (controller.signal.aborted) {
-      throw new RacingSoloRequestError(
-        "NETWORK_ERROR",
-        "BK Derby start request timed out.",
-      );
-    }
-
-    throw error;
-  } finally {
-    window.clearTimeout(timeout);
-  }
-}
-
-// What the race still running at the server render pays. Both clocks here
-// are the server's, so the server and the browser compute the same value.
-function getUnfinishedRacePayout(state: RacingSoloStateResponse | null) {
-  const race = state?.currentRace;
-
-  if (!state || !race?.finishedAt) {
-    return 0;
-  }
-
-  const finishMs = Date.parse(race.finishedAt);
-
-  if (!Number.isFinite(finishMs) || finishMs <= state.serverNowMs) {
-    return 0;
-  }
-
-  return race.tickets.reduce(
-    (total, ticket) =>
-      ticket.status === "WON" ? total + Number(ticket.payoutAmount) : total,
-    0,
-  );
-}
-
-function getRequestErrorMessage(code: RacingSoloRequestErrorCode) {
+function getRequestErrorMessage(code: RacingSoloErrorCode) {
   switch (code) {
-    case "UNAUTHORIZED":
-      return "로그인이 만료되었습니다. 다시 로그인해 주세요.";
     case "INVALID_REQUEST":
       return "마권 내용을 다시 확인해 주세요.";
-    case "TABLE_NOT_OPEN":
-      return "지금은 경주를 시작할 수 없습니다. 잠시 후 다시 시도해 주세요.";
     case "BET_TOO_LOW":
       return "최소 금액보다 적은 마권이 있습니다.";
     case "BET_TOO_HIGH":
       return "마권 한 장의 최대 금액을 넘었습니다.";
     case "INSUFFICIENT_BALANCE":
-      return "포인트가 부족합니다. 마권을 줄여 주세요.";
-    case "WALLET_NOT_FOUND":
-    case "WALLET_NOT_ACTIVE":
-      return "지금은 지갑을 사용할 수 없습니다.";
+      return "포인트가 부족합니다. 마권을 줄이거나 오늘의 포인트를 받아 주세요.";
     case "IDEMPOTENCY_CONFLICT":
       return "이전 출발 요청과 내용이 달라졌습니다. 다시 출발해 주세요.";
-    case "RACING_UNAVAILABLE":
-      return "경주를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.";
-    case "NETWORK_ERROR":
-      return "응답을 받지 못했습니다. 같은 마권으로 다시 출발하면 한 번만 발권됩니다.";
     default:
-      return "알 수 없는 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
+      return "경주를 시작하지 못했습니다. 다시 시도해 주세요.";
   }
 }
 
-function getStartErrorTitle(code: RacingSoloRequestErrorCode) {
-  if (code === "NETWORK_ERROR") {
-    return "연결 확인";
-  }
-
-  if (code === "INSUFFICIENT_BALANCE") {
-    return "포인트 부족";
-  }
-
-  return "출발 실패";
+function getStartErrorTitle(code: RacingSoloErrorCode) {
+  return code === "INSUFFICIENT_BALANCE" ? "포인트 부족" : "출발 실패";
 }
 
 function buildTrackView(input: {
@@ -2727,12 +2636,12 @@ function getTicketHistoryStatusLabel(status: RacingTicketOutcomeStatus) {
 }
 
 function getTicketHistoryEmptyText(
-  isLoggedIn: boolean,
+  hasWallet: boolean,
   status: HistoryStatus,
   errorMessage: string | null,
 ) {
-  if (!isLoggedIn) {
-    return "로그인하면 내 마권 기록이 여기에 표시됩니다";
+  if (!hasWallet) {
+    return "티켓 히스토리를 불러오는 중";
   }
 
   if (status === "loading") {
@@ -2858,7 +2767,7 @@ function getRacingBetTypeConfig(betType: RacingBetType) {
 
 function getAddTicketValidation(input: {
   amountText: string;
-  isLoggedIn: boolean;
+  hasWallet: boolean;
   isStartPending: boolean;
   limits: RacingSoloConfig["bettingLimits"] | null;
   maxTickets: number;
@@ -2870,8 +2779,8 @@ function getAddTicketValidation(input: {
   const minBet = parsePointAmountText(input.limits?.minBet);
   const maxBet = parsePointAmountText(input.limits?.maxBet);
 
-  if (!input.isLoggedIn) {
-    return "로그인 후 마권을 담을 수 있습니다.";
+  if (!input.hasWallet) {
+    return "경주 정보를 불러오는 중입니다.";
   }
 
   if (input.isStartPending) {

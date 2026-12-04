@@ -1,4 +1,6 @@
-# Render Blueprint for the BK Derby game server on the free plan.
+# Render Blueprint for the game server on the free plan. BK Derby does not
+# use this service: it runs in the web app on Vercel. The server is needed
+# only when the card games are on (CARD_GAMES_ENABLED=true in its env).
 # Singapore keeps the server next to the Neon database (ap-southeast-1).
 services:
   - type: web

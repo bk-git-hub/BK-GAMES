@@ -16,8 +16,6 @@
     "smoke:baccarat-betting": "tsx scripts/baccarat-betting-smoke.ts",
     "smoke:baccarat-settlement": "tsx scripts/baccarat-settlement-smoke.ts",
     "smoke:racing-wallet": "tsx scripts/racing-wallet-smoke.ts",
-    "smoke:racing-scheduler": "tsx scripts/racing-scheduler-smoke.ts",
-    "smoke:racing-runner": "tsx scripts/racing-runner-smoke.ts",
     "smoke:racing-solo": "tsx scripts/racing-solo-smoke.ts",
     "seed:blackjack-main": "tsx scripts/seed-blackjack-main.ts",
     "seed:baccarat-main": "tsx scripts/seed-baccarat-main.ts",

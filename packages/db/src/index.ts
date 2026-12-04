@@ -9,8 +9,6 @@ export * from "./blackjack-settlement.js";
 export * from "./racing-betting.js";
 export * from "./racing-bet-history.js";
 export * from "./racing-history.js";
-export * from "./racing-scheduler.js";
-export * from "./racing-runner.js";
 export * from "./racing-seed.js";
 export * from "./racing-solo.js";
 export * from "./baccarat-betting.js";

@@ -322,27 +322,8 @@ export function blackjackUserRoom(userId: string) {
   return `user:${userId}`;
 }
 
-export const RACING_NAMESPACE = "/racing";
-
-export const RACING_CLIENT_EVENTS = {
-  TABLE_JOIN: "table:join",
-  BET_PLACE: "bet:place",
-} as const;
-
-export const RACING_SERVER_EVENTS = {
-  TABLE_STATE: "table:state",
-  TABLE_EVENT: "table:event",
-  WALLET_UPDATED: "wallet:updated",
-  ERROR: "error",
-} as const;
-
-export type RacingClientEvent =
-  (typeof RACING_CLIENT_EVENTS)[keyof typeof RACING_CLIENT_EVENTS];
-
-export type RacingServerEvent =
-  (typeof RACING_SERVER_EVENTS)[keyof typeof RACING_SERVER_EVENTS];
-
-export type RacingTableStatus = "OPEN" | "MAINTENANCE" | "CLOSED";
+// BK Derby has no socket namespace: it is single-player over HTTP (see
+// racing-solo.ts). These are the race, horse and ticket shapes its routes share.
 
 export type RacingTablePhase =
   | "WAITING"
@@ -363,41 +344,6 @@ export type RacingBetType =
   | "QUINELLA_PLACE"
   | "TRIO"
   | "TRIFECTA";
-
-export type RacingSocketUser = {
-  userId: string;
-  nickname: string;
-  role: "USER" | "ADMIN";
-};
-
-export type RacingJoinTablePayload = {
-  tableId: string;
-  nickname?: string;
-};
-
-export type RacingPlaceBetPayload = {
-  commandId: string;
-  tableId: string;
-  raceId: string;
-  betType: RacingBetType;
-  amount: string;
-  raceEntryIds: string[];
-};
-
-export type RacingBettingLimitsSnapshot = {
-  minBet: string;
-  maxBet: string;
-};
-
-export type RacingTimingSnapshot = {
-  bettingTimeoutSeconds: number;
-  raceIntervalSeconds: number;
-  raceAndResultSeconds: number;
-  bettingCloseBeforeStartSeconds: number;
-  tickIntervalMs: number;
-  raceDistanceM: number;
-  roundEndDelaySeconds: number;
-};
 
 export type RacingHorseSnapshot = {
   horseId: string;
@@ -429,63 +375,6 @@ export type RacingRaceSnapshot = {
   entries: RacingRaceEntrySnapshot[];
 };
 
-export type RacingTimerSnapshot = {
-  scheduledStartAt: string | null;
-  bettingClosesAt: string | null;
-};
-
-export type RacingRaceTickSnapshot = {
-  raceId: string;
-  elapsedMs: number;
-  positions: Array<{
-    raceEntryId: string;
-    progress: number;
-    rank: number;
-  }>;
-};
-
-export type RacingPrestartTickSnapshot = {
-  scheduledStartAt: string;
-  serverNowMs: number;
-  remainingMs: number;
-};
-
-export type RacingTableState = {
-  tableId: string;
-  status: RacingTableStatus;
-  phase: RacingTablePhase;
-  fieldSize: number;
-  viewerCount: number;
-  bettingLimits: RacingBettingLimitsSnapshot;
-  betTypes: RacingBetType[];
-  timing: RacingTimingSnapshot;
-  horses: RacingHorseSnapshot[];
-  race: RacingRaceSnapshot | null;
-  timers: RacingTimerSnapshot;
-  version: number;
-  updatedAt: string;
-};
-
-export type RacingTableSummary = {
-  tableId: string;
-  gameType: "RACING";
-  status: RacingTableStatus;
-  phase: RacingTablePhase;
-  fieldSize: number;
-  viewerCount: number;
-  bettingLimits: RacingBettingLimitsSnapshot;
-  betTypes: RacingBetType[];
-  timing: RacingTimingSnapshot;
-  race: RacingRaceSnapshot | null;
-  timers: RacingTimerSnapshot;
-  version: number;
-  updatedAt: string;
-};
-
-export type RacingTablesResponse = {
-  tables: RacingTableSummary[];
-};
-
 export type RacingSettledRaceEntrySnapshot = RacingRaceEntrySnapshot & {
   finalRank: number;
   finishedAtMs: number;
@@ -493,44 +382,6 @@ export type RacingSettledRaceEntrySnapshot = RacingRaceEntrySnapshot & {
 
 export type RacingSettledRaceSnapshot = Omit<RacingRaceSnapshot, "entries"> & {
   entries: RacingSettledRaceEntrySnapshot[];
-};
-
-export type RacingRaceResultsResponse = {
-  tableId: string;
-  date: string | null;
-  limit: number;
-  races: RacingSettledRaceSnapshot[];
-};
-
-export type RacingHorseRecentResultSnapshot = {
-  raceId: string;
-  raceNo: number;
-  finalRank: number;
-  finishedAtMs: number;
-};
-
-export type RacingHorseStatsSnapshot = RacingHorseSnapshot & {
-  starts: number;
-  wins: number;
-  winRate: number;
-  top2: number;
-  top2Rate: number;
-  top3: number;
-  top3Rate: number;
-  averageRank: number | null;
-  averageFinishMs: number | null;
-  bestRank: number | null;
-  worstRank: number | null;
-  recentRanks: number[];
-  recentResults: RacingHorseRecentResultSnapshot[];
-};
-
-export type RacingHorseStatsResponse = {
-  tableId: string;
-  date: string | null;
-  limit: number;
-  raceCount: number;
-  horses: RacingHorseStatsSnapshot[];
 };
 
 export type RacingBetHistoryStatus = "PLACED" | "WON" | "LOST" | "CANCELLED";
@@ -554,80 +405,6 @@ export type RacingBetHistorySnapshot = {
   settledAt: string | null;
   selections: RacingBetHistorySelectionSnapshot[];
 };
-
-export type RacingBetsResponse = {
-  bets: RacingBetHistorySnapshot[];
-};
-
-export type RacingTableEventType =
-  | "TABLE_JOINED"
-  | "RACE_SCHEDULED"
-  | "BET_PLACED"
-  | "PRESTART_TICK"
-  | "RACE_STARTED"
-  | "RACE_TICK"
-  | "RACE_SETTLED"
-  | "PLAYER_DISCONNECTED";
-
-export type RacingTableEventPayload = {
-  tableId: string;
-  type: RacingTableEventType;
-  actorUserId: string;
-  raceId?: string;
-  raceNo?: number;
-  betId?: string;
-  betType?: RacingBetType;
-  raceEntryIds?: string[];
-  resultOrder?: string[];
-  tick?: RacingRaceTickSnapshot;
-  prestartTick?: RacingPrestartTickSnapshot;
-  stateVersion: number;
-  createdAt: string;
-};
-
-export type RacingSocketErrorCode =
-  | "UNAUTHORIZED"
-  | "TABLE_NOT_FOUND"
-  | "TABLE_NOT_OPEN"
-  | "INVALID_TABLE_ID"
-  | "INVALID_COMMAND_ID"
-  | "INVALID_BET_AMOUNT"
-  | "INVALID_BET"
-  | "INVALID_SOCKET_USER"
-  | "RACE_NOT_FOUND"
-  | "RACE_ENTRY_NOT_FOUND"
-  | "BETTING_CLOSED"
-  | "BET_TOO_LOW"
-  | "BET_TOO_HIGH"
-  | "BET_ALREADY_PLACED"
-  | "WALLET_NOT_FOUND"
-  | "WALLET_NOT_ACTIVE"
-  | "INSUFFICIENT_BALANCE"
-  | "IDEMPOTENCY_CONFLICT"
-  | "INVALID_SETTLEMENT"
-  | "SETTLEMENT_CONFLICT"
-  | "UNKNOWN_ERROR";
-
-export type RacingSocketErrorPayload = {
-  code: RacingSocketErrorCode;
-  message: string;
-  event?: RacingClientEvent;
-};
-
-export type RacingWalletUpdatedPayload = {
-  balance: string;
-  delta: string;
-  reason: "BET_PLACED" | "PAYOUT" | "CANCEL_REFUND";
-  ledgerId: string;
-};
-
-export function racingTableRoom(tableId: string) {
-  return `table:${tableId}`;
-}
-
-export function racingUserRoom(userId: string) {
-  return `user:${userId}`;
-}
 
 export const BACCARAT_NAMESPACE = "/baccarat";
 

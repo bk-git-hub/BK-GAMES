@@ -58,13 +58,6 @@ const minimumTickIntervalMs = 10;
 // Keep natural pace faster than the race window so final results do not need a hard deadline push.
 const naturalFinishPaceRatio = 0.82;
 
-export function buildRacingSimulationSeed(input: {
-  raceId: string;
-  raceNo: number;
-}) {
-  return `${input.raceId}:${input.raceNo}`;
-}
-
 export function buildRacingSimulationTick(
   input: BuildRacingSimulationInput,
 ): RacingSimulationTick {

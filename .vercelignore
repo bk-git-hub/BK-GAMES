@@ -14,7 +14,6 @@ WALLET_TRANSACTIONS.md
 README.md
 
 apps/game-server
-packages/game-engine
 
 node_modules
 **/node_modules

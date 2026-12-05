@@ -326,10 +326,12 @@ Correction:
 - Opened `/blackjack` and `/baccarat` to everyone and listed all three games on the lobby. `CARD_GAMES_ENABLED` now gates only the card games' server side, and the proxy covers just the blackjack admin API. The service worker caches both tables and the 52 card faces, so they play offline.
 - Removed the web app's Socket.IO client and the tables' sign-in entry. The server versions stay in the repository, and their web code can be restored from `7cba3da`.
 - Added `packages/game-engine` as a dependency of `packages/shared`, and replaced BigInt literals with `BigInt()` calls in code the web app compiles, since it targets ES2017.
+- Kept `packages/game-engine` in the Vercel upload. `.vercelignore` had left it out while only the game server used it, so the first preview build failed with `Can't resolve '@bk-games/game-engine'`.
 
 Lesson:
 
 - A realtime table's timers exist to coordinate players. Alone, the same rules can run straight to the next decision, and replaying the server's own updates on its schedule keeps the feel of the table with no clock anywhere but the screen.
+- `.vercelignore` decides which workspace packages the deployed app can import. When a package the app ships gains a dependency, check that the upload still keeps it.
 
 ## Current Public Status
 

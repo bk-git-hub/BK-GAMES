@@ -112,6 +112,8 @@ The dormant server features need PostgreSQL and the auth settings: Better Auth, 
 
 The Vercel project root should be `apps/web`.
 
+The repository's `.vercelignore` leaves the game server and the docs out of the upload. It must keep `packages/game-engine`: `packages/shared` imports its card rules, and the web app does not build without it.
+
 No game needs environment variables, so every deployment, previews included, serves all three games.
 
 The dormant server features need these if they are turned back on:

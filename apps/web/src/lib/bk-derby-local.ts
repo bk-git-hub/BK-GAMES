@@ -1,14 +1,12 @@
 import {
-  claimRacingLocalDailyReward,
-  createRacingLocalState,
-  getRacingLocalDailyReward,
+  getDeviceRacingState,
+  withDeviceRacingState,
+} from "@bk-games/shared/src/device-local";
+import {
   getRacingLocalStateResponse,
   listRacingLocalBets,
   listRacingLocalRaces,
-  parseRacingLocalState,
   startRacingLocalRace,
-  type RacingLocalDailyReward,
-  type RacingLocalState,
 } from "@bk-games/shared/src/racing-local";
 import type {
   RacingSoloBetsResponse,
@@ -18,46 +16,38 @@ import type {
   RacingSoloStateResponse,
 } from "@bk-games/shared/src/racing-solo";
 
-// BK Derby's points and races on this device. Browser-only: call these from
-// event handlers and effects, never during a server render.
-//
-// Every change re-reads the stored state inside a Web Lock, so two open tabs
-// never spend the same points twice. Without storage (a private window that
-// blocks it), the game still runs from memory until the page closes.
+import {
+  claimDeviceDailyReward,
+  createRandomHex,
+  getDeviceBalance,
+  getDeviceDailyReward,
+  readDeviceState,
+  subscribeToDeviceChanges,
+  updateDeviceState,
+  type DeviceDailyReward,
+} from "@/lib/device-store";
 
-const storageKey = "bk-games:bk-derby:v1";
-const lockName = "bk-games:bk-derby";
+// BK Derby's points and races on this device. The points and the daily reward
+// are the device's, shared with blackjack and baccarat; see device-store.
+// Browser-only: call these from event handlers and effects, never during a
+// server render.
 
-let memoryState: RacingLocalState | null = null;
-let hasAskedForPersistence = false;
-
-export type LocalDerbyDailyReward = RacingLocalDailyReward;
+export type LocalDerbyDailyReward = DeviceDailyReward;
 
 export function loadLocalDerbyState(): RacingSoloStateResponse {
-  return getRacingLocalStateResponse(readState(), Date.now());
+  return getRacingLocalStateResponse(readRacingState(), Date.now());
 }
 
 export function getLocalDerbyDailyReward(): LocalDerbyDailyReward {
-  return getRacingLocalDailyReward(readState(), Date.now());
+  return getDeviceDailyReward();
 }
 
 export function getLocalDerbyBalance() {
-  return readState().balance;
+  return getDeviceBalance();
 }
 
 export async function claimLocalDerbyDailyReward() {
-  return updateState((state) => {
-    const result = claimRacingLocalDailyReward(state, Date.now());
-
-    return {
-      state: result.state,
-      result: {
-        balance: result.state.balance,
-        claimed: result.claimed,
-        reward: result.reward,
-      },
-    };
-  });
+  return claimDeviceDailyReward();
 }
 
 // Throws a RacingLocalError carrying the HTTP API's error code when the slip
@@ -65,123 +55,37 @@ export async function claimLocalDerbyDailyReward() {
 export async function startLocalDerbyRace(
   request: RacingSoloStartRequest,
 ): Promise<RacingSoloStartResponse> {
-  return updateState((state) => {
-    const result = startRacingLocalRace(state, request, {
+  return updateDeviceState((device) => {
+    const racing = getDeviceRacingState(device);
+    const result = startRacingLocalRace(racing, request, {
       nowMs: Date.now(),
       createSeed: () => createRandomHex(32),
       createRaceId: () => `local-${createRandomHex(16)}`,
     });
 
-    return { state: result.state, result: result.response };
+    return {
+      state:
+        result.state === racing
+          ? device
+          : withDeviceRacingState(device, result.state),
+      result: result.response,
+    };
   });
 }
 
 export function listLocalDerbyRaces(limit: number): RacingSoloRacesResponse {
-  return { races: listRacingLocalRaces(readState(), Date.now(), limit) };
+  return { races: listRacingLocalRaces(readRacingState(), Date.now(), limit) };
 }
 
 export function listLocalDerbyBets(limit: number): RacingSoloBetsResponse {
-  return { bets: listRacingLocalBets(readState(), limit) };
+  return { bets: listRacingLocalBets(readRacingState(), limit) };
 }
 
-// Calls `onChange` when another tab changes the stored state.
+// Calls `onChange` when another tab changes the stored points or races.
 export function subscribeToLocalDerbyChanges(onChange: () => void) {
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === storageKey || event.key === null) {
-      onChange();
-    }
-  };
-
-  window.addEventListener("storage", handleStorage);
-
-  return () => {
-    window.removeEventListener("storage", handleStorage);
-  };
+  return subscribeToDeviceChanges(onChange);
 }
 
-function readState(): RacingLocalState {
-  try {
-    const stored = window.localStorage.getItem(storageKey);
-
-    if (stored !== null) {
-      const state = parseRacingLocalState(JSON.parse(stored) as unknown);
-
-      if (state) {
-        memoryState = state;
-        return state;
-      }
-    }
-  } catch {
-    // Unreadable storage or a damaged value: fall back to memory below.
-  }
-
-  memoryState ??= createRacingLocalState();
-
-  return memoryState;
-}
-
-function writeState(state: RacingLocalState) {
-  memoryState = state;
-
-  try {
-    window.localStorage.setItem(storageKey, JSON.stringify(state));
-  } catch {
-    // Full or blocked storage: this page keeps playing from memory.
-  }
-
-  askForPersistentStorage();
-}
-
-async function updateState<T>(
-  update: (state: RacingLocalState) => { state: RacingLocalState; result: T },
-): Promise<T> {
-  const run = () => {
-    const current = readState();
-    const { state, result } = update(current);
-
-    if (state !== current) {
-      writeState(state);
-    }
-
-    return result;
-  };
-  const locks = getLockManager();
-
-  return locks ? locks.request(lockName, run) : run();
-}
-
-function getLockManager(): LockManager | null {
-  try {
-    return typeof navigator !== "undefined" && "locks" in navigator
-      ? navigator.locks
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-// Asks the browser not to clear these points under storage pressure. Installed
-// apps and often-used sites are usually granted it without a prompt.
-function askForPersistentStorage() {
-  if (hasAskedForPersistence) {
-    return;
-  }
-
-  hasAskedForPersistence = true;
-
-  try {
-    void navigator.storage?.persist?.().catch(() => undefined);
-  } catch {
-    // Not supported: nothing to do.
-  }
-}
-
-function createRandomHex(byteLength: number) {
-  const bytes = new Uint8Array(byteLength);
-
-  crypto.getRandomValues(bytes);
-
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
-    "",
-  );
+function readRacingState() {
+  return getDeviceRacingState(readDeviceState());
 }

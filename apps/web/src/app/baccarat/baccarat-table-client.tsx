@@ -11,12 +11,14 @@ import {
 import Link from "next/link";
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   CircleDot,
   Coins,
+  Gift,
   History,
-  PlugZap,
-  RefreshCw,
+  Loader2,
+  Smartphone,
   Timer,
   WalletCards,
 } from "lucide-react";
@@ -37,18 +39,9 @@ import {
   type BaccaratWalletUpdatedPayload,
 } from "@bk-games/shared/src/socket-events";
 
-import {
-  type BaccaratConnectionStatus,
-  useBaccaratTable,
-} from "./use-baccarat-table";
+import { useBaccaratTable } from "./use-baccarat-table";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-
-type BaccaratTableClientProps = {
-  initialWalletBalance: string;
-  userEmail: string;
-  userName: string;
-};
 
 type BetChoice = {
   accentClass: string;
@@ -118,12 +111,10 @@ const darkSuitTheme = {
   textClass: "text-[#071c3f]",
 } as const;
 
-export function BaccaratTableClient({
-  initialWalletBalance,
-  userEmail,
-  userName,
-}: BaccaratTableClientProps) {
-  const table = useBaccaratTable({ initialWalletBalance });
+// The baccarat table on this device: no account and no server. The screen is
+// the one the game server drove; the device engine now deals the shoe.
+export function BaccaratTableClient() {
+  const table = useBaccaratTable();
   const [betAmount, setBetAmount] = useState("100");
   const [pendingBet, setPendingBet] = useState<PendingBet | null>(null);
   const [selectedBet, setSelectedBet] = useState<SelectedBet | null>(null);
@@ -141,14 +132,12 @@ export function BaccaratTableClient({
   const activeReveal = getActiveReveal(state);
   const revealProgress = useRevealProgress(activeReveal);
   const isBettingOpen =
-    table.connectionStatus === "connected" &&
     state?.status === "OPEN" &&
     state?.phase === "WAITING_BETS" &&
     state.betting.canPlaceBet &&
     !myBet;
   const activePendingBet = getActivePendingBet(pendingBet, {
     acceptedCommandId: table.lastBetAccepted?.commandId ?? null,
-    connectionStatus: table.connectionStatus,
     currentRoundId,
     hasMyBet: Boolean(myBet),
     rejectedCommandId: table.lastBetRejected?.commandId ?? null,
@@ -293,20 +282,17 @@ export function BaccaratTableClient({
       <section className="mx-auto flex min-h-screen w-full max-w-[1540px] flex-col gap-3 px-3 py-3 sm:px-4 lg:px-5">
         <BaccaratHeader
           balance={table.walletBalance}
-          connectionStatus={table.connectionStatus}
-          message={table.statusMessage}
+          dailyReward={table.dailyReward}
           update={table.lastWalletUpdate}
-          userEmail={userEmail}
-          userName={userName}
         />
 
-        {table.socketError ? (
+        {table.commandError ? (
           <div
             className="rounded-lg border border-red-300/35 bg-red-500/[0.14] px-4 py-3 text-sm text-red-50"
             role="alert"
           >
-            <span className="font-semibold">{table.socketError.code}</span>:{" "}
-            {table.socketError.message}
+            <span className="font-semibold">{table.commandError.code}</span>:{" "}
+            {table.commandError.message}
           </div>
         ) : null}
 
@@ -318,12 +304,7 @@ export function BaccaratTableClient({
               <div className="absolute inset-x-[10%] bottom-[12%] top-[24%] rounded-[45%] border border-[#d8ecff]/25 bg-[radial-gradient(circle_at_50%_38%,rgba(216,236,255,0.08),transparent_45%)]" />
 
               <div className="relative z-10 flex flex-col gap-3 p-3 sm:p-4">
-                <TableStatusStrip
-                  latestResult={latestResult}
-                  onJoin={table.joinTable}
-                  onReconnect={table.reconnect}
-                  state={state}
-                />
+                <TableStatusStrip latestResult={latestResult} state={state} />
 
                 <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:items-start">
                   <div className="min-w-0">
@@ -352,6 +333,7 @@ export function BaccaratTableClient({
                   <BettingPanel
                     amount={betAmount}
                     canConfirmBet={canConfirmBet}
+                    canDealWithoutBet={canSelectBet}
                     canSelectBet={canSelectBet}
                     isBetSubmitting={isBetSubmitting}
                     myBet={myBet}
@@ -359,6 +341,7 @@ export function BaccaratTableClient({
                     onAmountChange={setBetAmount}
                     onClear={() => setBetAmount("")}
                     onConfirmBet={confirmBet}
+                    onDealWithoutBet={table.dealWithoutBet}
                     onSelectBet={selectBet}
                     pendingBet={activePendingBet}
                     selectedBetType={selectedBetType}
@@ -413,19 +396,15 @@ function FlipRevealStyles() {
 
 function BaccaratHeader({
   balance,
-  connectionStatus,
-  message,
+  dailyReward,
   update,
-  userEmail,
-  userName,
 }: {
-  balance: string;
-  connectionStatus: BaccaratConnectionStatus;
-  message: string | null;
+  balance: string | null;
+  dailyReward: ReturnType<typeof useBaccaratTable>["dailyReward"];
   update: BaccaratWalletUpdatedPayload | null;
-  userEmail: string;
-  userName: string;
 }) {
+  const isRewardClaimed = dailyReward.reward?.claimedToday ?? false;
+
   return (
     <header className="grid gap-3 rounded-[1rem] border-[2px] border-[#111827] bg-[#fff8ed]/95 px-3 py-2.5 text-[#111827] shadow-[6px_7px_0_#0b3b73] backdrop-blur md:grid-cols-[1fr_auto] md:items-center">
       <div className="flex min-w-0 items-center gap-3">
@@ -441,10 +420,14 @@ function BaccaratHeader({
             <h1 className="text-lg font-semibold sm:text-xl">
               BK Games Baccarat
             </h1>
-            <StatusBadge status={connectionStatus} />
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#f5c95f] px-2 py-1 text-xs font-semibold text-[#111827]">
+              <Smartphone className="size-3" />
+              On this device
+            </span>
           </div>
           <p className="truncate text-sm text-[#4b5874]">
-            {userName} · {userEmail}
+            No account needed. Your shoe, roads, and points stay in this
+            browser.
           </p>
         </div>
       </div>
@@ -453,15 +436,42 @@ function BaccaratHeader({
         <HeaderMetric
           icon={<Coins className="size-3.5" />}
           label="Wallet"
-          value={`${formatPoints(balance)} pts`}
+          value={balance === null ? "-" : `${formatPoints(balance)} pts`}
           detail={update ? `${update.reason} ${formatSignedPoints(update.delta)}` : ""}
         />
-        <HeaderMetric
-          icon={<PlugZap className="size-3.5" />}
-          label="Connection"
-          value={message ?? connectionStatus.replaceAll("-", " ")}
-          detail=""
-        />
+        <div className="rounded-lg border border-[#d8c09a] bg-[#fffaf0] px-3 py-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#4b5874]">
+            <Gift className="size-3.5" />
+            Daily reward
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <p className="truncate text-base font-black text-[#111827]">
+              {isRewardClaimed
+                ? "Claimed today"
+                : dailyReward.reward
+                  ? `${formatPoints(dailyReward.reward.amount)} pts`
+                  : "-"}
+            </p>
+            <Button
+              className="h-7 bg-[#0b3b73] px-2.5 text-xs font-bold text-white hover:bg-[#c8272e]"
+              disabled={!dailyReward.canClaim}
+              onClick={() => {
+                void dailyReward.claim();
+              }}
+              size="sm"
+              type="button"
+            >
+              {dailyReward.isClaiming ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : isRewardClaimed ? (
+                <Check className="size-3.5" />
+              ) : (
+                <Gift className="size-3.5" />
+              )}
+              {isRewardClaimed ? "Claimed" : "Claim"}
+            </Button>
+          </div>
+        </div>
       </div>
     </header>
   );
@@ -494,13 +504,9 @@ function HeaderMetric({
 
 function TableStatusStrip({
   latestResult,
-  onJoin,
-  onReconnect,
   state,
 }: {
   latestResult: BaccaratRoundResultView | null;
-  onJoin: () => void;
-  onReconnect: () => void;
   state: BaccaratTableState | null;
 }) {
   const countdown = useCountdown(getPrimaryTimer(state));
@@ -515,11 +521,11 @@ function TableStatusStrip({
             <Timer className="size-3" />
             {countdown ?? "No timer"}
           </MiniBadge>
-          <MiniBadge>{state ? `${state.viewerCount} viewers` : "Syncing"}</MiniBadge>
+          <MiniBadge>{state ? "Solo table" : "Loading"}</MiniBadge>
         </div>
         {!state ? (
           <p className="mt-2 truncate text-sm text-white/65">
-            Waiting for an authenticated Baccarat table snapshot.
+            Opening the table saved on this device.
           </p>
         ) : null}
       </div>
@@ -536,24 +542,6 @@ function TableStatusStrip({
             </span>
           </div>
         ) : null}
-        <Button
-          className="border-[#d8ecff]/20 bg-[#0b3b73] text-white hover:bg-[#c8272e]"
-          onClick={onJoin}
-          size="sm"
-          variant="outline"
-        >
-          <CheckCircle2 className="size-4" />
-          Join
-        </Button>
-        <Button
-          className="border-[#d8ecff]/20 bg-[#0b3b73] text-white hover:bg-[#c8272e]"
-          onClick={onReconnect}
-          size="sm"
-          variant="outline"
-        >
-          <RefreshCw className="size-4" />
-          Sync
-        </Button>
       </div>
     </div>
   );
@@ -929,6 +917,7 @@ function EmptyCardRow() {
 function BettingPanel({
   amount,
   canConfirmBet,
+  canDealWithoutBet,
   canSelectBet,
   isBetSubmitting,
   myBet,
@@ -936,6 +925,7 @@ function BettingPanel({
   onAmountChange,
   onClear,
   onConfirmBet,
+  onDealWithoutBet,
   onSelectBet,
   pendingBet,
   selectedBetType,
@@ -943,6 +933,7 @@ function BettingPanel({
 }: {
   amount: string;
   canConfirmBet: boolean;
+  canDealWithoutBet: boolean;
   canSelectBet: boolean;
   isBetSubmitting: boolean;
   myBet: BaccaratTableState["betting"]["myBet"];
@@ -950,6 +941,7 @@ function BettingPanel({
   onAmountChange: (amount: string) => void;
   onClear: () => void;
   onConfirmBet: () => void;
+  onDealWithoutBet: () => void;
   onSelectBet: (betType: BaccaratBetType) => void;
   pendingBet: PendingBet | null;
   selectedBetType: BaccaratBetType | null;
@@ -1088,13 +1080,24 @@ function BettingPanel({
             {confirmDetail}
           </p>
         </div>
-        <Button
-          className="bg-[#f5c95f] text-[#111827] hover:bg-[#ffe08a] disabled:opacity-45"
-          disabled={!canConfirmBet}
-          onClick={onConfirmBet}
-        >
-          {confirmLabel}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            className="border-[#d8ecff]/20 bg-[#0b3b73] text-white hover:bg-[#c8272e] disabled:opacity-45"
+            disabled={!canDealWithoutBet}
+            onClick={onDealWithoutBet}
+            title="Deal one round without a bet to follow the roads"
+            variant="outline"
+          >
+            Deal without bet
+          </Button>
+          <Button
+            className="bg-[#f5c95f] text-[#111827] hover:bg-[#ffe08a] disabled:opacity-45"
+            disabled={!canConfirmBet}
+            onClick={onConfirmBet}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
       </div>
     </section>
   );
@@ -1111,7 +1114,7 @@ function MyRoundPanel({
   myBet: BaccaratTableState["betting"]["myBet"];
   playerId: string | null;
   state: BaccaratTableState | null;
-  walletBalance: string;
+  walletBalance: string | null;
 }) {
   const mySettlement = playerId
     ? lastSettlement?.results.find((result) => result.playerId === playerId)
@@ -1130,7 +1133,12 @@ function MyRoundPanel({
       ) : null}
 
       <div className="mt-3 grid gap-2">
-        <InfoRow label="Wallet" value={`${formatPoints(walletBalance)} pts`} />
+        <InfoRow
+          label="Wallet"
+          value={
+            walletBalance === null ? "-" : `${formatPoints(walletBalance)} pts`
+          }
+        />
         <InfoRow label="Phase" value={formatPhaseLabel(state?.phase)} />
         <InfoRow
           label="My bet"
@@ -1620,24 +1628,6 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function StatusBadge({ status }: { status: BaccaratConnectionStatus }) {
-  const isConnected = status === "connected";
-
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold",
-        isConnected
-          ? "bg-[#f5c95f] text-[#111827]"
-          : "border border-[#0b3b73] bg-[#d8ecff] text-[#0b3b73]",
-      )}
-    >
-      <CircleDot className="size-3" />
-      {status.replaceAll("-", " ")}
-    </span>
-  );
-}
-
 function MiniBadge({ children }: { children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-md border border-[#d8ecff]/20 bg-[#061833]/90 px-2.5 py-1 text-xs font-medium text-white/80">
@@ -1805,7 +1795,7 @@ function formatPhaseLabel(
   phase: BaccaratTableState["phase"] | null | undefined,
 ) {
   if (!phase) {
-    return "Connecting";
+    return "Loading";
   }
 
   if (phase === "SQUEEZE") {
@@ -1875,7 +1865,6 @@ function getActivePendingBet(
   pendingBet: PendingBet | null,
   input: {
     acceptedCommandId: string | null;
-    connectionStatus: BaccaratConnectionStatus;
     currentRoundId: string | null;
     hasMyBet: boolean;
     rejectedCommandId: string | null;
@@ -1886,7 +1875,6 @@ function getActivePendingBet(
   }
 
   if (
-    input.connectionStatus !== "connected" ||
     input.hasMyBet ||
     pendingBet.roundId !== input.currentRoundId ||
     pendingBet.commandId === input.acceptedCommandId ||

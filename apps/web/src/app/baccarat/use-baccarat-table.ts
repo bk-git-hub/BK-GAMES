@@ -1,552 +1,228 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  BACCARAT_LOCAL_PLAYER,
+  BACCARAT_LOCAL_TABLE_ID,
+  BaccaratLocalError,
+  type BaccaratLocalStep,
+} from "@bk-games/shared/src/baccarat-local";
 import {
   BACCARAT_CLIENT_EVENTS,
-  BACCARAT_NAMESPACE,
-  BACCARAT_SERVER_EVENTS,
   type BaccaratBetAcceptedPayload,
   type BaccaratBetRejectedPayload,
   type BaccaratBetType,
-  type BaccaratCardRevealedPayload,
-  type BaccaratMyBetSnapshot,
-  type BaccaratPlaceBetPayload,
   type BaccaratRoundSettledPayload,
   type BaccaratSocketErrorPayload,
-  type BaccaratSqueezeCompletedPayload,
-  type BaccaratSqueezeProgressedPayload,
-  type BaccaratSqueezeStartedPayload,
-  type BaccaratSqueezeTimeoutPayload,
-  type BaccaratTableEventPayload,
-  type BaccaratTableJoinPayload,
-  type BaccaratTableLeavePayload,
   type BaccaratTableState,
   type BaccaratWalletUpdatedPayload,
 } from "@bk-games/shared/src/socket-events";
-import type { GameTokenRole } from "@bk-games/shared/src/types";
-import type { Socket } from "socket.io-client";
 
-const tableId = "main";
-const eventLimit = 18;
-const gameSocketNamespaces = ["/blackjack", "/racing", BACCARAT_NAMESPACE];
-const productionGameServerUrl =
-  "https://game-server-production-78cb.up.railway.app";
+import {
+  loadLocalBaccaratTable,
+  playLocalBaccaratRound,
+} from "@/lib/baccarat-local";
+import { subscribeToDeviceChanges } from "@/lib/device-store";
+import { createStepPlayer, type StepPlayer } from "@/lib/step-player";
+import { useDeviceDailyReward } from "@/lib/use-device-daily-reward";
 
-export type BaccaratConnectionStatus =
-  | "requesting-token"
-  | "connecting"
-  | "connected"
-  | "disconnected"
-  | "error";
+const player = {
+  id: BACCARAT_LOCAL_PLAYER.userId,
+  nickname: BACCARAT_LOCAL_PLAYER.nickname,
+} as const;
 
-export type BaccaratTimelineTone =
-  | "neutral"
-  | "success"
-  | "warning"
-  | "danger";
-
-export type BaccaratTimelineEntry = {
-  createdAt: string;
-  detail: string;
-  id: string;
-  title: string;
-  tone: BaccaratTimelineTone;
-};
-
-type GameTokenResponse = {
-  expiresInSeconds: number;
-  token: string;
-  user: {
-    id: string;
-    nickname: string;
-    role: GameTokenRole;
-  };
-  walletBalance: string;
-};
-
-type PrivateMyBetSnapshot = BaccaratMyBetSnapshot & {
-  roundId: string;
-};
-
-type UseBaccaratTableInput = {
-  initialWalletBalance: string;
-};
-
-export function useBaccaratTable({
-  initialWalletBalance,
-}: UseBaccaratTableInput) {
-  const socketRef = useRef<Socket | null>(null);
-  const latestTableStateRef = useRef<BaccaratTableState | null>(null);
-  const [connectionAttempt, setConnectionAttempt] = useState(0);
-  const [connectionStatus, setConnectionStatus] =
-    useState<BaccaratConnectionStatus>("requesting-token");
+// The baccarat table on this device, in the shapes the game server's socket
+// sends. Placing a bet plays the round on the device engine; its deal, reveals
+// and payout replay at the server's pace, so the table plays as it did online.
+// Another tab's rounds load once nothing is playing.
+export function useBaccaratTable() {
+  const latestRoundIdRef = useRef<string | null>(null);
+  const stepPlayerRef = useRef<StepPlayer<BaccaratLocalStep> | null>(null);
+  const reloadRef = useRef<() => void>(() => undefined);
+  const isCommandRunningRef = useRef(false);
+  const hasMissedChangeRef = useRef(false);
+  const [commandError, setCommandError] =
+    useState<BaccaratSocketErrorPayload | null>(null);
   const [lastBetAccepted, setLastBetAccepted] =
     useState<BaccaratBetAcceptedPayload | null>(null);
   const [lastBetRejected, setLastBetRejected] =
     useState<BaccaratBetRejectedPayload | null>(null);
-  const [lastCardReveal, setLastCardReveal] =
-    useState<BaccaratCardRevealedPayload | null>(null);
   const [lastRoundSettled, setLastRoundSettled] =
     useState<BaccaratRoundSettledPayload | null>(null);
   const [lastWalletUpdate, setLastWalletUpdate] =
     useState<BaccaratWalletUpdatedPayload | null>(null);
-  const [player, setPlayer] = useState<GameTokenResponse["user"] | null>(null);
-  const [privateMyBet, setPrivateMyBet] =
-    useState<PrivateMyBetSnapshot | null>(null);
-  const [socketError, setSocketError] =
-    useState<BaccaratSocketErrorPayload | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [tableState, setTableState] = useState<BaccaratTableState | null>(null);
-  const [timeline, setTimeline] = useState<BaccaratTimelineEntry[]>([]);
-  const [walletBalance, setWalletBalance] = useState(initialWalletBalance);
-
-  const myBet = useMemo(() => {
-    const roundId = tableState?.round?.roundId ?? null;
-
-    if (tableState?.betting.myBet) {
-      return tableState.betting.myBet;
-    }
-
-    if (roundId && privateMyBet?.roundId === roundId) {
-      return privateMyBet;
-    }
-
-    return null;
-  }, [privateMyBet, tableState]);
-
-  const recordTimeline = useCallback((entry: BaccaratTimelineEntry) => {
-    setTimeline((currentTimeline) => [
-      entry,
-      ...currentTimeline.filter((item) => item.id !== entry.id),
-    ].slice(0, eventLimit));
-  }, []);
+  const [walletBalance, setWalletBalance] = useState<string | null>(null);
+  const dailyReward = useDeviceDailyReward(setWalletBalance);
 
   useEffect(() => {
-    let cancelled = false;
-    const controller = new AbortController();
+    let isActive = true;
 
-    async function connect() {
-      setConnectionStatus("requesting-token");
-      setLastBetAccepted(null);
-      setLastBetRejected(null);
-      setSocketError(null);
-      setStatusMessage(null);
+    const applyTableState = (state: BaccaratTableState) => {
+      const nextRoundId = state.round?.roundId ?? null;
 
-      try {
-        const [tokenResponse, { io }] = await Promise.all([
-          requestGameToken(controller.signal),
-          import("socket.io-client"),
-        ]);
-
-        if (cancelled) {
-          return;
-        }
-
-        setPlayer(tokenResponse.user);
-        setWalletBalance(tokenResponse.walletBalance);
-        setConnectionStatus("connecting");
-
-        const socket = io(resolveBaccaratSocketUrl(), {
-          auth: {
-            token: tokenResponse.token,
-          },
-          transports: ["websocket"],
-          withCredentials: true,
-        });
-
-        socketRef.current = socket;
-
-        socket.on("connect", () => {
-          setConnectionStatus("connected");
-          setSocketError(null);
-          setStatusMessage(null);
-          socket.emit(BACCARAT_CLIENT_EVENTS.TABLE_JOIN, {
-            nickname: tokenResponse.user.nickname,
-            tableId,
-          } satisfies BaccaratTableJoinPayload);
-        });
-
-        socket.on("connect_error", (error) => {
-          setConnectionStatus("error");
-          setStatusMessage(error.message);
-        });
-
-        socket.on("disconnect", (reason) => {
-          setConnectionStatus("disconnected");
-          setStatusMessage(reason);
-        });
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.TABLE_STATE,
-          (payload: BaccaratTableState) => {
-            const previousRoundId =
-              latestTableStateRef.current?.round?.roundId ?? null;
-            const nextRoundId = payload.round?.roundId ?? null;
-
-            latestTableStateRef.current = payload;
-            setConnectionStatus("connected");
-            setTableState(payload);
-
-            if (previousRoundId !== nextRoundId) {
-              setLastBetAccepted(null);
-              setLastBetRejected(null);
-              setLastCardReveal(null);
-              setLastRoundSettled(null);
-            }
-
-            if (payload.betting.myBet && payload.round) {
-              setPrivateMyBet({
-                ...payload.betting.myBet,
-                roundId: payload.round.roundId,
-              });
-            }
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.TABLE_EVENT,
-          (payload: BaccaratTableEventPayload) => {
-            recordTimeline({
-              createdAt: payload.createdAt,
-              detail: tableEventDetail(payload),
-              id: `table:${payload.type}:${payload.stateVersion}:${payload.createdAt}`,
-              title: tableEventTitle(payload.type),
-              tone: tableEventTone(payload.type),
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.BET_ACCEPTED,
-          (payload: BaccaratBetAcceptedPayload) => {
-            setLastBetAccepted(payload);
-            setLastBetRejected(null);
-            setSocketError(null);
-            setPrivateMyBet({
-              amount: payload.amount,
-              betGroup: "MAIN",
-              betId: payload.betId,
-              betType: payload.betType,
-              netAmount: null,
-              payoutAmount: null,
-              roundId: payload.roundId,
-              status: payload.status,
-            });
-            recordTimeline({
-              createdAt: payload.createdAt,
-              detail: `${formatBetType(payload.betType)} ${payload.amount} pts`,
-              id: `accepted:${payload.betId}:${payload.commandId}`,
-              title: "Bet accepted",
-              tone: "success",
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.BET_REJECTED,
-          (payload: BaccaratBetRejectedPayload) => {
-            setLastBetRejected(payload);
-            setSocketError({
-              code: payload.code,
-              event: BACCARAT_CLIENT_EVENTS.BET_PLACE,
-              message: payload.message,
-            });
-            recordTimeline({
-              createdAt: payload.createdAt,
-              detail: `${payload.code}: ${payload.message}`,
-              id: `rejected:${payload.commandId ?? payload.createdAt}`,
-              title: "Bet rejected",
-              tone: "danger",
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.SQUEEZE_STARTED,
-          (payload: BaccaratSqueezeStartedPayload) => {
-            recordTimeline({
-              createdAt: payload.createdAt,
-              detail: slotLabel(payload.reveal.slot),
-              id: `reveal-started:${payload.reveal.revealId}`,
-              title: "Reveal started",
-              tone: "neutral",
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.SQUEEZE_PROGRESS,
-          (payload: BaccaratSqueezeProgressedPayload) => {
-            recordTimeline({
-              createdAt: payload.createdAt,
-              detail: `${slotLabelFromRevealId(payload.revealId)} ${payload.progress}%`,
-              id: `reveal-progress:${payload.revealId}:${payload.stateVersion}`,
-              title: "Reveal progress",
-              tone: "neutral",
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.SQUEEZE_COMPLETED,
-          (payload: BaccaratSqueezeCompletedPayload) => {
-            recordTimeline({
-              createdAt: payload.createdAt,
-              detail: "Server completed the reveal.",
-              id: `reveal-complete:${payload.revealId}:${payload.stateVersion}`,
-              title: "Reveal complete",
-              tone: "success",
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.SQUEEZE_TIMEOUT,
-          (payload: BaccaratSqueezeTimeoutPayload) => {
-            recordTimeline({
-              createdAt: payload.createdAt,
-              detail: "The active reveal timed out.",
-              id: `reveal-timeout:${payload.revealId}:${payload.stateVersion}`,
-              title: "Reveal timeout",
-              tone: "warning",
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.CARD_REVEALED,
-          (payload: BaccaratCardRevealedPayload) => {
-            setLastCardReveal(payload);
-            recordTimeline({
-              createdAt: payload.createdAt,
-              detail: slotLabel(payload.slot),
-              id: `card:${payload.revealId}:${payload.stateVersion}`,
-              title: "Card revealed",
-              tone: "success",
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.ROUND_SETTLED,
-          (payload: BaccaratRoundSettledPayload) => {
-            setLastRoundSettled(payload);
-            setPrivateMyBet((currentMyBet) => {
-              if (!currentMyBet || currentMyBet.roundId !== payload.roundId) {
-                return currentMyBet;
-              }
-
-              const myResult = payload.results.find(
-                (result) => result.playerId === tokenResponse.user.id,
-              );
-
-              if (!myResult) {
-                return currentMyBet;
-              }
-
-              return {
-                ...currentMyBet,
-                netAmount: myResult.netAmount,
-                payoutAmount: myResult.payoutAmount,
-                status: "SETTLED",
-              };
-            });
-            recordTimeline({
-              createdAt: payload.createdAt,
-              detail: `${formatBetType(payload.outcome)} round ${payload.roundId}`,
-              id: `settled:${payload.roundId}:${payload.stateVersion}`,
-              title: "Round settled",
-              tone: "success",
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.WALLET_UPDATED,
-          (payload: BaccaratWalletUpdatedPayload) => {
-            setWalletBalance(payload.balance);
-            setLastWalletUpdate(payload);
-            recordTimeline({
-              createdAt: new Date().toISOString(),
-              detail: `${payload.reason} ${payload.delta} pts`,
-              id: `wallet:${payload.ledgerId}`,
-              title: "Wallet updated",
-              tone: Number(payload.delta) >= 0 ? "success" : "warning",
-            });
-          },
-        );
-
-        socket.on(
-          BACCARAT_SERVER_EVENTS.ERROR,
-          (payload: BaccaratSocketErrorPayload) => {
-            setSocketError(payload);
-            recordTimeline({
-              createdAt: new Date().toISOString(),
-              detail: `${payload.code}: ${payload.message}`,
-              id: `error:${payload.event ?? "socket"}:${payload.code}:${Date.now()}`,
-              title: "Socket error",
-              tone: "danger",
-            });
-          },
-        );
-      } catch (error) {
-        if (cancelled || controller.signal.aborted) {
-          return;
-        }
-
-        setConnectionStatus("error");
-        setStatusMessage(
-          error instanceof Error ? error.message : "Unable to connect.",
-        );
+      if (latestRoundIdRef.current !== nextRoundId) {
+        setLastBetAccepted(null);
+        setLastBetRejected(null);
+        setLastRoundSettled(null);
       }
-    }
 
-    void connect();
+      latestRoundIdRef.current = nextRoundId;
+      setTableState(state);
+    };
+
+    const reload = () => {
+      hasMissedChangeRef.current = false;
+
+      const table = loadLocalBaccaratTable();
+
+      applyTableState(table.tableState);
+      setWalletBalance(table.balance);
+    };
+
+    const stepPlayer = createStepPlayer<BaccaratLocalStep>(
+      (step) => {
+        applyTableState(step.state);
+
+        if (step.betAccepted) {
+          setLastBetAccepted(step.betAccepted);
+          setLastBetRejected(null);
+        }
+
+        if (step.roundSettled) {
+          setLastRoundSettled(step.roundSettled);
+        }
+
+        for (const update of step.walletUpdates) {
+          setWalletBalance(update.balance);
+          setLastWalletUpdate(update);
+        }
+      },
+      // The stored table already holds where the steps end; reading it back
+      // also picks up a daily reward or another tab's change made meanwhile.
+      reload,
+    );
+
+    stepPlayerRef.current = stepPlayer;
+    reloadRef.current = reload;
+
+    Promise.resolve()
+      .then(() => {
+        if (isActive) {
+          reload();
+        }
+      })
+      .catch(() => undefined);
+
+    const unsubscribe = subscribeToDeviceChanges(() => {
+      if (stepPlayer.isPlaying() || isCommandRunningRef.current) {
+        hasMissedChangeRef.current = true;
+        return;
+      }
+
+      reload();
+    });
 
     return () => {
-      cancelled = true;
-      controller.abort();
+      isActive = false;
+      unsubscribe();
+      stepPlayer.stop();
+      stepPlayerRef.current = null;
+      reloadRef.current = () => undefined;
+    };
+  }, []);
 
-      const socket = socketRef.current;
-
-      if (socket?.connected) {
-        socket.emit(BACCARAT_CLIENT_EVENTS.TABLE_LEAVE, {
-          tableId,
-        } satisfies BaccaratTableLeavePayload);
+  // One round at a time: a bet while a round runs or still plays on screen is
+  // dropped, as the server closes betting once the deal starts.
+  const playRound = useCallback(
+    (bet: { betType: BaccaratBetType; amount: string } | null) => {
+      if (isCommandRunningRef.current || stepPlayerRef.current?.isPlaying()) {
+        return null;
       }
 
-      socket?.disconnect();
-      socketRef.current = null;
-    };
-  }, [connectionAttempt, recordTimeline]);
+      const commandId = createCommandId(bet ? "baccarat-bet" : "baccarat-deal");
+      const roundId = latestRoundIdRef.current;
 
-  const reconnect = useCallback(() => {
-    setConnectionAttempt((attempt) => attempt + 1);
-  }, []);
+      isCommandRunningRef.current = true;
+      setCommandError(null);
+      setLastBetRejected(null);
 
-  const joinTable = useCallback(() => {
-    socketRef.current?.emit(BACCARAT_CLIENT_EVENTS.TABLE_JOIN, {
-      tableId,
-    } satisfies BaccaratTableJoinPayload);
-  }, []);
+      playLocalBaccaratRound({ bet, commandId })
+        .then((result) => {
+          stepPlayerRef.current?.play(result.steps);
+        })
+        .catch((error: unknown) => {
+          const rejection = toCommandError(error);
 
-  const placeBet = useCallback((betType: BaccaratBetType, amount: string) => {
-    const socket = socketRef.current;
+          setCommandError(rejection);
+          setLastBetRejected({
+            code: rejection.code,
+            commandId,
+            createdAt: new Date().toISOString(),
+            message: rejection.message,
+            roundId,
+            tableId: BACCARAT_LOCAL_TABLE_ID,
+          });
+        })
+        .finally(() => {
+          isCommandRunningRef.current = false;
 
-    if (!socket?.connected) {
-      return null;
-    }
+          if (
+            hasMissedChangeRef.current &&
+            !stepPlayerRef.current?.isPlaying()
+          ) {
+            reloadRef.current();
+          }
+        });
 
-    const commandId = createCommandId("baccarat-bet");
+      return commandId;
+    },
+    [],
+  );
 
-    setLastBetRejected(null);
-    setSocketError(null);
+  // Returns the bet's command id, or null when a round is already running.
+  const placeBet = useCallback(
+    (betType: BaccaratBetType, amount: string) =>
+      playRound({ amount, betType }),
+    [playRound],
+  );
 
-    socket.emit(BACCARAT_CLIENT_EVENTS.BET_PLACE, {
-      amount,
-      betType,
-      commandId,
-      tableId,
-    } satisfies BaccaratPlaceBetPayload);
-
-    return commandId;
-  }, []);
+  // Deals a round with no bet, to follow the roads before betting.
+  const dealWithoutBet = useCallback(() => {
+    playRound(null);
+  }, [playRound]);
 
   return {
-    connectionStatus,
-    joinTable,
+    commandError,
+    dailyReward,
+    dealWithoutBet,
     lastBetAccepted,
     lastBetRejected,
-    lastCardReveal,
     lastRoundSettled,
     lastWalletUpdate,
-    myBet,
+    myBet: tableState?.betting.myBet ?? null,
     placeBet,
     player,
-    reconnect,
-    socketError,
-    statusMessage,
-    tableId,
+    tableId: BACCARAT_LOCAL_TABLE_ID,
     tableState,
-    timeline,
     walletBalance,
   };
 }
 
-async function requestGameToken(signal: AbortSignal) {
-  const response = await fetch("/api/game-token", {
-    method: "POST",
-    signal,
-  });
-
-  if (!response.ok) {
-    const message = await readErrorMessage(response);
-    throw new Error(message);
+function toCommandError(error: unknown): BaccaratSocketErrorPayload {
+  if (error instanceof BaccaratLocalError) {
+    return {
+      code: error.code,
+      event: BACCARAT_CLIENT_EVENTS.BET_PLACE,
+      message: error.message,
+    };
   }
 
-  return (await response.json()) as GameTokenResponse;
-}
-
-async function readErrorMessage(response: Response) {
-  try {
-    const body = (await response.json()) as { error?: string };
-    return body.error ?? `Game token request failed (${response.status}).`;
-  } catch {
-    return `Game token request failed (${response.status}).`;
-  }
-}
-
-function resolveBaccaratSocketUrl() {
-  const configuredUrl =
-    normalizeConfiguredGameServerUrl(process.env.NEXT_PUBLIC_GAME_SERVER_URL) ??
-    resolveRuntimeGameServerUrl();
-  const normalizedUrl = stripGameSocketNamespace(configuredUrl).replace(
-    /\/+$/,
-    "",
-  );
-
-  return normalizedUrl.endsWith(BACCARAT_NAMESPACE)
-    ? normalizedUrl
-    : `${normalizedUrl}${BACCARAT_NAMESPACE}`;
-}
-
-function normalizeConfiguredGameServerUrl(value: string | undefined) {
-  const normalized = value
-    ?.replace(/\uFEFF/g, "")
-    .trim()
-    .replace(/^["']|["']$/g, "");
-
-  return normalized || null;
-}
-
-function stripGameSocketNamespace(url: string) {
-  for (const namespace of gameSocketNamespaces) {
-    if (url.endsWith(namespace)) {
-      return url.slice(0, -namespace.length);
-    }
-  }
-
-  return url;
-}
-
-function resolveRuntimeGameServerUrl() {
-  if (typeof window !== "undefined" && window.location.hostname) {
-    if (!isLocalRuntimeHost(window.location.hostname)) {
-      return productionGameServerUrl;
-    }
-
-    return `${window.location.protocol}//${window.location.hostname}:4000`;
-  }
-
-  return "http://localhost:4000";
-}
-
-function isLocalRuntimeHost(hostname: string) {
-  return (
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname)
-  );
+  return {
+    code: "UNKNOWN_ERROR",
+    event: BACCARAT_CLIENT_EVENTS.BET_PLACE,
+    message: "The round could not be saved on this device. Try again.",
+  };
 }
 
 function createCommandId(prefix: string) {
@@ -555,92 +231,4 @@ function createCommandId(prefix: string) {
   }
 
   return `${prefix}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-}
-
-function tableEventTitle(type: BaccaratTableEventPayload["type"]) {
-  const labels: Record<BaccaratTableEventPayload["type"], string> = {
-    BET_PLACED: "Bet placed",
-    BET_REJECTED: "Bet rejected",
-    CARD_REVEALED: "Card revealed",
-    PLAYER_DISCONNECTED: "Player disconnected",
-    ROUND_CANCELLED: "Round cancelled",
-    ROUND_RESET: "Round reset",
-    ROUND_SETTLED: "Round settled",
-    ROUND_STARTED: "Round started",
-    SHOE_STARTED: "Shoe started",
-    SQUEEZE_COMPLETED: "Reveal complete",
-    SQUEEZE_PROGRESS: "Reveal progress",
-    SQUEEZE_STARTED: "Reveal started",
-    SQUEEZE_TIMEOUT: "Reveal timeout",
-    TABLE_JOINED: "Table joined",
-    TABLE_LEFT: "Table left",
-  };
-
-  return labels[type];
-}
-
-function tableEventTone(
-  type: BaccaratTableEventPayload["type"],
-): BaccaratTimelineTone {
-  if (type === "BET_REJECTED" || type === "ROUND_CANCELLED") {
-    return "danger";
-  }
-
-  if (
-    type === "BET_PLACED" ||
-    type === "CARD_REVEALED" ||
-    type === "ROUND_SETTLED"
-  ) {
-    return "success";
-  }
-
-  if (type === "SQUEEZE_TIMEOUT" || type === "PLAYER_DISCONNECTED") {
-    return "warning";
-  }
-
-  return "neutral";
-}
-
-function tableEventDetail(payload: BaccaratTableEventPayload) {
-  if (payload.betType && payload.amount) {
-    return `${formatBetType(payload.betType)} ${payload.amount} pts`;
-  }
-
-  if (payload.slot) {
-    return slotLabel(payload.slot);
-  }
-
-  if (payload.outcome) {
-    return `${formatBetType(payload.outcome)} won`;
-  }
-
-  if (typeof payload.progress === "number") {
-    return `${payload.progress}%`;
-  }
-
-  if (payload.roundNo) {
-    return `Round ${payload.roundNo}`;
-  }
-
-  return `Version ${payload.stateVersion}`;
-}
-
-function formatBetType(value: BaccaratBetType | string) {
-  return value
-    .toLowerCase()
-    .split("_")
-    .map((part) => part[0]?.toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function slotLabel(slot: string) {
-  return slot
-    .toLowerCase()
-    .split("_")
-    .map((part) => part[0]?.toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function slotLabelFromRevealId(revealId: string) {
-  return revealId ? "Reveal" : "Reveal";
 }

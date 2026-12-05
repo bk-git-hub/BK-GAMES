@@ -5,12 +5,15 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Check,
   CheckCircle,
-  CircleDot,
   Coins,
+  Gift,
+  Loader2,
   LogOut,
-  PlugZap,
+  Play,
   RefreshCw,
+  Smartphone,
   Sparkles,
   Timer,
   Undo2,
@@ -30,12 +33,6 @@ import {
 import { useBlackjackTable } from "./use-blackjack-table";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-
-type BlackjackTableClientProps = {
-  initialWalletBalance: string;
-  userEmail: string;
-  userName: string;
-};
 
 type ActionPrompt = {
   detail: string;
@@ -77,12 +74,10 @@ const celebrationParticles = [
   "left-[58%] top-[80%] bg-white",
 ] as const;
 
-export function BlackjackTableClient({
-  initialWalletBalance,
-  userEmail,
-  userName,
-}: BlackjackTableClientProps) {
-  const table = useBlackjackTable({ initialWalletBalance });
+// The blackjack table on this device: no account and no server. The screen is
+// the one the game server drove; the device engine now plays the round.
+export function BlackjackTableClient() {
+  const table = useBlackjackTable();
   const [seatBetDraftsByWindow, setSeatBetDraftsByWindow] = useState<
     Record<string, Record<number, string>>
   >({});
@@ -126,8 +121,7 @@ export function BlackjackTableClient({
   const bettingAmount = selectedBetDraft.trim();
   const isReviewingRoundResult = Boolean(table.roundResultReview);
   const isCommandLockedPhase = isTableCommandLockedPhase(visibleState?.phase);
-  const canUseTable =
-    table.connectionStatus === "connected" && visibleState?.status === "OPEN";
+  const canUseTable = visibleState?.status === "OPEN";
   const canUseSeatCommands =
     canUseTable && !isCommandLockedPhase && !isReviewingRoundResult;
   const canSendSeatCommand =
@@ -137,10 +131,13 @@ export function BlackjackTableClient({
     !isCommandLockedPhase &&
     !isReviewingRoundResult &&
     availableActions.length > 0;
-  const canJoinTable =
-    table.connectionStatus === "connected" &&
-    !isCommandLockedPhase &&
-    !isReviewingRoundResult;
+  // Online, a betting timer dealt the round; here the player deals once at
+  // least one of their seats has a bet in.
+  const canDeal =
+    canUseSeatCommands &&
+    visibleState?.phase === "WAITING_BETS" &&
+    Object.keys(pendingSeatBets).length === 0 &&
+    mySeats.some((seat) => seat.betAmount !== null);
   const canStackChips =
     canSendSeatCommand &&
     visibleState?.phase === "WAITING_BETS" &&
@@ -158,7 +155,6 @@ export function BlackjackTableClient({
   const prompt = getActionPrompt({
     activeSeat,
     actions: availableActions,
-    connectionStatus: table.connectionStatus,
     isReviewingRoundResult,
     selectedSeatNo,
     state: visibleState,
@@ -248,10 +244,7 @@ export function BlackjackTableClient({
   }, [bettingWindowKey, pendingSeatBets, visibleState]);
 
   useEffect(() => {
-    if (
-      table.connectionStatus === "connected" &&
-      table.socketError?.event !== BLACKJACK_CLIENT_EVENTS.BET_PLACE
-    ) {
+    if (table.commandError?.event !== BLACKJACK_CLIENT_EVENTS.BET_PLACE) {
       return;
     }
 
@@ -262,7 +255,7 @@ export function BlackjackTableClient({
     }, 0);
 
     return () => window.clearTimeout(timeoutId);
-  }, [table.connectionStatus, table.socketError]);
+  }, [table.commandError]);
 
   function updateSeatBetDraft(seatNo: number | null, value: string) {
     if (seatNo === null || !bettingWindowKey) {
@@ -300,7 +293,7 @@ export function BlackjackTableClient({
   }
 
   function placeBetForSeat(seatNo: number, amount: string) {
-    if (pendingSeatBets[seatNo]) {
+    if (pendingSeatBets[seatNo] || !table.placeBet(seatNo, amount)) {
       return;
     }
 
@@ -308,7 +301,6 @@ export function BlackjackTableClient({
       ...currentPendingBets,
       [seatNo]: amount,
     }));
-    table.placeBet(seatNo, amount);
   }
 
   function addChipToSelectedSeat(amount: (typeof quickBetAmounts)[number]) {
@@ -364,20 +356,17 @@ export function BlackjackTableClient({
       <section className="mx-auto flex min-h-screen w-full max-w-[1500px] flex-col gap-3 px-3 py-3 sm:px-4 lg:px-6">
         <TableHeader
           balance={table.walletBalance}
-          connectionStatus={table.connectionStatus}
-          message={table.statusMessage}
+          dailyReward={table.dailyReward}
           update={table.lastWalletUpdate}
-          userEmail={userEmail}
-          userName={userName}
         />
 
-        {table.socketError ? (
+        {table.commandError ? (
           <div
             className="rounded-xl border border-red-400/40 bg-red-500/15 px-4 py-3 text-sm text-red-100"
             role="alert"
           >
-            <span className="font-semibold">{table.socketError.code}</span>:{" "}
-            {table.socketError.message}
+            <span className="font-semibold">{table.commandError.code}</span>:{" "}
+            {table.commandError.message}
           </div>
         ) : null}
 
@@ -450,7 +439,7 @@ export function BlackjackTableClient({
                   activeHand={activeHand}
                   activeSeat={activeSeat}
                   actions={availableActions}
-                  canJoinTable={canJoinTable}
+                  canDeal={canDeal}
                   canSendPlayerAction={canSendPlayerAction}
                   onAction={(action) => {
                     if (!activeSeat) {
@@ -463,8 +452,7 @@ export function BlackjackTableClient({
                       seatNo: activeSeat.seatNo,
                     });
                   }}
-                  onJoin={table.joinTable}
-                  onReconnect={table.reconnect}
+                  onDeal={table.deal}
                   prompt={prompt}
                   state={visibleState}
                 />
@@ -483,19 +471,17 @@ export function BlackjackTableClient({
 
 function TableHeader({
   balance,
-  connectionStatus,
-  message,
+  dailyReward,
   update,
-  userEmail,
-  userName,
 }: {
-  balance: string;
-  connectionStatus: string;
-  message: string | null;
+  balance: string | null;
+  dailyReward: ReturnType<typeof useBlackjackTable>["dailyReward"];
   update: BlackjackWalletUpdatedPayload | null;
-  userEmail: string;
-  userName: string;
 }) {
+  const rewardAmount = dailyReward.reward
+    ? `${formatPoints(dailyReward.reward.amount)} pts`
+    : "-";
+
   return (
     <header className="grid gap-3 rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-2.5 shadow-2xl shadow-black/20 backdrop-blur md:grid-cols-[1fr_auto] md:items-center">
       <div className="flex min-w-0 items-center gap-3">
@@ -511,10 +497,13 @@ function TableHeader({
             <h1 className="text-lg font-semibold tracking-normal sm:text-xl">
               BK Games Blackjack
             </h1>
-            <StatusBadge status={connectionStatus} />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-300 px-2 py-1 text-xs font-semibold text-zinc-950">
+              <Smartphone className="size-3" />
+              On this device
+            </span>
           </div>
           <p className="truncate text-sm text-white/55">
-            {userName} · {userEmail}
+            No account needed. Your seats and points stay in this browser.
           </p>
         </div>
       </div>
@@ -526,7 +515,9 @@ function TableHeader({
             Wallet
           </div>
           <div className="mt-1 flex items-end justify-between gap-3">
-            <p className="text-lg font-semibold">{formatPoints(balance)} pts</p>
+            <p className="text-lg font-semibold">
+              {balance === null ? "-" : `${formatPoints(balance)} pts`}
+            </p>
             <p className="truncate text-xs text-emerald-200/80">
               {update ? `${update.reason} ${formatSignedPoints(update.delta)}` : ""}
             </p>
@@ -534,12 +525,34 @@ function TableHeader({
         </div>
         <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-1.5">
           <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-white/45">
-            <PlugZap className="size-3.5" />
-            Connection
+            <Gift className="size-3.5" />
+            Daily reward
           </div>
-          <p className="mt-1 truncate text-sm text-white/75">
-            {message ?? connectionStatus.replaceAll("-", " ")}
-          </p>
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <p className="truncate text-sm text-white/75">
+              {dailyReward.reward?.claimedToday
+                ? "Claimed today"
+                : `${rewardAmount} today`}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 bg-amber-300 px-2.5 text-xs font-semibold text-zinc-950 hover:bg-amber-200"
+              disabled={!dailyReward.canClaim}
+              onClick={() => {
+                void dailyReward.claim();
+              }}
+            >
+              {dailyReward.isClaiming ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : dailyReward.reward?.claimedToday ? (
+                <Check className="size-3.5" />
+              ) : (
+                <Gift className="size-3.5" />
+              )}
+              {dailyReward.reward?.claimedToday ? "Claimed" : "Claim"}
+            </Button>
+          </div>
         </div>
       </div>
     </header>
@@ -619,7 +632,7 @@ function CasinoTable({
         </div>
         <div className="flex flex-wrap gap-2">
           <FeltBadge>{state?.status ?? "NO_STATE"}</FeltBadge>
-          <FeltBadge>{state?.phase ?? "CONNECTING"}</FeltBadge>
+          <FeltBadge>{state?.phase ?? "LOADING"}</FeltBadge>
           <FeltBadge>
             <Timer className="size-3" />
             {countdown ?? "No timer"}
@@ -1332,22 +1345,20 @@ function TableActionBar({
   activeHand,
   activeSeat,
   actions,
-  canJoinTable,
+  canDeal,
   canSendPlayerAction,
   onAction,
-  onJoin,
-  onReconnect,
+  onDeal,
   prompt,
   state,
 }: {
   activeHand: BlackjackHandSnapshot | null;
   activeSeat: BlackjackSeatSnapshot | null;
   actions: BlackjackPlayerAction[];
-  canJoinTable: boolean;
+  canDeal: boolean;
   canSendPlayerAction: boolean;
   onAction: (action: BlackjackPlayerAction) => void;
-  onJoin: () => void;
-  onReconnect: () => void;
+  onDeal: () => void;
   prompt: ActionPrompt;
   state: BlackjackTableState | null;
 }) {
@@ -1409,26 +1420,17 @@ function TableActionBar({
               {state ? phaseLabel(state.phase) : "Waiting for table state"}
             </div>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            className="h-10 border-white/15 bg-white/10 text-white hover:bg-white/15 sm:h-11"
-            disabled={!canJoinTable}
-            onClick={onJoin}
-          >
-            <PlugZap className="size-4" />
-            Join
-          </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="outline"
-            className="h-10 w-10 border-white/15 bg-white/10 text-white hover:bg-white/15 sm:h-11 sm:w-11"
-            onClick={onReconnect}
-            aria-label="Reconnect"
-          >
-            <RefreshCw className="size-4" />
-          </Button>
+          {state?.phase === "WAITING_BETS" ? (
+            <Button
+              type="button"
+              className="h-10 min-w-24 bg-amber-300 px-4 font-semibold text-zinc-950 hover:bg-amber-200 sm:h-11"
+              disabled={!canDeal}
+              onClick={onDeal}
+            >
+              <Play className="size-4" />
+              Deal
+            </Button>
+          ) : null}
         </div>
       </div>
     </section>
@@ -1685,24 +1687,6 @@ function FeltBadge({ children }: { children: React.ReactNode }) {
   );
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const isConnected = status === "connected";
-
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold",
-        isConnected
-          ? "bg-emerald-300 text-zinc-950"
-          : "border border-white/15 bg-white/10 text-white/65",
-      )}
-    >
-      <CircleDot className="size-3" />
-      {status.replaceAll("-", " ")}
-    </span>
-  );
-}
-
 function MiniMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg border border-white/10 bg-white/5 px-2 py-1">
@@ -1770,30 +1754,20 @@ function readTimestamp(value: string | null | undefined) {
 function getActionPrompt({
   activeSeat,
   actions,
-  connectionStatus,
   isReviewingRoundResult,
   selectedSeatNo,
   state,
 }: {
   activeSeat: BlackjackSeatSnapshot | null;
   actions: BlackjackPlayerAction[];
-  connectionStatus: string;
   isReviewingRoundResult: boolean;
   selectedSeatNo: number | null;
   state: BlackjackTableState | null;
 }): ActionPrompt {
-  if (connectionStatus !== "connected") {
-    return {
-      detail: "The table is opening a secure game socket.",
-      title: "Connecting",
-      tone: "neutral",
-    };
-  }
-
   if (!state) {
     return {
-      detail: "Join the main table if state does not arrive automatically.",
-      title: "Join table",
+      detail: "Opening the table saved on this device.",
+      title: "Loading table",
       tone: "neutral",
     };
   }
@@ -1836,9 +1810,9 @@ function getActionPrompt({
 
   if (state.phase === "WAITING_BETS") {
     return {
-      detail: "Your seat is in the betting window.",
-      title: "Bet locked",
-      tone: "waiting",
+      detail: "Press Deal to start the round, or bet on another seat first.",
+      title: "Ready to deal",
+      tone: "active",
     };
   }
 

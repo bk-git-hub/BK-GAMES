@@ -2,47 +2,40 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  BLACKJACK_LOCAL_PLAYER,
+  BLACKJACK_LOCAL_TABLE_ID,
+  BlackjackLocalError,
+  type BlackjackLocalStep,
+} from "@bk-games/shared/src/blackjack-local";
+import {
   BLACKJACK_CLIENT_EVENTS,
-  BLACKJACK_NAMESPACE,
-  BLACKJACK_SERVER_EVENTS,
-  type BlackjackJoinTablePayload,
-  type BlackjackLeaveSeatPayload,
-  type BlackjackPlaceBetPayload,
+  type BlackjackClientEvent,
   type BlackjackPlayerAction,
-  type BlackjackPlayerActionPayload,
   type BlackjackSocketErrorPayload,
   type BlackjackTableEventPayload,
   type BlackjackTableState,
-  type BlackjackTakeSeatPayload,
   type BlackjackWalletUpdatedPayload,
 } from "@bk-games/shared/src/socket-events";
-import type { GameTokenRole } from "@bk-games/shared/src/types";
-import type { Socket } from "socket.io-client";
 
-const tableId = "main";
+import {
+  actLocalBlackjack,
+  dealLocalBlackjackRound,
+  leaveLocalBlackjackSeat,
+  loadLocalBlackjackTable,
+  placeLocalBlackjackBet,
+  takeLocalBlackjackSeat,
+  type LocalBlackjackCommandResult,
+} from "@/lib/blackjack-local";
+import { subscribeToDeviceChanges } from "@/lib/device-store";
+import { createStepPlayer, type StepPlayer } from "@/lib/step-player";
+import { useDeviceDailyReward } from "@/lib/use-device-daily-reward";
+
 const eventLimit = 14;
 const roundResultReviewMs = 6500;
-
-type ConnectionStatus =
-  | "requesting-token"
-  | "connecting"
-  | "connected"
-  | "disconnected"
-  | "error";
-
-type GameTokenResponse = {
-  expiresInSeconds: number;
-  token: string;
-  user: {
-    id: string;
-    nickname: string;
-    role: GameTokenRole;
-  };
-};
-
-type UseBlackjackTableInput = {
-  initialWalletBalance: string;
-};
+const player = {
+  id: BLACKJACK_LOCAL_PLAYER.userId,
+  nickname: BLACKJACK_LOCAL_PLAYER.nickname,
+} as const;
 
 type RoundResultReview = {
   endsAt: string;
@@ -50,167 +43,132 @@ type RoundResultReview = {
   state: BlackjackTableState;
 };
 
-export function useBlackjackTable({
-  initialWalletBalance,
-}: UseBlackjackTableInput) {
-  const socketRef = useRef<Socket | null>(null);
+// The blackjack table on this device, in the shapes the game server's socket
+// sends: table snapshots, table events and wallet updates. Commands run on the
+// device engine and their steps replay at the server's pace, so the table
+// plays as it did online. Another tab's changes load once nothing is playing.
+export function useBlackjackTable() {
   const latestTableStateRef = useRef<BlackjackTableState | null>(null);
   const lastResultStateRef = useRef<BlackjackTableState | null>(null);
   const roundResultReviewRef = useRef<RoundResultReview | null>(null);
-  const [connectionAttempt, setConnectionAttempt] = useState(0);
-  const [connectionStatus, setConnectionStatus] =
-    useState<ConnectionStatus>("requesting-token");
+  const stepPlayerRef = useRef<StepPlayer<BlackjackLocalStep> | null>(null);
+  const reloadRef = useRef<() => void>(() => undefined);
+  const isCommandRunningRef = useRef(false);
+  const hasMissedChangeRef = useRef(false);
+  const [commandError, setCommandError] =
+    useState<BlackjackSocketErrorPayload | null>(null);
   const [events, setEvents] = useState<BlackjackTableEventPayload[]>([]);
   const [lastWalletUpdate, setLastWalletUpdate] =
     useState<BlackjackWalletUpdatedPayload | null>(null);
-  const [player, setPlayer] = useState<GameTokenResponse["user"] | null>(null);
   const [roundNotice, setRoundNotice] = useState<string | null>(null);
   const [roundResultReview, setRoundResultReview] =
     useState<RoundResultReview | null>(null);
-  const [socketError, setSocketError] =
-    useState<BlackjackSocketErrorPayload | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [tableState, setTableState] = useState<BlackjackTableState | null>(
     null,
   );
-  const [walletBalance, setWalletBalance] = useState(initialWalletBalance);
+  const [walletBalance, setWalletBalance] = useState<string | null>(null);
+  const dailyReward = useDeviceDailyReward(setWalletBalance);
 
   useEffect(() => {
-    let cancelled = false;
-    const controller = new AbortController();
+    let isActive = true;
 
-    async function connect() {
-      setConnectionStatus("requesting-token");
-      roundResultReviewRef.current = null;
-      setRoundResultReview(null);
-      setSocketError(null);
-      setStatusMessage(null);
+    const applyTableState = (state: BlackjackTableState) => {
+      latestTableStateRef.current = state;
 
-      try {
-        const [tokenResponse, { io }] = await Promise.all([
-          requestGameToken(controller.signal),
-          import("socket.io-client"),
-        ]);
+      if (hasRoundResult(state)) {
+        lastResultStateRef.current = state;
+      }
 
-        if (cancelled) {
-          return;
+      setTableState(state);
+    };
+
+    const applyEvent = (event: BlackjackTableEventPayload) => {
+      setEvents((currentEvents) =>
+        [event, ...currentEvents].slice(0, eventLimit),
+      );
+
+      if (event.type === "ROUND_SETTLED") {
+        const resultState =
+          lastResultStateRef.current ?? latestTableStateRef.current;
+
+        if (resultState) {
+          const nextReview = {
+            endsAt: new Date(Date.now() + roundResultReviewMs).toISOString(),
+            event,
+            state: resultState,
+          };
+
+          roundResultReviewRef.current = nextReview;
+          setRoundResultReview(nextReview);
         }
 
-        setPlayer(tokenResponse.user);
-        setConnectionStatus("connecting");
+        setRoundNotice("Round settled. Review the result before reset.");
+      }
 
-        const socket = io(resolveBlackjackSocketUrl(), {
-          auth: {
-            token: tokenResponse.token,
-          },
-          withCredentials: true,
-        });
-
-        socketRef.current = socket;
-
-        socket.on("connect", () => {
-          setConnectionStatus("connected");
-          setStatusMessage(null);
-          socket.emit(BLACKJACK_CLIENT_EVENTS.TABLE_JOIN, {
-            tableId,
-          } satisfies BlackjackJoinTablePayload);
-        });
-
-        socket.on("connect_error", (error) => {
-          setConnectionStatus("error");
-          setStatusMessage(error.message);
-        });
-
-        socket.on("disconnect", (reason) => {
-          setConnectionStatus("disconnected");
-          setStatusMessage(reason);
-        });
-
-        socket.on(
-          BLACKJACK_SERVER_EVENTS.TABLE_STATE,
-          (payload: BlackjackTableState) => {
-            latestTableStateRef.current = payload;
-
-            if (hasRoundResult(payload)) {
-              lastResultStateRef.current = payload;
-            }
-
-            setTableState(payload);
-          },
-        );
-
-        socket.on(
-          BLACKJACK_SERVER_EVENTS.TABLE_EVENT,
-          (payload: BlackjackTableEventPayload) => {
-            setEvents((currentEvents) =>
-              [payload, ...currentEvents].slice(0, eventLimit),
-            );
-
-            if (payload.type === "ROUND_SETTLED") {
-              const resultState =
-                lastResultStateRef.current ?? latestTableStateRef.current;
-
-              if (resultState) {
-                const nextReview = {
-                  endsAt: new Date(
-                    Date.now() + roundResultReviewMs,
-                  ).toISOString(),
-                  event: payload,
-                  state: resultState,
-                };
-
-                roundResultReviewRef.current = nextReview;
-                setRoundResultReview(nextReview);
-              }
-
-              setRoundNotice("Round settled. Review the result before reset.");
-            }
-
-            if (payload.type === "ROUND_RESET") {
-              setRoundNotice(
-                roundResultReviewRef.current
-                  ? "Next round is ready after result review."
-                  : "Round reset.",
-              );
-            }
-          },
-        );
-
-        socket.on(
-          BLACKJACK_SERVER_EVENTS.WALLET_UPDATED,
-          (payload: BlackjackWalletUpdatedPayload) => {
-            setWalletBalance(payload.balance);
-            setLastWalletUpdate(payload);
-          },
-        );
-
-        socket.on(
-          BLACKJACK_SERVER_EVENTS.ERROR,
-          (payload: BlackjackSocketErrorPayload) => {
-            setSocketError(payload);
-          },
-        );
-      } catch (error) {
-        if (cancelled || controller.signal.aborted) {
-          return;
-        }
-
-        setConnectionStatus("error");
-        setStatusMessage(
-          error instanceof Error ? error.message : "Unable to connect.",
+      if (event.type === "ROUND_RESET") {
+        setRoundNotice(
+          roundResultReviewRef.current
+            ? "Next round is ready after result review."
+            : "Round reset.",
         );
       }
-    }
+    };
 
-    void connect();
+    const reload = () => {
+      hasMissedChangeRef.current = false;
+
+      const table = loadLocalBlackjackTable();
+
+      applyTableState(table.tableState);
+      setWalletBalance(table.balance);
+    };
+
+    const stepPlayer = createStepPlayer<BlackjackLocalStep>(
+      (step) => {
+        applyTableState(step.state);
+
+        if (step.event) {
+          applyEvent(step.event);
+        }
+
+        for (const update of step.walletUpdates) {
+          setWalletBalance(update.balance);
+          setLastWalletUpdate(update);
+        }
+      },
+      // The stored table already holds where the steps end; reading it back
+      // also picks up a daily reward or another tab's change made meanwhile.
+      reload,
+    );
+
+    stepPlayerRef.current = stepPlayer;
+    reloadRef.current = reload;
+
+    Promise.resolve()
+      .then(() => {
+        if (isActive) {
+          reload();
+        }
+      })
+      .catch(() => undefined);
+
+    const unsubscribe = subscribeToDeviceChanges(() => {
+      if (stepPlayer.isPlaying() || isCommandRunningRef.current) {
+        hasMissedChangeRef.current = true;
+        return;
+      }
+
+      reload();
+    });
 
     return () => {
-      cancelled = true;
-      controller.abort();
-      socketRef.current?.disconnect();
-      socketRef.current = null;
+      isActive = false;
+      unsubscribe();
+      stepPlayer.stop();
+      stepPlayerRef.current = null;
+      reloadRef.current = () => undefined;
     };
-  }, [connectionAttempt]);
+  }, []);
 
   useEffect(() => {
     if (!roundResultReview) {
@@ -231,38 +189,82 @@ export function useBlackjackTable({
     return () => window.clearTimeout(timeout);
   }, [roundResultReview]);
 
-  const reconnect = useCallback(() => {
-    setConnectionAttempt((attempt) => attempt + 1);
-  }, []);
+  // One command at a time, as the server handles a socket's commands in
+  // order. A click while one runs, or while its steps still play, acted on a
+  // table that is already out of date, so it is dropped. Returns whether the
+  // command started.
+  const runCommand = useCallback(
+    (
+      event: BlackjackClientEvent,
+      command: () => Promise<LocalBlackjackCommandResult>,
+    ) => {
+      if (isCommandRunningRef.current || stepPlayerRef.current?.isPlaying()) {
+        return false;
+      }
 
-  const joinTable = useCallback(() => {
-    socketRef.current?.emit(BLACKJACK_CLIENT_EVENTS.TABLE_JOIN, {
-      tableId,
-    } satisfies BlackjackJoinTablePayload);
-  }, []);
+      isCommandRunningRef.current = true;
+      setCommandError(null);
 
-  const takeSeat = useCallback((seatNo: number) => {
-    socketRef.current?.emit(BLACKJACK_CLIENT_EVENTS.SEAT_TAKE, {
-      seatNo,
-      tableId,
-    } satisfies BlackjackTakeSeatPayload);
-  }, []);
+      command()
+        .then((result) => {
+          stepPlayerRef.current?.play(result.steps);
+        })
+        .catch((error: unknown) => {
+          setCommandError(toCommandError(event, error));
+        })
+        .finally(() => {
+          isCommandRunningRef.current = false;
 
-  const leaveSeat = useCallback((seatNo: number) => {
-    socketRef.current?.emit(BLACKJACK_CLIENT_EVENTS.SEAT_LEAVE, {
-      seatNo,
-      tableId,
-    } satisfies BlackjackLeaveSeatPayload);
-  }, []);
+          if (
+            hasMissedChangeRef.current &&
+            !stepPlayerRef.current?.isPlaying()
+          ) {
+            reloadRef.current();
+          }
+        });
 
-  const placeBet = useCallback((seatNo: number, amount: string) => {
-    socketRef.current?.emit(BLACKJACK_CLIENT_EVENTS.BET_PLACE, {
-      amount,
-      commandId: createCommandId("bet"),
-      seatNo,
-      tableId,
-    } satisfies BlackjackPlaceBetPayload);
-  }, []);
+      return true;
+    },
+    [],
+  );
+
+  const takeSeat = useCallback(
+    (seatNo: number) => {
+      runCommand(BLACKJACK_CLIENT_EVENTS.SEAT_TAKE, () =>
+        takeLocalBlackjackSeat(seatNo),
+      );
+    },
+    [runCommand],
+  );
+
+  const leaveSeat = useCallback(
+    (seatNo: number) => {
+      runCommand(BLACKJACK_CLIENT_EVENTS.SEAT_LEAVE, () =>
+        leaveLocalBlackjackSeat(seatNo),
+      );
+    },
+    [runCommand],
+  );
+
+  // Returns whether the bet was sent.
+  const placeBet = useCallback(
+    (seatNo: number, amount: string) =>
+      runCommand(BLACKJACK_CLIENT_EVENTS.BET_PLACE, () =>
+        placeLocalBlackjackBet({
+          amount,
+          commandId: createCommandId("bet"),
+          seatNo,
+        }),
+      ),
+    [runCommand],
+  );
+
+  // Closes betting and deals. The server's betting timer did this online.
+  const deal = useCallback(() => {
+    runCommand(BLACKJACK_CLIENT_EVENTS.PLAYER_ACTION, () =>
+      dealLocalBlackjackRound(createCommandId("deal")),
+    );
+  }, [runCommand]);
 
   const sendPlayerAction = useCallback(
     (input: {
@@ -270,82 +272,50 @@ export function useBlackjackTable({
       handNo?: number;
       seatNo: number;
     }) => {
-      const payload: BlackjackPlayerActionPayload = {
-        action: input.action,
-        handNo: input.handNo,
-        seatNo: input.seatNo,
-        tableId,
-      };
-
-      if (actionRequiresCommandId(input.action)) {
-        payload.commandId = createCommandId(input.action.toLowerCase());
-      }
-
-      socketRef.current?.emit(BLACKJACK_CLIENT_EVENTS.PLAYER_ACTION, payload);
+      runCommand(BLACKJACK_CLIENT_EVENTS.PLAYER_ACTION, () =>
+        actLocalBlackjack({
+          action: input.action,
+          commandId: createCommandId(input.action.toLowerCase()),
+          handNo: input.handNo,
+          seatNo: input.seatNo,
+        }),
+      );
     },
-    [],
+    [runCommand],
   );
 
   return {
-    connectionStatus,
+    commandError,
+    dailyReward,
+    deal,
     events,
-    joinTable,
     lastWalletUpdate,
     leaveSeat,
     placeBet,
     player,
-    reconnect,
     roundNotice,
     roundResultReview,
     sendPlayerAction,
-    socketError,
-    statusMessage,
-    tableId,
+    tableId: BLACKJACK_LOCAL_TABLE_ID,
     tableState,
     takeSeat,
     walletBalance,
   };
 }
 
-async function requestGameToken(signal: AbortSignal) {
-  const response = await fetch("/api/game-token", {
-    method: "POST",
-    signal,
-  });
-
-  if (!response.ok) {
-    const message = await readErrorMessage(response);
-    throw new Error(message);
+function toCommandError(
+  event: BlackjackClientEvent,
+  error: unknown,
+): BlackjackSocketErrorPayload {
+  if (error instanceof BlackjackLocalError) {
+    return { code: error.code, event, message: error.message };
   }
 
-  return (await response.json()) as GameTokenResponse;
-}
-
-async function readErrorMessage(response: Response) {
-  try {
-    const body = (await response.json()) as { error?: string };
-    return body.error ?? `Game token request failed (${response.status}).`;
-  } catch {
-    return `Game token request failed (${response.status}).`;
-  }
-}
-
-function resolveBlackjackSocketUrl() {
-  const configuredUrl =
-    process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? resolveRuntimeGameServerUrl();
-  const normalizedUrl = configuredUrl.replace(/\/$/, "");
-
-  return normalizedUrl.endsWith(BLACKJACK_NAMESPACE)
-    ? normalizedUrl
-    : `${normalizedUrl}${BLACKJACK_NAMESPACE}`;
-}
-
-function resolveRuntimeGameServerUrl() {
-  if (typeof window !== "undefined" && window.location.hostname) {
-    return `${window.location.protocol}//${window.location.hostname}:4000`;
-  }
-
-  return "http://localhost:4000";
+  return {
+    code: "UNKNOWN_ERROR",
+    event,
+    message: "The table could not be saved on this device. Try again.",
+  };
 }
 
 function createCommandId(prefix: string) {
@@ -354,15 +324,6 @@ function createCommandId(prefix: string) {
   }
 
   return `${prefix}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-}
-
-function actionRequiresCommandId(action: BlackjackPlayerAction) {
-  return (
-    action === "DOUBLE" ||
-    action === "SPLIT" ||
-    action === "INSURANCE" ||
-    action === "EVEN_MONEY"
-  );
 }
 
 function hasRoundResult(state: BlackjackTableState) {

@@ -13,16 +13,16 @@ import {
 
 import { Button } from "@/components/ui/button";
 import {
-  claimLocalDerbyDailyReward,
-  getLocalDerbyBalance,
-  getLocalDerbyDailyReward,
-  subscribeToLocalDerbyChanges,
-  type LocalDerbyDailyReward,
-} from "@/lib/bk-derby-local";
+  claimDeviceDailyReward,
+  getDeviceBalance,
+  getDeviceDailyReward,
+  subscribeToDeviceChanges,
+  type DeviceDailyReward,
+} from "@/lib/device-store";
 
 type WalletView = {
   balance: string;
-  reward: LocalDerbyDailyReward;
+  reward: DeviceDailyReward;
 };
 
 type ClaimStatus = "idle" | "claiming" | "claimed" | "already-claimed" | "error";
@@ -32,7 +32,7 @@ const pointsFormatter = new Intl.NumberFormat("en-US");
 const rewardRefreshMs = 60_000;
 
 // The wallet on this device: no account, so the points and the daily reward
-// live in this browser.
+// live in this browser, shared by every game.
 export function LocalRewardPanel() {
   const [wallet, setWallet] = useState<WalletView | null>(null);
   const [claimStatus, setClaimStatus] = useState<ClaimStatus>("idle");
@@ -42,8 +42,8 @@ export function LocalRewardPanel() {
     const load = () => {
       Promise.resolve()
         .then(() => ({
-          balance: getLocalDerbyBalance(),
-          reward: getLocalDerbyDailyReward(),
+          balance: getDeviceBalance(),
+          reward: getDeviceDailyReward(),
         }))
         .then((next) => {
           if (isActive) {
@@ -55,7 +55,7 @@ export function LocalRewardPanel() {
 
     load();
 
-    const unsubscribe = subscribeToLocalDerbyChanges(load);
+    const unsubscribe = subscribeToDeviceChanges(load);
     const timer = window.setInterval(load, rewardRefreshMs);
 
     return () => {
@@ -69,7 +69,7 @@ export function LocalRewardPanel() {
     setClaimStatus("claiming");
 
     try {
-      const result = await claimLocalDerbyDailyReward();
+      const result = await claimDeviceDailyReward();
 
       setWallet({ balance: result.balance, reward: result.reward });
       setClaimStatus(result.claimed ? "claimed" : "already-claimed");
@@ -93,9 +93,9 @@ export function LocalRewardPanel() {
               </h2>
             </div>
             <p className="mt-2 max-w-3xl text-sm leading-6 font-bold text-[#d8ecff]">
-              No account needed. Your points, tickets, and race history are
-              saved in this browser on this device. Clearing site data resets
-              them.
+              No account needed. Your points, race tickets, and table seats
+              are saved in this browser on this device. Clearing site data
+              resets them.
             </p>
           </div>
 
@@ -121,7 +121,8 @@ export function LocalRewardPanel() {
             {wallet ? `${formatPoints(wallet.balance)} pts` : "—"}
           </p>
           <p className="mt-3 text-sm leading-6 font-bold text-[#d8ecff]">
-            Spend them on BK Derby tickets. Practice races are always free.
+            One balance for BK Derby, Blackjack, and Baccarat. Practice races
+            are always free.
           </p>
         </div>
 

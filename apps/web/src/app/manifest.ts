@@ -1,15 +1,15 @@
 import type { MetadataRoute } from "next";
 
-// Install metadata for the BK Games app. Once installed, BK Derby also runs
-// offline: its points live on the device, and public/sw.js caches the pages
-// and art.
+// Install metadata for the BK Games app. Once installed, every game also runs
+// offline: the points and tables live on the device, and public/sw.js caches
+// the pages and art.
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
     name: "BK Games",
     short_name: "BK Games",
     description:
-      "Free daily points and BK Derby horse racing. No sign-up: your points stay on this device.",
+      "Free daily points for BK Derby horse racing, blackjack, and baccarat. No sign-up: your points stay on this device.",
     start_url: "/",
     scope: "/",
     display: "standalone",

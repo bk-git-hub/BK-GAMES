@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "BK Games",
-  description: "Free-points live horse racing",
+  description: "Free-points horse racing, blackjack, and baccarat",
   applicationName: "BK Games",
   appleWebApp: {
     capable: true,

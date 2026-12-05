@@ -6,7 +6,7 @@ import { useEffect } from "react";
 // fresh worker, which caches that build's pages and drops the old ones.
 const buildVersion = process.env.NEXT_PUBLIC_BUILD_VERSION ?? "dev";
 
-// Registers public/sw.js, which makes the app installable and lets BK Derby
+// Registers public/sw.js, which makes the app installable and lets every game
 // run offline. Production only: in development the worker would serve stale
 // copies of files that change on every edit, so any leftover one is removed.
 export function ServiceWorkerRegistration() {

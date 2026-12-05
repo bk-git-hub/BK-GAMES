@@ -1,6 +1,7 @@
-// BK Games service worker. It makes the app installable and lets BK Derby run
-// without a network: the game keeps its points and races on the device, so
-// cached pages, scripts, and art are all it needs.
+// BK Games service worker. It makes the app installable and lets every game
+// run without a network: BK Derby, blackjack, and baccarat keep their points,
+// races, and tables on the device, so cached pages, scripts, and art are all
+// they need.
 //
 // Two caches:
 // - Pages: the HTML of the app's pages and the /_next files they load, for
@@ -8,11 +9,11 @@
 //   page always opens offline. The app registers this script as
 //   /sw.js?v=<build>, so each deploy installs a fresh worker that caches its
 //   own build and deletes the previous build's cache.
-// - Assets: racing art and audio, loaded by fixed URLs. They outlive deploys;
-//   each new worker revalidates them with conditional requests, so unchanged
-//   files are not downloaded again.
+// - Assets: racing art and audio and the playing cards, loaded by fixed URLs.
+//   They outlive deploys; each new worker revalidates them with conditional
+//   requests, so unchanged files are not downloaded again.
 //
-// Only page loads, /_next files, and racing assets are handled here. Other
+// Only page loads, /_next files, and game assets are handled here. Other
 // requests (API routes, analytics, other origins, React Server Component
 // fetches) go to the network untouched. When a client-side navigation fails
 // offline, Next.js falls back to a full page load, which this worker answers
@@ -26,9 +27,16 @@ const ASSETS_CACHE = `${CACHE_PREFIX}assets`;
 
 // Pages cached at install. Offline, a page that was never cached opens the
 // first one instead.
-const SHELL_PAGES = ["/", "/racing/bk-derby"];
+const SHELL_PAGES = ["/", "/racing/bk-derby", "/blackjack", "/baccarat"];
 
-// The art and audio BK Derby loads, cached at install.
+// Every card face the blackjack table can deal.
+const CARD_FACES = [
+  "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
+].flatMap((rank) =>
+  ["C", "D", "H", "S"].map((suit) => `/cards/royal-noir/${rank}${suit}.svg`),
+);
+
+// The art and audio BK Derby loads and the card faces, cached at install.
 const SHELL_ASSETS = [
   "/racing/audio/william-tell-overture-remix.mp3",
   "/racing/generated-reference-style/track-straight-middle.png",
@@ -38,10 +46,12 @@ const SHELL_ASSETS = [
   "/racing/generated-reference-style/horse-04-yellow-gallop-7f.png",
   "/racing/generated-reference-style/horse-05-purple-gallop-7f.png",
   "/racing/generated-reference-style/horse-06-green-gallop-7f.png",
+  ...CARD_FACES,
 ];
 
-// Other racing assets are cached the first time they load.
-const ASSET_PATTERN = /^\/racing\/.+\.(?:png|jpe?g|webp|gif|svg|mp3|m4a|ogg|wav)$/i;
+// Other racing and card assets are cached the first time they load.
+const ASSET_PATTERN =
+  /^\/(?:racing|cards)\/.+\.(?:png|jpe?g|webp|gif|svg|mp3|m4a|ogg|wav)$/i;
 
 // How long a page load waits for the network before the cached copy opens.
 const NAVIGATION_TIMEOUT_MS = 3000;

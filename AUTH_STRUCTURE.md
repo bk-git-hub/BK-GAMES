@@ -4,7 +4,7 @@ Last updated: 2026-12-04
 
 This document explains how Better Auth is wired into BK Games and what is intentionally left for later work.
 
-**Status: dormant.** BK Derby, the only live game, now runs on the device with no account (see the [repository README](./README.md#race-model)). The app shows no sign-in: `/auth` redirects to `/` (`apps/web/next.config.ts`), and the lobby no longer reads a session. Everything below stays in the code and still builds, ready for features that need accounts again. Better Auth is created on first use, so the app builds and runs without `BETTER_AUTH_SECRET` until something reads a session.
+**Status: dormant.** Every live game (BK Derby, blackjack, and baccarat) now runs on the device with no account (see the [repository README](./README.md#race-model)). The app shows no sign-in: `/auth` redirects to `/` (`apps/web/next.config.ts`), and the lobby no longer reads a session. Everything below stays in the code and still builds, ready for features that need accounts again. Better Auth is created on first use, so the app builds and runs without `BETTER_AUTH_SECRET` until something reads a session.
 
 ## Goal
 
@@ -173,7 +173,7 @@ Guests run practice races in the browser, which need no session and touch no poi
 
 ### Game Token For Socket.IO
 
-Only the card-game sockets use a game token, and the card games are off unless `CARD_GAMES_ENABLED=true`.
+Only the card-game sockets use a game token. The card games' server versions are off unless `CARD_GAMES_ENABLED=true`, and the web app no longer has the Socket.IO client that sent the token: the live blackjack and baccarat tables run on the device. [docs/archive/card-games/00_INDEX.md](./docs/archive/card-games/00_INDEX.md) covers restoring it.
 
 1. The authenticated browser calls `POST /api/game-token`.
 2. The Next.js route reads the Better Auth session server-side.

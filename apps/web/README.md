@@ -1,45 +1,64 @@
-# BK Derby Web
+# BK Games Web
 
-Next.js app for BK Derby. The workspace package is named `web` and lives in the `bk-games` repository.
+Next.js app for BK Games: BK Derby, blackjack, and baccarat. The workspace package is named `web` and lives in the `bk-games` repository.
 
-This app owns the lobby, the BK Derby race screen and its on-device store, and the PWA (manifest and service worker). BK Derby needs no account and no server: points, tickets, and race history stay in the browser on the device, and the installed app plays offline.
+This app owns the lobby, the BK Derby race screen, the blackjack and baccarat tables, the on-device store they share, and the PWA (manifest and service worker). No game needs an account or a server: points, tickets, table seats, and history stay in the browser on the device, and the installed app plays offline.
 
-The app also keeps the dormant server features: Better Auth and its screens, the server BK Derby route handlers under `/api/racing/solo`, and `POST /api/game-token` for the card-game sockets. They still build, but nothing in the app calls them.
+The app also keeps the dormant server features: Better Auth and its screens, the server BK Derby route handlers under `/api/racing/solo`, `POST /api/game-token` for the card-game sockets, and the blackjack admin API. They still build, but nothing in the app calls them.
 
 ## Current Routes
 
 | Route | Purpose |
 |---|---|
-| `/` | Lobby: the device's points and daily reward, the entry to BK Derby, and an install button or install steps |
+| `/` | Lobby: the device's points and daily reward, the three games, and an install button or install steps |
 | `/racing/bk-derby` | BK Derby race screen |
+| `/blackjack` | Blackjack table |
+| `/baccarat` | Baccarat table |
 | `/lobby` | Legacy redirect to `/` |
 | `/auth` | Redirects to `/` (`next.config.ts`); sign-in is hidden |
 
-The lobby and the race screen are static pages, and none of these routes needs an account.
+The lobby, the race screen, and both tables are static pages, and none of these routes needs an account.
+
+## Device Store
+
+`src/lib/device-store.ts` keeps one `localStorage` document, `bk-games:device:v1`, for every game: the shared points and daily reward, BK Derby's races, and both card tables. Every change takes the Web Lock `bk-games:device`, re-reads the document, and writes it once, so two tabs never spend the same points and a bet is never saved apart from its points. Other tabs hear about changes through the `storage` event. The first read carries BK Derby's earlier document, `bk-games:bk-derby:v1`, over, and the first write removes it. The document's rules live in `packages/shared/src/device-local.ts`.
+
+The daily reward, 1,000 points per Korea-time day, is shared by every game and can be claimed on the lobby, the race screen, or either table (`src/lib/use-device-daily-reward.ts` on the tables).
 
 ## BK Derby Screen
 
 `/racing/bk-derby` is single-player. The player fills a ticket slip and presses start, and the race runs on this page:
 
-- Daily reward button: 1,000 points per Korea-time day
+- Daily reward button
 - Ticket slip for the seven ticket types, up to ten tickets per race, with the stake limits from the on-device engine
 - Start button: `startLocalDerbyRace` in `src/lib/bk-derby-local.ts` places the tickets, settles the race, and returns its seed
 - Track that replays the shared deterministic simulation from that seed
 - Race history, horse records, and ticket history from the device
 - Balance that holds back a payout until the race finishes on screen
 
-`src/lib/bk-derby-local.ts` stores the state in `localStorage` (`bk-games:bk-derby:v1`), changes it under a Web Lock so two tabs never spend the same points, and tells other tabs about changes. The rules live in `packages/shared/src/racing-local.ts`, which returns the same types and error codes as the server's HTTP contract. Practice races use a seed drawn in the browser and touch no points.
+`src/lib/bk-derby-local.ts` runs the rules in `packages/shared/src/racing-local.ts`, which returns the same types and error codes as the server's HTTP contract, and saves the result through the device store. Practice races use a seed drawn in the browser and touch no points.
 
 The race model is in the [repository README](../../README.md#race-model).
+
+## Blackjack And Baccarat Tables
+
+The table screens (`src/app/blackjack/blackjack-table-client.tsx`, `src/app/baccarat/baccarat-table-client.tsx`) are the ones the game server's sockets used to feed. Their hooks, `use-blackjack-table.ts` and `use-baccarat-table.ts`, now run each command on the device and hand the screens the same socket-contract shapes:
+
+- `src/lib/blackjack-local.ts` and `src/lib/baccarat-local.ts` run the engines in `packages/shared/src/blackjack-local.ts` and `packages/shared/src/baccarat-local.ts` inside the device store, with `crypto.getRandomValues` for the shuffle.
+- A command returns the steps the server would have sent, each with its time. `src/lib/step-player.ts` plays them at the server's pace, then the hook reads the stored table back.
+- A hook runs one command at a time and drops a click made while steps are still playing.
+- Blackjack has a Deal button, which stands in for the server's betting timer. Baccarat deals as soon as a bet is placed, and Deal without bet plays a round to follow the roads.
+
+The table model is in the [repository README](../../README.md#card-table-model).
 
 ## Install And Offline
 
 - `src/app/manifest.ts` is the web app manifest; the icons are in `public/icons`, with `src/app/favicon.ico` and `src/app/apple-icon.png`.
-- `public/sw.js` is the service worker. It caches the lobby and BK Derby pages with every `/_next` file they reference, plus the racing art and audio, and answers page loads network first with a three-second fallback to the cache.
+- `public/sw.js` is the service worker. It caches the lobby, BK Derby, blackjack, and baccarat pages with every `/_next` file they reference, plus the racing art and audio and the 52 card faces under `/cards/royal-noir`, and answers page loads network first with a three-second fallback to the cache.
 - `src/app/_pwa/service-worker-registration.tsx` registers it as `/sw.js?v=<build>` in production builds only, with the per-build version from `next.config.ts`, so each deploy installs a fresh cache. In development it removes any leftover worker.
 - `src/app/_home/install-app-button.tsx` shows Install app where the browser offers an install prompt, and the Share-menu steps on iPhone Safari.
 
-When BK Derby loads new art or audio, add it to `SHELL_ASSETS` in `public/sw.js` so it is cached at install; other files under `/racing/` are cached the first time they load.
+When a game loads new art, audio, or card faces, add them to `SHELL_ASSETS` in `public/sw.js` so they are cached at install; other files under `/racing/` and `/cards/` are cached the first time they load.
 
 ## Local Development
 
@@ -77,17 +96,23 @@ corepack pnpm --filter web lint
 corepack pnpm --filter web build
 ```
 
+The on-device engines are tested in `packages/shared`:
+
+```bash
+corepack pnpm --filter @bk-games/shared test
+```
+
 ## Runtime Dependencies
 
-BK Derby needs no database, no environment variables, and no game server. The database client and Better Auth are created on first use, so the app builds and serves BK Derby without `DATABASE_URL` or `BETTER_AUTH_SECRET`.
+No game needs a database, environment variables, or the game server. The database client and Better Auth are created on first use, so the app builds and serves every game without `DATABASE_URL` or `BETTER_AUTH_SECRET`.
 
-The dormant server features need PostgreSQL and the auth settings: Better Auth, the server wallet and daily reward, and the `/api/racing/solo` route handlers. The card games, which are off unless `CARD_GAMES_ENABLED=true`, also need `POST /api/game-token` and the game server at `NEXT_PUBLIC_GAME_SERVER_URL`.
+The dormant server features need PostgreSQL and the auth settings: Better Auth, the server wallet and daily reward, and the `/api/racing/solo` route handlers. `CARD_GAMES_ENABLED` now gates only the card games' server side: unless it is exactly `true`, `src/proxy.ts` answers the blackjack admin API with 404. The tables do not depend on it. The app no longer has a socket client, so playing the server versions again also means restoring the socket hooks, as `docs/archive/card-games/00_INDEX.md` describes.
 
 ## Vercel Notes
 
 The Vercel project root should be `apps/web`.
 
-BK Derby needs no environment variables, so every deployment, previews included, serves the full game.
+No game needs environment variables, so every deployment, previews included, serves all three games.
 
 The dormant server features need these if they are turned back on:
 
@@ -97,6 +122,6 @@ BETTER_AUTH_SECRET
 BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL
 ```
 
-Only when the card games are on, also set `CARD_GAMES_ENABLED=true`, `GAME_TOKEN_SECRET`, and `NEXT_PUBLIC_GAME_SERVER_URL`. `NEXT_PUBLIC_GAME_SERVER_URL` should be the game-server origin only, without a Socket.IO namespace.
+The server versions of the card games also need `CARD_GAMES_ENABLED=true` and `GAME_TOKEN_SECRET`, plus `NEXT_PUBLIC_GAME_SERVER_URL` for the restored socket hooks. `NEXT_PUBLIC_GAME_SERVER_URL` should be the game-server origin only, without a Socket.IO namespace.
 
 Each deployment origin keeps its own browser storage, so points on a preview URL do not carry over to production.

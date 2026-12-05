@@ -1,10 +1,10 @@
 # Card Games Archive Index (Blackjack / Baccarat)
 
-블랙잭과 바카라는 2026-10-01부터 **기본값으로 꺼져 있다.** 제품 라인업은 경마(BK Derby) 하나다.
+블랙잭과 바카라의 **서버 버전**은 2026-10-01부터 기본값으로 꺼져 있다. 2026-12부터 두 게임은 BK Derby처럼 가입 없이 기기 안에서 도는 싱글플레이로 다시 열려 있다. 기기 버전은 이 문서의 스위치와 상관없이 늘 열려 있고, 서버 버전의 게임 규칙(`packages/game-engine`), 소켓 계약 모양, 테이블 화면, 진행 속도를 그대로 쓴다 (루트 `README.md`의 Card Table Model).
 
-두 게임의 코드는 지우지 않았다. 스위치 하나로 다시 켤 수 있도록 소스, 단위 테스트, DB 테이블, migration을 그대로 두었다. 이 문서는 되살릴 때 따라갈 단일 runbook이다.
+서버 버전의 코드는 지우지 않았다. 소스, 단위 테스트, DB 테이블, migration을 그대로 두었다. 다만 web의 소켓 client와 로그인 진입은 기기 버전으로 바뀌었으므로, 서버 버전을 다시 플레이하려면 스위치와 함께 web 코드도 되돌려야 한다 (4절, 5.3절). 이 문서는 서버 버전을 되살릴 때 따라갈 단일 runbook이다.
 
-명시적인 요청 없이 두 게임을 다시 켜거나, 관련 테이블을 조회하거나, 화면에 다시 연결하지 않는다 (`AGENTS.md` Critical Invariants).
+명시적인 요청 없이 서버 버전을 다시 켜거나, 관련 테이블을 조회하거나, 화면에 다시 연결하지 않는다 (`AGENTS.md` Critical Invariants).
 
 ---
 
@@ -34,12 +34,16 @@ CARD_GAMES_ENABLED
 | data layer | `packages/db/src/card-games.ts` | `isCardGamesEnabled()`, `assertCardGamesEnabled()`, `CardGamesDisabledError` (`code: "CARD_GAMES_DISABLED"`) |
 | data layer | `packages/db/src/blackjack-betting.ts`, `blackjack-settlement.ts`, `baccarat-betting.ts`, `baccarat-settlement.ts`, `baccarat-seed.ts`, `admin.ts`의 `setBlackjackTableStatus` | export된 모든 블랙잭/바카라 진입점이 첫 줄에서 `assertCardGamesEnabled()`를 호출한다. 꺼져 있으면 카드 게임 쿼리를 실행하기 전에 던진다 |
 | web | `apps/web/src/lib/card-games.ts` | `isCardGamesEnabled()` (`server-only`), 404 응답 body |
-| web | `apps/web/src/proxy.ts` | `/blackjack/**`, `/baccarat/**`, `/api/admin/blackjack/**`, `/cards/**` 요청을 꺼진 상태에서 404로 응답한다 |
-| web | `apps/web/src/app/blackjack/page.tsx`, `apps/web/src/app/baccarat/page.tsx`, 각 `loading.tsx` | page는 `notFound()`, loading은 `null`. 꺼진 빌드가 테이블 shell을 prerender하지 않게 한다 |
+| web | `apps/web/src/proxy.ts` | `/api/admin/blackjack/**` 요청을 꺼진 상태에서 404로 응답한다 |
 | web | `apps/web/src/app/api/admin/blackjack/tables/main/pause/route.ts`, `resume/route.ts` | 세션 조회 전에 404 |
-| web | `apps/web/src/app/_home/game-list.tsx`, `apps/web/src/app/_loading/route-loading-shells.tsx` | 꺼져 있으면 홈(`/`)의 게임 목록과 로딩 shell이 BK Derby 카드만 그린다 |
 
-game-server는 값을 부팅할 때 한 번만 읽는다. data layer와 web의 proxy/route handler는 호출마다 읽는다. web의 prerender 결과(홈의 게임 목록, page shell)는 **빌드 시점의 값**으로 고정된다.
+game-server는 값을 부팅할 때 한 번만 읽는다. data layer와 web의 proxy/route handler는 호출마다 읽는다.
+
+2026-12부터 아래는 스위치를 읽지 않는다. 기기 버전이 쓰기 때문이다.
+
+- `apps/web/src/app/blackjack/page.tsx`, `apps/web/src/app/baccarat/page.tsx`, 각 `loading.tsx`: 기기 버전 테이블을 그리는 static page다. 예전에는 꺼져 있으면 `notFound()`였다.
+- `apps/web/src/app/_home/game-list.tsx`, `apps/web/src/app/_loading/route-loading-shells.tsx`: 홈(`/`)의 게임 목록과 로딩 shell은 세 게임을 늘 그린다.
+- `/blackjack/**`, `/baccarat/**`, `/cards/**` 요청: proxy를 거치지 않는다. 카드 이미지는 service worker가 설치 때 캐시한다.
 
 `packages/db`의 guard가 닿지 않는 경로가 하나 있다. `apps/game-server/src/baccarat/baccarat-table-config.service.ts`는 `db.pool`로 raw SQL을 직접 실행한다. 이 경로는 `BaccaratModule`이 등록되지 않는다는 사실만으로 꺼져 있다.
 
@@ -53,23 +57,20 @@ game-server는 값을 부팅할 때 한 번만 읽는다. data layer와 web의 p
 - `GET /blackjack/tables`는 404다.
 - web의 관리자 블랙잭 테이블 pause/resume API는 404다.
 - `blackjack_*`, `baccarat_*` 테이블에 쿼리가 나가지 않는다.
-- 홈(`/`)의 게임 목록(로비)에는 BK Derby만 보인다. `/lobby`는 홈으로 redirect한다.
-- `/blackjack`, `/baccarat` 페이지는 404다.
-- `/cards/**` 카드 이미지 asset 요청은 404다.
 
-경마, 인증, 지갑, 일일 보상 경로는 스위치와 무관하게 동작한다.
+스위치와 무관하게 홈(`/`)의 게임 목록에는 세 게임이 보이고, `/blackjack`, `/baccarat` 페이지(기기 버전)와 `/cards/**` 카드 이미지는 200이다. 경마, 인증, 지갑, 일일 보상 경로도 스위치와 무관하게 동작한다.
 
 ---
 
 ## 4. 일부러 남겨 둔 것
 
-- 블랙잭/바카라 소스 전체: `apps/game-server/src/blackjack`, `apps/game-server/src/baccarat`, `packages/db/src/blackjack-*.ts`, `packages/db/src/baccarat-*.ts`, `packages/game-engine/src/blackjack`, `packages/game-engine/src/baccarat`, `apps/web/src/app/blackjack`, `apps/web/src/app/baccarat`, `packages/shared`의 socket 계약.
-- 단위 테스트. 두 게임 코드는 계속 compile, typecheck, 단위 테스트 대상이다. 되살릴 수 있는 상태를 유지하기 위해서다.
+- 블랙잭/바카라 서버 소스 전체: `apps/game-server/src/blackjack`, `apps/game-server/src/baccarat`, `packages/db/src/blackjack-*.ts`, `packages/db/src/baccarat-*.ts`, `apps/web/src/app/api/game-token`, `apps/web/src/app/api/admin/blackjack`.
+- 기기 버전도 함께 쓰는 것: `packages/game-engine/src/blackjack`, `packages/game-engine/src/baccarat`의 규칙, `packages/shared`의 socket 계약, `apps/web/src/app/blackjack`, `apps/web/src/app/baccarat`의 테이블 화면, `apps/web/public/cards/**` 카드 이미지.
+- 단위 테스트. 서버 버전 코드는 계속 compile, typecheck, 단위 테스트 대상이다. 되살릴 수 있는 상태를 유지하기 위해서다.
 - `packages/db/src/schema.ts`의 14개 테이블 정의와 migration (`packages/db/drizzle/**`):
   - 블랙잭 8개: `blackjack_tables`, `blackjack_table_seats`, `blackjack_shoes`, `blackjack_rounds`, `blackjack_round_seats`, `blackjack_hands`, `blackjack_side_bets`, `blackjack_actions`
   - 바카라 6개: `baccarat_tables`, `baccarat_shoes`, `baccarat_rounds`, `baccarat_reveals`, `baccarat_bets`, `baccarat_actions`
 - `point_ledgers`의 `game_type` CHECK 값(`BLACKJACK`, `BACCARAT`, `RACING`)과 `type` CHECK 값(`DOUBLE_BET`, `SPLIT_BET`, `INSURANCE_BET`, `SURRENDER_REFUND`, `PUSH_REFUND` 포함), `packages/db/src/wallet-transactions.ts`의 `WalletMutationGameType` union.
-- `apps/web/public/cards/**` 카드 이미지.
 
 테이블 정의를 지우면 안 되는 이유:
 
@@ -79,6 +80,21 @@ schema.ts에서 테이블 정의를 지우면 다음 generate가 DROP TABLE을 �
 ```
 
 기존 원장 row가 `BLACKJACK`/`BACCARAT` 값을 쓰고 있으므로 CHECK 값과 union도 줄이지 않는다.
+
+2026-12에 기기 버전으로 바꾼 web 코드:
+
+- `apps/web/src/app/blackjack/use-blackjack-table.ts`, `apps/web/src/app/baccarat/use-baccarat-table.ts`: Socket.IO client 훅에서 기기 엔진 훅으로 바뀌었다. 반환하는 모양(소켓 계약 타입)은 거의 같다.
+- `apps/web/src/app/blackjack/page.tsx`, `apps/web/src/app/baccarat/page.tsx`: 스위치 확인과 로그인 확인이 빠진 static page가 됐다.
+- `apps/web/src/app/blackjack/blackjack-table-client.tsx`, `apps/web/src/app/baccarat/baccarat-table-client.tsx`: 연결 상태, Join/Reconnect/Sync 버튼 대신 일일 보상, Deal(블랙잭), Deal without bet(바카라)이 들어갔다.
+- `apps/web/src/app/_games/authenticated-game-entry.ts`(로그인 진입)는 지웠다.
+- `apps/web/package.json`의 `socket.io-client` dependency를 지웠다. 그래서 web에서 `NEXT_PUBLIC_GAME_SERVER_URL`을 읽는 코드가 없다.
+
+서버 버전의 web 코드는 commit `7cba3da`(main에 있다, tag `archive/card-games-2026-10-01`)에서 되살린다. 소켓 훅과 테이블 화면은 기기 버전으로 바꾸기 직전(`5896d6c`)과 같다. `authenticated-game-entry.ts`만 그 사이 auth를 처음 쓸 때 만들도록 바뀌었으므로(`2204ca4`) `5896d6c`의 것을 쓴다.
+
+```bash
+git show 7cba3da:apps/web/src/app/blackjack/use-blackjack-table.ts
+git show 5896d6c:apps/web/src/app/_games/authenticated-game-entry.ts
+```
 
 ---
 
@@ -102,7 +118,7 @@ CARD_GAMES_ENABLED=true
 
 두 파일 모두에 값(`true` 또는 `false`)을 명시해 두면 web의 값이 루트 `.env`에 좌우되지 않는다. dotenv는 이미 설정된 key를 덮어쓰지 않는다.
 
-- 카드 smoke/seed script를 돌리려고 루트 `.env`에 `true`를 넣으면, `apps/web/.env.local`에 값을 명시하지 않은 local web도 함께 켜진다. local web을 경마 전용으로 두려면 작업이 끝난 뒤 루트 `.env`의 값을 지운다.
+- 카드 smoke/seed script를 돌리려고 루트 `.env`에 `true`를 넣으면, `apps/web/.env.local`에 값을 명시하지 않은 local web의 카드 게임 서버 경로(관리자 API)도 함께 켜진다. 꺼 두려면 작업이 끝난 뒤 루트 `.env`의 값을 지운다.
 - 루트 `.env`가 `true`인 상태에서는 의도한 경우가 아니면 local/prebuilt web build를 만들지 않는다.
 
 값을 넣은 뒤 game-server와 web dev server를 다시 시작해야 한다. 저장소 규칙상 dev server 시작/재시작은 사용자가 직접 한다.
@@ -117,8 +133,9 @@ CARD_GAMES_ENABLED=true
 
 ### 5.3 Vercel (web)
 
-1. project Environment Variables에 `CARD_GAMES_ENABLED=true`를 추가한다.
-2. **반드시 redeploy한다.** 홈의 게임 목록과 page shell은 빌드 시점에 prerender되므로 변수만 바꿔서는 게임 목록에 카드 게임이 나타나지 않는다.
+1. 서버 버전의 web 코드를 되돌린다 (4절). 기기 버전 테이블을 그대로 둔 채 스위치만 켜면 켜지는 것은 관리자 API뿐이다. 기기 버전과 서버 버전을 함께 둘지(예: 별도 route), 서버 버전으로 바꿀지는 되살릴 때 정한다.
+2. project Environment Variables에 `CARD_GAMES_ENABLED=true`, `GAME_TOKEN_SECRET`, `NEXT_PUBLIC_GAME_SERVER_URL`을 추가한다.
+3. **반드시 redeploy한다.** `NEXT_PUBLIC_` 변수는 빌드 시점에 bundle에 들어간다.
 
 ### 5.4 Seed
 
@@ -152,13 +169,13 @@ corepack pnpm --filter @bk-games/db smoke:baccarat-settlement
 1. GET /blackjack/tables returns 200
 2. /blackjack socket connects; after table:join for table main it receives table:state
 3. /baccarat socket connects; after table:join for table main it receives table:state
-4. /blackjack and /baccarat pages return 200
-5. a /cards/** asset (e.g. /cards/royal-noir/AS.svg) returns 200
-6. 홈(/) 게임 목록에 Blackjack, Baccarat 카드가 보인다
-7. wallet:updated is private and visible only to the acting user
+4. 되돌린 서버 버전 테이블 page가 로그인 후 game server에 연결되고 table:state를 그린다
+5. wallet:updated is private and visible only to the acting user
 ```
 
-되살린 뒤에는 `AGENTS.md`의 routing/invariant, `docs/00_README.md`, `docs/17_BACKEND_TECHNICAL_OVERVIEW.md`, `docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md`, 루트 `README.md`, `apps/web/README.md`, `apps/game-server/README.md`를 다시 맞춘다. `apps/web/src/app/layout.tsx`(metadata description)와 `apps/web/src/app/auth/auth-shell.tsx`(poster 그림과 문구)도 스위치와 무관하게 경마 기준으로 남아 있으므로 함께 맞춘다.
+`/blackjack`, `/baccarat` 페이지, `/cards/**` 이미지, 홈의 Blackjack/Baccarat 카드는 기기 버전 때문에 스위치와 무관하게 늘 보이므로 되살렸는지 확인하는 기준이 되지 않는다.
+
+되살린 뒤에는 `AGENTS.md`의 routing/invariant, `docs/00_README.md`, `docs/17_BACKEND_TECHNICAL_OVERVIEW.md`, `docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md`, 루트 `README.md`, `apps/web/README.md`, `apps/game-server/README.md`를 다시 맞춘다. `apps/web/src/app/auth/auth-shell.tsx`(poster 그림과 문구)는 경마 기준으로 남아 있으므로 로그인을 다시 열 때 함께 맞춘다.
 
 ---
 
@@ -277,7 +294,7 @@ order by r.created_at, b.created_at;
 
 ### 7.6 proxy는 되살린 뒤에도 남는다
 
-되살린 뒤에도 `/cards/**`, `/blackjack/**`, `/baccarat/**`, `/api/admin/blackjack/**` 요청은 `apps/web/src/proxy.ts`를 pass-through로 거친다. 꺼진 상태에서 `/_next/image?url=/cards/...` 요청은 self-hosted server에서 400으로 응답하는 것을 확인했고, Vercel에서는 확인하지 않았다.
+되살린 뒤에도 `/api/admin/blackjack/**` 요청은 `apps/web/src/proxy.ts`를 pass-through로 거친다. 2026-12부터 proxy는 이 경로만 거친다.
 
 ---
 

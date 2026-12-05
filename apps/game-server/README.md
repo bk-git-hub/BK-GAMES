@@ -1,10 +1,10 @@
 # BK Games Card-Game Server
 
-NestJS + Socket.IO realtime runtime for the card games, blackjack and baccarat. The workspace package is named `game-server` and lives in the `bk-games` repository.
+NestJS + Socket.IO realtime runtime for the server versions of the card games, blackjack and baccarat. The workspace package is named `game-server` and lives in the `bk-games` repository.
 
-BK Derby does not use this service. It is single-player and runs on the device, in the browser; see the [repository README](../../README.md#race-model). The card games are off unless `CARD_GAMES_ENABLED` is exactly `true`, so with the default settings this service only answers its health check. [docs/archive/card-games/00_INDEX.md](../../docs/archive/card-games/00_INDEX.md) covers turning them back on, with their seeds and smoke scripts.
+No live game uses this service. BK Derby, blackjack, and baccarat are single-player and run on the device, in the browser; see the [repository README](../../README.md#card-table-model). The device tables play this server's rules and pacing and use its socket-contract shapes, but they never connect to it. The server versions are off unless `CARD_GAMES_ENABLED` is exactly `true`, so with the default settings this service only answers its health check. The web app also no longer has the Socket.IO client that played them. [docs/archive/card-games/00_INDEX.md](../../docs/archive/card-games/00_INDEX.md) covers turning them back on, with the web code to restore, seeds, and smoke scripts.
 
-The web app owns browser auth and UI. With the card games on, this service owns the long-running table state, their Socket.IO namespaces, round timers, game commands, and settlement orchestration.
+The web app owns browser auth and UI. With the server versions on, this service owns the long-running table state, their Socket.IO namespaces, round timers, game commands, and settlement orchestration.
 
 ## Modules
 

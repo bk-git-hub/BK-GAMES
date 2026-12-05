@@ -7,7 +7,7 @@ It is intentionally sanitized for portfolio use. The private thread handoff log 
 ## Project Principles
 
 - Free-point games only: no cash, exchange, transfer, or marketplace.
-- Server-authoritative game state for realtime play. Solo games with no shared state, like today's BK Derby, may settle on the device instead.
+- Server-authoritative game state for realtime play. Solo games with no shared state, like today's BK Derby, blackjack, and baccarat, may settle on the device instead.
 - Wallet changes must go through an append-only point ledger.
 - Idempotency keys are required for retryable wallet/game commands.
 - Public table state and private wallet state are separated.
@@ -107,10 +107,11 @@ Clients may animate, interpolate, and display effects. The server owns:
 - 25-second server race movement window with 35-second result display.
 - Today-based race history and horse statistics APIs.
 
-### Blackjack And Baccarat (Dormant)
+### Blackjack And Baccarat
 
 - Built as realtime tables on the same wallet, ledger, and socket infrastructure as BK Derby.
-- Switched off by default on 2026-10-01; the code, tests, tables, and migrations remain in the repository.
+- Switched off by default on 2026-10-01; the server code, tests, tables, and migrations remain in the repository.
+- Back since 2026-12-05 as single-player tables on the device, with the same rules, table screens, and pacing (see the 2026-12-05 entry below). The switch now gates only their server versions.
 - Their milestone and troubleshooting entries moved to `docs/archive/card-games/ENGINEERING_LOG_CARD_GAMES.md`.
 
 ### Future Game Specs
@@ -310,6 +311,26 @@ Lesson:
 
 - A free-points solo game has nothing to protect from its own player. Dropping server authority there removed accounts, the database, and the network from the play loop, while the shared engine kept the rules, idempotency, and all-or-nothing starts. The trade-off is that points live and die with the browser's storage.
 
+### Blackjack And Baccarat Move Onto The Device (2026-12-05)
+
+Problem:
+
+- Blackjack and baccarat were realtime multiplayer tables on the NestJS game server, behind sign-in and switched off since 2026-10-01. Bringing them back to the install-and-play-alone app meant running them without an account, a database, or a server, while keeping how they played: the rules, the table screens, and the pacing of every card.
+
+Correction:
+
+- Added pure table engines, `packages/shared/src/blackjack-local.ts` and `packages/shared/src/baccarat-local.ts`, that deal and pay with the existing `packages/game-engine` rules and answer in the game server's socket-contract types. The table screens kept their server-era components; a hook replaced the socket on each page.
+- Every phase the server's timers ran now happens inside the command that starts it: the blackjack deal, the dealer's turn and settlement after the last decision, and the whole baccarat round. The stored table rests only between rounds or on a player decision, so closing the page never strands a bet. The command also returns every update the server would have sent, each with its time, and `apps/web/src/lib/step-player.ts` replays them at the server's pace: 650 ms per dealt card and 750 ms per dealer step in blackjack, 1.5 seconds per baccarat reveal.
+- Where the server waited for other players, the solo table waits for the player: blackjack has a Deal button in place of the betting timer and no turn timer, and placing a baccarat bet deals the round. A baccarat round can also be dealt without a bet, to follow the roads.
+- Moved every game into one device document, `bk-games:device:v1` (`packages/shared/src/device-local.ts`, `apps/web/src/lib/device-store.ts`), with one balance and one daily reward. BK Derby's earlier document carries over on the first read and is removed on the first write. Each change still runs once inside a Web Lock, so a bet and the points it spends are always saved together.
+- Opened `/blackjack` and `/baccarat` to everyone and listed all three games on the lobby. `CARD_GAMES_ENABLED` now gates only the card games' server side, and the proxy covers just the blackjack admin API. The service worker caches both tables and the 52 card faces, so they play offline.
+- Removed the web app's Socket.IO client and the tables' sign-in entry. The server versions stay in the repository, and their web code can be restored from `7cba3da`.
+- Added `packages/game-engine` as a dependency of `packages/shared`, and replaced BigInt literals with `BigInt()` calls in code the web app compiles, since it targets ES2017.
+
+Lesson:
+
+- A realtime table's timers exist to coordinate players. Alone, the same rules can run straight to the next decision, and replaying the server's own updates on its schedule keeps the feel of the table with no clock anywhere but the screen.
+
 ## Current Public Status
 
 Ready to show as portfolio material:
@@ -320,6 +341,7 @@ Ready to show as portfolio material:
 - Wallet ledger documentation
 - Horse racing backend and APIs (dormant server version)
 - On-device BK Derby as an installable, offline PWA
+- On-device blackjack and baccarat with the server's rules, table screens, and pacing, sharing one device wallet
 
 Still worth improving:
 
@@ -327,3 +349,4 @@ Still worth improving:
 - Public demo environment
 - Admin UI polish
 - More deterministic end-to-end scenario tests
+- Resuming a card-table replay after a reload mid-round, which now shows the finished table

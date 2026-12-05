@@ -4,11 +4,11 @@ Keep this file concise and current. It contains repository-wide guidance only; t
 
 ## Repository Map
 
-- `apps/web`: Next.js UI and web routes, BK Derby's on-device store, the PWA (manifest and `public/sw.js`), the dormant BK Derby API route handlers, and frontend-only state.
-- `apps/game-server`: NestJS authentication bridge and authoritative real-time server for the dormant card games; BK Derby does not use it.
+- `apps/web`: Next.js UI and web routes, the on-device store and table hooks for every game, the PWA (manifest and `public/sw.js`), the dormant BK Derby API route handlers, and frontend-only state.
+- `apps/game-server`: NestJS authentication bridge and authoritative real-time server for the dormant server versions of blackjack and baccarat; no live game uses it.
 - `packages/db`: Drizzle schema, migrations, wallet, ledger, rewards, betting, and settlement.
 - `packages/game-engine`: Pure game rules and deterministic simulations.
-- `packages/shared`: Public cross-app types, BK Derby's on-device engine and ticket rules, the BK Derby HTTP contract, card-game socket contracts, and the deterministic race simulation that settles each race and drives its replay.
+- `packages/shared`: Public cross-app types, the on-device engines for BK Derby, blackjack, and baccarat and the device wallet they share, BK Derby's ticket rules, the BK Derby HTTP contract, card-game socket contracts (whose shapes the on-device tables also use), and the deterministic race simulation that settles each race and drives its replay.
 - `docs`: Architecture, domain specifications, implementation decisions, and operational reports.
 - `private`: Personal reference material; never treat it as implementation authority or commit it.
 
@@ -21,9 +21,11 @@ Read only the documents relevant to the task:
 - Database and wallet: `packages/db/src/schema.ts` (all tables, including racing), `docs/06_POINT_WALLET.md`; `docs/05_DATABASE_SCHEMA.md` is a blackjack-era draft
 - Socket contracts: `packages/shared/src/socket-events.ts` (blackjack and baccarat; racing has no socket namespace); `docs/04_SOCKET_EVENTS.md` is a blackjack-only draft
 - HTTP APIs and admin behavior: `docs/07_API_SPEC.md`, `docs/08_ADMIN_SPEC.md`
-- Horse racing (BK Derby, the only live game, single-player with no account; points and races stay on the device): `packages/shared/src/racing-local.ts`, `packages/shared/src/racing-tickets.ts`, `apps/web/src/lib/bk-derby-local.ts`, and `apps/web/src/app/racing/bk-derby`; the server version (`packages/db/src/racing-solo.ts`, `apps/web/src/lib/racing-solo.ts`, the route handlers under `apps/web/src/app/api/racing/solo`) is dormant; `docs/15_HORSE_RACING_BACKEND_SPEC.md` is the pre-implementation multiplayer spec
+- Device wallet (one document for every game, `bk-games:device:v1`): `packages/shared/src/device-local.ts`, `apps/web/src/lib/device-store.ts`
+- Horse racing (BK Derby, single-player with no account; points and races stay on the device): `packages/shared/src/racing-local.ts`, `packages/shared/src/racing-tickets.ts`, `apps/web/src/lib/bk-derby-local.ts`, and `apps/web/src/app/racing/bk-derby`; the server version (`packages/db/src/racing-solo.ts`, `apps/web/src/lib/racing-solo.ts`, the route handlers under `apps/web/src/app/api/racing/solo`) is dormant; `docs/15_HORSE_RACING_BACKEND_SPEC.md` is the pre-implementation multiplayer spec
+- Blackjack and baccarat (single-player on the device with the server's rules and pacing; seats, shoe, and history stay on the device): `packages/shared/src/blackjack-local.ts`, `packages/shared/src/baccarat-local.ts`, the rules in `packages/game-engine`, `apps/web/src/lib/blackjack-local.ts`, `apps/web/src/lib/baccarat-local.ts`, `apps/web/src/lib/step-player.ts`, and `apps/web/src/app/blackjack`, `apps/web/src/app/baccarat`
 - Offline PWA: `apps/web/src/app/manifest.ts`, `apps/web/public/sw.js`, `apps/web/src/app/_pwa`
-- Dormant card games (blackjack, baccarat; off unless `CARD_GAMES_ENABLED=true`): `docs/archive/card-games/00_INDEX.md`
+- Dormant server versions of blackjack and baccarat (game-server namespaces, server settlement, game token, admin API; off unless `CARD_GAMES_ENABLED=true`): `docs/archive/card-games/00_INDEX.md`
 - Boxing: `docs/16_BOXING_BACKEND_SPEC.md`
 - Deployment: `docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md`
 - Next.js PPR work: `docs/19_NEXT16_PPR_ADOPTION_PLAN.md`, `docs/21_PPR_FINAL_PERFORMANCE_REPORT.md`
@@ -56,14 +58,14 @@ Database smoke scripts require the appropriate local environment and PostgreSQL 
 
 ## Critical Invariants
 
-- The server is authoritative for cards, game state, bet limits, results, payouts, and settlement. Exception: BK Derby, a free-points solo game with no account, checks bets, settles races, and keeps its wallet on the device (browser storage, written once per change under a Web Lock, idempotent by command ID); it never touches the server wallet or ledger, and its points convert to nothing.
+- The server is authoritative for cards, game state, bet limits, results, payouts, and settlement. Exception: the live games (BK Derby, blackjack, baccarat) are free-points solo games with no account that deal, check bets, settle, and keep one shared wallet on the device (one browser storage document, written once per change under a Web Lock, idempotent by command ID); they never touch the server wallet or ledger, and their points convert to nothing.
 - Every point mutation must be idempotent and must update the wallet and append its ledger entry in one database transaction.
 - Never broadcast wallet balances, ledger data, auth tokens, raw auth user IDs, or admin roles in public table events.
 - Round cancellation refunds use the persisted final bet amount and must be safe to retry.
 - Bet limits are calculated and revalidated on the server; client values are display-only.
 - Keep reusable game rules in `packages/game-engine`, not in gateways or UI components.
 - Treat changes to `packages/shared` as public contract changes and verify every affected producer and consumer.
-- Blackjack and baccarat are off by default and run only when `CARD_GAMES_ENABLED` is exactly `true`. Do not re-enable, query, or re-link them without an explicit request, and never drop their tables, schema definitions, or migrations.
+- The server versions of blackjack and baccarat are off by default and run only when `CARD_GAMES_ENABLED` is exactly `true`; the on-device tables do not depend on it. Do not re-enable, query, or re-link the server versions without an explicit request, and never drop their tables, schema definitions, or migrations.
 
 ## Working Agreements
 

@@ -1,10 +1,10 @@
 # BK Games Wallet Transactions
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 This document explains the current wallet mutation helper and the flows built on it.
 
-BK Derby, the only live game, no longer uses this server wallet: it keeps its points on the device (see [On-Device Wallet](#on-device-wallet-bk-derby) below). The server wallet, ledger, daily reward, and server BK Derby described here stay in `packages/db` and still pass their tests, but the app does not call them. The database client is created on first use, so importing `@bk-games/db` no longer needs `DATABASE_URL` until a query runs.
+No live game uses this server wallet: BK Derby, blackjack, and baccarat keep one shared wallet on the device (see [On-Device Wallet](#on-device-wallet) below). The server wallet, ledger, daily reward, server BK Derby, and the card games' server settlement described here stay in `packages/db` and still pass their tests, but the app does not call them. The database client is created on first use, so importing `@bk-games/db` no longer needs `DATABASE_URL` until a query runs.
 
 ## Goal
 
@@ -166,24 +166,30 @@ startSoloRacingRace
 
 The start's `commandId` is unique per private table (`racing_races.start_command_id`), and ticket `n` on the slip uses `{commandId}:{n}` in its `racing:bet` key. A retry with the same `commandId` returns the stored race without moving points; the same `commandId` with different tickets fails with `IDEMPOTENCY_CONFLICT`. If any ticket is refused, the whole start rolls back.
 
-## On-Device Wallet (BK Derby)
+## On-Device Wallet
 
-The live BK Derby keeps its wallet in the browser. `packages/shared/src/racing-local.ts` holds the rules as pure functions over a state object, and `apps/web/src/lib/bk-derby-local.ts` stores that state in `localStorage` under `bk-games:bk-derby:v1`:
+The live games, BK Derby, blackjack, and baccarat, keep one wallet in the browser. `packages/shared/src/device-local.ts` defines the device document, and `apps/web/src/lib/device-store.ts` stores it in `localStorage` under `bk-games:device:v1`:
 
 ```text
-{ version: 1, balance, lastDailyRewardDate, nextRaceNo, races: [{ commandId, fingerprint, race }] }
+{ version: 1, balance, lastDailyRewardDate,
+  racing: { nextRaceNo, races: [{ commandId, fingerprint, race }] },
+  blackjack: { phase, seats, round, recentCommandIds, ... },
+  baccarat: { shoe, nextRoundNo, recentRounds, recentCommandIds, ... } }
 ```
+
+The game rules are pure functions over this document: `packages/shared/src/racing-local.ts` for BK Derby, and `packages/shared/src/blackjack-local.ts` and `packages/shared/src/baccarat-local.ts` for the tables, which deal and pay with `packages/game-engine`. BK Derby's earlier document, `bk-games:bk-derby:v1` (`{ version: 1, balance, lastDailyRewardDate, nextRaceNo, races }`), is read when the new one is missing and carried over unchanged (`migrateRacingLocalState`); the first write removes it.
 
 The server wallet's rules carry over in on-device form:
 
-- **One write per change.** Each change runs inside a Web Lock (`bk-games:bk-derby`), re-reads the stored state, computes the next state, and writes it once. Two tabs cannot interleave, and a change is never half applied.
-- **All-or-nothing starts.** `startRacingLocalRace` validates the whole slip before anything changes: request shape, then idempotency, then the slip's total against the balance, then each ticket's stake limits, the same order and error codes as the server. A refused slip leaves the state untouched.
-- **Idempotency.** A start is keyed by its `commandId`. Retrying returns the stored race without charging again; the same `commandId` with different tickets (compared by a fingerprint of type, horses, and stake) fails with `IDEMPOTENCY_CONFLICT`.
-- **Settlement in the same change.** The start debits the stakes, draws the seed after the tickets are fixed, settles each ticket with integer payout math (`packages/shared/src/racing-tickets.ts`), and credits the payouts. If no seed finishes in time, the race is cancelled and each ticket refunds its stored stake.
-- **Daily reward.** 1,000 points once per Korea-time (UTC+9) day; claiming again the same day changes nothing.
-- **Bounded history.** The device keeps the latest 50 races. Damaged records are dropped when the state is read, and the race numbers keep counting up.
+- **One write per change.** Each change runs inside a Web Lock (`bk-games:device`), re-reads the stored document, computes the next document, and writes it once. Two tabs cannot interleave, a change is never half applied, and a bet is never saved apart from the points it spends.
+- **All-or-nothing starts.** `startRacingLocalRace` validates the whole slip before anything changes: request shape, then idempotency, then the slip's total against the balance, then each ticket's stake limits, the same order and error codes as the server. A refused slip leaves the document untouched.
+- **All-or-nothing table commands.** A blackjack or baccarat command checks its bet against the table limits and the balance before anything changes, with the server's error codes. A command that starts an automated phase runs it to the end in the same change: the blackjack deal, the dealer's turn and settlement after the last decision, and the whole baccarat round. The stored table rests only between rounds or on a player decision, so closing the page never strands a bet.
+- **Idempotency.** A race start is keyed by its `commandId`. Retrying returns the stored race without charging again; the same `commandId` with different tickets (compared by a fingerprint of type, horses, and stake) fails with `IDEMPOTENCY_CONFLICT`. Each table keeps its latest 32 command ids, and a retried table command changes nothing.
+- **Settlement in the same change.** The race start debits the stakes, draws the seed after the tickets are fixed, settles each ticket with integer payout math (`packages/shared/src/racing-tickets.ts`), and credits the payouts. If no seed finishes in time, the race is cancelled and each ticket refunds its stored stake. Table payouts use the server's integer math too, rounding down any fraction: blackjack pays 3:2, baccarat's banker 0.95:1 and tie 8:1.
+- **Daily reward.** 1,000 points once per Korea-time (UTC+9) day, shared by every game; claiming again the same day changes nothing.
+- **Bounded history.** The device keeps the latest 50 races and 72 baccarat rounds. A damaged race history or table is dropped when the document is read and starts over, and the points survive it; only an unreadable wallet starts the whole document over. Race numbers keep counting up.
 
-There is no ledger: each race record carries its tickets, stakes, and payouts, which is the history the race screen shows. If storage is blocked, the game runs from memory until the page closes. The store asks the browser to keep the storage persistent (`navigator.storage.persist()`), which installed apps are usually granted.
+There is no ledger: each race record carries its tickets, stakes, and payouts, which is the history the race screen shows, and the tables show each change in their event feed and wallet updates while the page is open. If storage is blocked, the games run from memory until the page closes. The store asks the browser to keep the storage persistent (`navigator.storage.persist()`), which installed apps are usually granted.
 
 The device is the authority, so a player can edit their own balance. That is acceptable here: the points are free, have no value, never leave the device, and buy nothing. Clearing site data or switching devices starts over at zero.
 

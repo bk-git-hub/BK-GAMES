@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { playBaccaratLocalRound } from "./baccarat-local.js";
+import {
+  createBlackjackLocalState,
+  placeBlackjackLocalBet,
+  takeBlackjackLocalSeat,
+} from "./blackjack-local.js";
+import {
+  claimDeviceLocalDailyReward,
+  createDeviceLocalState,
+  getDeviceLocalDailyReward,
+  getDeviceRacingState,
+  migrateRacingLocalState,
+  parseDeviceLocalState,
+  withDeviceRacingState,
+  type DeviceLocalState,
+} from "./device-local.js";
+import {
+  createRacingLocalState,
+  startRacingLocalRace,
+  type RacingLocalState,
+} from "./racing-local.js";
+
+const nowMs = Date.parse("2026-12-05T03:00:00.000Z");
+
+function roundTrip(state: DeviceLocalState) {
+  return parseDeviceLocalState(JSON.parse(JSON.stringify(state)) as unknown);
+}
+
+function racingWithHistory(): RacingLocalState {
+  const started = startRacingLocalRace(
+    { ...createRacingLocalState(), balance: "5000" },
+    {
+      commandId: "derby-1",
+      tickets: [{ betType: "WIN", entryNumbers: [1], amount: "100" }],
+    },
+    {
+      nowMs,
+      createSeed: () => "a".repeat(64),
+      createRaceId: () => "race-1",
+    },
+  );
+
+  return { ...started.state, lastDailyRewardDate: "2026-12-04" };
+}
+
+test("a new device starts with no points and empty tables", () => {
+  const device = createDeviceLocalState();
+
+  assert.equal(device.balance, "0");
+  assert.equal(device.lastDailyRewardDate, null);
+  assert.deepEqual(device.racing, { nextRaceNo: 1, races: [] });
+  assert.equal(device.blackjack.phase, "WAITING");
+  assert.equal(device.baccarat.nextRoundNo, 1);
+  assert.deepEqual(roundTrip(device), device);
+});
+
+test("BK Derby's points, reward date and races carry over", () => {
+  const racing = racingWithHistory();
+  const device = migrateRacingLocalState(racing);
+
+  assert.equal(device.balance, racing.balance);
+  assert.equal(device.lastDailyRewardDate, "2026-12-04");
+  assert.equal(device.racing.races.length, 1);
+  assert.deepEqual(getDeviceRacingState(device), racing);
+  assert.deepEqual(roundTrip(device), device);
+});
+
+test("racing changes write back without touching the tables", () => {
+  const device = {
+    ...migrateRacingLocalState(racingWithHistory()),
+    blackjack: takeBlackjackLocalSeat(
+      { balance: "0", table: createBlackjackLocalState() },
+      { seatNo: 2 },
+      { nowMs, createId: () => "id" },
+    ).table,
+  };
+  const racing = { ...getDeviceRacingState(device), balance: "123" };
+  const updated = withDeviceRacingState(device, racing);
+
+  assert.equal(updated.balance, "123");
+  assert.deepEqual(updated.blackjack, device.blackjack);
+  assert.deepEqual(updated.baccarat, device.baccarat);
+});
+
+test("the daily reward pays once per Korea-time day across every game", () => {
+  const device = createDeviceLocalState();
+  const first = claimDeviceLocalDailyReward(device, nowMs);
+
+  assert.equal(first.claimed, true);
+  assert.equal(first.state.balance, "1000");
+  assert.equal(first.reward.date, "2026-12-05");
+
+  const second = claimDeviceLocalDailyReward(first.state, nowMs + 60_000);
+
+  assert.equal(second.claimed, false);
+  assert.equal(second.state, first.state);
+  assert.equal(
+    getDeviceLocalDailyReward(first.state, nowMs).claimedToday,
+    true,
+  );
+  // Midnight in Korea is 15:00 UTC.
+  assert.equal(
+    getDeviceLocalDailyReward(
+      first.state,
+      Date.parse("2026-12-05T15:00:00.000Z"),
+    ).claimedToday,
+    false,
+  );
+});
+
+test("every game spends from the same balance", () => {
+  const device = { ...createDeviceLocalState(), balance: "3000" };
+  const seated = takeBlackjackLocalSeat(
+    { balance: device.balance, table: device.blackjack },
+    { seatNo: 1 },
+    { nowMs, createId: () => "id" },
+  );
+  const blackjackBet = placeBlackjackLocalBet(
+    seated,
+    { commandId: "bet-1", seatNo: 1, amount: "1000" },
+    { nowMs, createId: () => "id" },
+  );
+  const afterBlackjack: DeviceLocalState = {
+    ...device,
+    balance: blackjackBet.balance,
+    blackjack: blackjackBet.table,
+  };
+  const baccarat = playBaccaratLocalRound(
+    { balance: afterBlackjack.balance, table: afterBlackjack.baccarat },
+    { commandId: "round-1", bet: { betType: "TIE", amount: "2000" } },
+    {
+      nowMs,
+      // Player 6 against banker 7: the tie bet loses.
+      createShoe: () => [
+        { rank: "6", suit: "spades" },
+        { rank: "7", suit: "hearts" },
+        { rank: "K", suit: "diamonds" },
+        { rank: "Q", suit: "clubs" },
+        ...Array.from({ length: 20 }, () => ({
+          rank: "K" as const,
+          suit: "clubs" as const,
+        })),
+      ],
+    },
+  );
+
+  assert.equal(baccarat.balance, "0");
+  assert.equal(blackjackBet.table.seats[0]?.bet?.amount, "1000");
+});
+
+test("a damaged table or race history starts over; the points stay", () => {
+  const device = migrateRacingLocalState(racingWithHistory());
+  const stored = JSON.parse(JSON.stringify(device)) as Record<string, unknown>;
+
+  const brokenTables = parseDeviceLocalState({
+    ...stored,
+    blackjack: { version: 1, phase: "DEALING" },
+    baccarat: "nope",
+  });
+
+  assert.equal(brokenTables?.balance, device.balance);
+  assert.deepEqual(brokenTables?.racing, device.racing);
+  assert.deepEqual(brokenTables?.blackjack, createDeviceLocalState().blackjack);
+  assert.deepEqual(brokenTables?.baccarat, createDeviceLocalState().baccarat);
+
+  const brokenRacing = parseDeviceLocalState({ ...stored, racing: null });
+
+  assert.equal(brokenRacing?.balance, device.balance);
+  assert.equal(brokenRacing?.lastDailyRewardDate, "2026-12-04");
+  assert.deepEqual(brokenRacing?.racing, { nextRaceNo: 1, races: [] });
+});
+
+test("an unreadable wallet does not read back", () => {
+  const stored = JSON.parse(
+    JSON.stringify(createDeviceLocalState()),
+  ) as Record<string, unknown>;
+
+  assert.equal(parseDeviceLocalState(null), null);
+  assert.equal(parseDeviceLocalState({ ...stored, version: 2 }), null);
+  assert.equal(parseDeviceLocalState({ ...stored, balance: "-5" }), null);
+  assert.equal(parseDeviceLocalState({ ...stored, balance: 100 }), null);
+  assert.equal(
+    parseDeviceLocalState({ ...stored, lastDailyRewardDate: "yesterday" }),
+    null,
+  );
+});

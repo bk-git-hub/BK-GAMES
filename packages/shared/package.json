@@ -8,9 +8,10 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/racing-simulation.test.ts src/racing-solo.test.ts src/racing-tickets.test.ts src/racing-local.test.ts"
+    "test": "node --test src/racing-simulation.test.ts src/racing-solo.test.ts src/racing-tickets.test.ts src/racing-local.test.ts src/blackjack-local.test.ts src/baccarat-local.test.ts src/device-local.test.ts"
   },
   "dependencies": {
+    "@bk-games/game-engine": "workspace:*",
     "zod": "^4.4.3"
   },
   "devDependencies": {

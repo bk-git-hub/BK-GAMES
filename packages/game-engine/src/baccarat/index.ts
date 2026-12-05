@@ -242,7 +242,7 @@ export function calculateBaccaratPayout(input: {
       result: "PUSH",
       betAmount: input.betAmount,
       payoutAmount: input.betAmount,
-      netAmount: 0n,
+      netAmount: BigInt(0),
     };
   }
 
@@ -251,7 +251,7 @@ export function calculateBaccaratPayout(input: {
     outcome: input.outcome,
     result: "LOSE",
     betAmount: input.betAmount,
-    payoutAmount: 0n,
+    payoutAmount: BigInt(0),
     netAmount: -input.betAmount,
   };
 }
@@ -265,10 +265,10 @@ function calculateWinningNetAmount(
   }
 
   if (betType === "BANKER") {
-    return (betAmount * 95n) / 100n;
+    return (betAmount * BigInt(95)) / BigInt(100);
   }
 
-  return betAmount * 8n;
+  return betAmount * BigInt(8);
 }
 
 function requireCard(card: BaccaratCard | undefined): BaccaratCard {
@@ -292,7 +292,7 @@ function assertBaccaratCardValue(value: number, label: string) {
 }
 
 function assertPositivePointAmount(value: bigint) {
-  if (value <= 0n) {
+  if (value <= BigInt(0)) {
     throw new Error("betAmount must be positive.");
   }
 }

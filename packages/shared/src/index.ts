@@ -4,3 +4,6 @@ export * from "./racing-simulation.js";
 export * from "./racing-solo.js";
 export * from "./racing-tickets.js";
 export * from "./racing-local.js";
+export * from "./blackjack-local.js";
+export * from "./baccarat-local.js";
+export * from "./device-local.js";

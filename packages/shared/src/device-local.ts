@@ -8,6 +8,7 @@ import {
   parseBlackjackLocalState,
   type BlackjackLocalState,
 } from "./blackjack-local.js";
+import type { RacingStableRecords } from "./racing-form.js";
 import {
   RACING_LOCAL_STATE_VERSION,
   claimRacingLocalDailyReward,
@@ -15,6 +16,7 @@ import {
   getRacingLocalDailyReward,
   parseRacingLocalState,
   type RacingLocalDailyReward,
+  type RacingLocalNextRace,
   type RacingLocalRaceRecord,
   type RacingLocalState,
 } from "./racing-local.js";
@@ -25,10 +27,10 @@ import {
 } from "./underground-local.js";
 
 // Everything BK Games keeps on one device, in one document: the points and
-// daily reward every game shares, BK Derby's race history, the blackjack and
-// baccarat tables, and the BK Underground league. One document means one
-// write per change, so a bet and the points it spends can never be saved
-// apart.
+// daily reward every game shares, BK Derby's race history, horse records and
+// bought picks, the blackjack and baccarat tables, and the BK Underground
+// league. One document means one write per change, so a bet and the points
+// it spends can never be saved apart.
 
 export const DEVICE_LOCAL_STATE_VERSION = 1;
 
@@ -42,6 +44,10 @@ export type DeviceLocalState = {
     nextRaceNo: number;
     // Oldest first.
     races: RacingLocalRaceRecord[];
+    // Every stable horse's record; see racing-form.
+    records: RacingStableRecords;
+    // The next race, once a tipster's pick for it has been bought.
+    nextRace: RacingLocalNextRace | null;
   };
   blackjack: BlackjackLocalState;
   baccarat: BaccaratLocalState;
@@ -63,7 +69,12 @@ export function migrateRacingLocalState(
     version: DEVICE_LOCAL_STATE_VERSION,
     balance: racing.balance,
     lastDailyRewardDate: racing.lastDailyRewardDate,
-    racing: { nextRaceNo: racing.nextRaceNo, races: racing.races },
+    racing: {
+      nextRaceNo: racing.nextRaceNo,
+      races: racing.races,
+      records: racing.records,
+      nextRace: racing.nextRace,
+    },
     blackjack: createBlackjackLocalState(),
     baccarat: createBaccaratLocalState(),
     underground: createUndergroundLocalState(),
@@ -80,6 +91,8 @@ export function getDeviceRacingState(
     lastDailyRewardDate: device.lastDailyRewardDate,
     nextRaceNo: device.racing.nextRaceNo,
     races: device.racing.races,
+    records: device.racing.records,
+    nextRace: device.racing.nextRace,
   };
 }
 
@@ -91,7 +104,12 @@ export function withDeviceRacingState(
     ...device,
     balance: racing.balance,
     lastDailyRewardDate: racing.lastDailyRewardDate,
-    racing: { nextRaceNo: racing.nextRaceNo, races: racing.races },
+    racing: {
+      nextRaceNo: racing.nextRaceNo,
+      races: racing.races,
+      records: racing.records,
+      nextRace: racing.nextRace,
+    },
   };
 }
 
@@ -143,6 +161,8 @@ export function parseDeviceLocalState(value: unknown): DeviceLocalState | null {
       ...wallet,
       nextRaceNo: racing.nextRaceNo,
       races: racing.races,
+      records: racing.records,
+      nextRace: racing.nextRace,
     }) ?? parseRacingLocalState({ ...createRacingLocalState(), ...wallet });
 
   if (!racingState) {

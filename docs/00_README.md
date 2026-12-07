@@ -33,8 +33,8 @@ Boxing은 현재 visible game list, web route, game-server module, DB transactio
 | `11_AI_AGENT_IMPLEMENTATION_DECISIONS.md` | AI 에이전트용 확정 구현 기준 |
 | `15_HORSE_RACING_BACKEND_SPEC.md` | 구현 전에 쓴 멀티플레이 경마(BK Derby) 백엔드 설계 사양. 지금의 BK Derby는 기기 안에서 도는 싱글플레이 |
 | `16_BOXING_BACKEND_SPEC.md` | archived/future 복싱 백엔드 사양, 현재 활성 게임 아님 |
-| `17_BACKEND_TECHNICAL_OVERVIEW.md` | 현재 구조/기술 선택/포트폴리오 설명 기준 (기기 내 엔진 세 개와 공유 지갑, PWA, 휴면 서버 경로) |
-| `18_BACKEND_DEPLOYMENT_CHECKLIST.md` | 배포 체크리스트: 세 게임 모두 env 없이 배포, 휴면 서버 기능의 환경변수/DB 초기화/검증 |
+| `17_BACKEND_TECHNICAL_OVERVIEW.md` | 현재 구조/기술 선택/포트폴리오 설명 기준 (기기 내 엔진 네 개와 공유 지갑, PWA, 휴면 서버 경로) |
+| `18_BACKEND_DEPLOYMENT_CHECKLIST.md` | 배포 체크리스트: 네 게임 모두 env 없이 배포, 휴면 서버 기능의 환경변수/DB 초기화/검증 |
 | `19_NEXT16_PPR_ADOPTION_PLAN.md` | Next.js 16 PPR 도입 계획과 성능 목표 |
 | `20_PPR_PERFORMANCE_BASELINE.md` | PPR 적용 전·중간 성능 기준선 측정 |
 | `21_PPR_FINAL_PERFORMANCE_REPORT.md` | PPR 최종 성능 보고서 |

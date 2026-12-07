@@ -1,6 +1,6 @@
 # BK Games
 
-BK Games is a set of single-player games played with free points: BK Derby horse racing, BK Underground fight nights, blackjack, and baccarat. There is no sign-up: the player opens the app, claims the day's free points, and plays. Every game runs on the device, and all four share one wallet there. BK Derby locks in the tickets, draws the race seed only afterwards, decides the finish order with a deterministic simulation, settles every ticket, and replays the same simulation as the race animation. BK Underground does the same for five bouts a night between fighters whose stats stay hidden, priced from their public records alone. Blackjack and baccarat deal from a shoe shuffled on the device, with the rules, pacing, and table screens of the earlier real-time server. The app installs as a PWA and plays offline.
+BK Games is a set of single-player games played with free points: BK Derby horse racing, BK Underground fight nights, blackjack, and baccarat. There is no sign-up: the player opens the app, claims the day's free points, and plays. Every game runs on the device, and all four share one wallet there. Each BK Derby race has a card: six of forty fictional horses, with fixed odds that the crowd sets from the horses' records. The engine draws the finish order from strengths the crowd cannot see, settles every ticket, and replays the drawn race as the animation. BK Underground locks in the slip, draws the night's seed only afterwards, simulates five bouts between fighters whose stats stay hidden and whose odds come from their public records alone, settles the slip, and replays the bouts from the same seed. Blackjack and baccarat deal from a shoe shuffled on the device, with the rules, pacing, and table screens of the earlier real-time server. The app installs as a PWA and plays offline.
 
 Blackjack and baccarat are hidden from players for now: the lobby lists only BK Derby and BK Underground, `/blackjack` and `/baccarat` redirect to it, and the offline cache leaves them out. Their tables, engines, and tests stay in the repository.
 
@@ -20,7 +20,7 @@ BK Games is a portfolio-scale full-stack project focused on deterministic game l
 - Installable PWA that plays offline
 - Idempotent, all-or-nothing commands with integer payout math
 
-The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, add tickets to the slip, press start, watch the countdown (ten seconds, or three with the quick start) and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. In BK Underground, pick winners in one to five of the night's bouts on one slip, start the night, and watch the five bouts at once; the slip pays the product of its odds only if every pick wins. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
+The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, read the next race's card, buy a tipster's pick if you like, add tickets to the slip, press start, watch the countdown (ten seconds, or three with the quick start) and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. In BK Underground, pick winners in one to five of the night's bouts on one slip, start the night, and watch the five bouts at once; the slip pays the product of its odds only if every pick wins. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
 
 The repository also keeps the earlier server versions of these games: Better Auth accounts, a PostgreSQL wallet and ledger, Next.js route handlers for BK Derby, and the NestJS real-time server for blackjack and baccarat. They still build, but the app does not use them; see [Dormant Server Features](#dormant-server-features).
 
@@ -37,7 +37,7 @@ Screenshots are local development snapshots.
 | Route | Purpose |
 |---|---|
 | `/` | Lobby: the device's points and daily reward, the listed games, and an install button or install steps |
-| `/racing/bk-derby` | BK Derby screen: track, daily reward, ticket slip and start button, race history, horse records, and ticket history |
+| `/racing/bk-derby` | BK Derby screen: track, daily reward, the next race's card with each horse's odds and record, paid tipsters, ticket slip and start button, race history, and ticket history |
 | `/underground` | BK Underground: the night's five bouts and the slip, the live arena with a ring switcher and commentary, the results, the 40-fighter roster, and replays of the last 30 nights |
 | `/blackjack` | Hidden for now: redirects to `/` (`apps/web/next.config.ts`). Blackjack table: seven seats, chips, Deal, player actions, the dealer's turn, result review, and the table's event feed |
 | `/baccarat` | Hidden for now: redirects to `/`. Baccarat table: Player, Banker, and Tie bets, card-by-card reveals, the roads, and recent rounds |
@@ -65,25 +65,28 @@ None of these pages needs an account.
 
 ## BK Derby Features
 
-- Six fictional horses, and race numbers that count up on the device.
+- A stable of forty fictional horses, each with its own running style. Each race has a card: six of the horses, a distance from 1,000 to 2,000 meters, and the pace their running styles make. A card depends only on its race number, race numbers count up on the device, and no horse runs two races in a row, so the next card never depends on how the last race ended.
 - A daily reward of 1,000 points per Korea-time day, shared by every game and claimed on the lobby, the race screen, or either card table.
-- No schedule and no ticket window. The player starts each race: a ten-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result. The soundtrack's 14-second intro plays at 1.4x over the countdown, so its race theme lands on the start, and the race plays at 1.2x.
+- No schedule and no ticket window. The player starts each race: a ten-second countdown, then the race, about 35 to 45 seconds by distance, then ten seconds of result. The soundtrack's 14-second intro plays at 1.4x over the countdown, so its race theme lands on the start, and the race plays at 1.2x.
 - A quick start for players who would rather not wait: the Countdown toggle by the start button picks three seconds instead of ten. The quick countdown sounds start beeps, three short low ones and a long high one as the gates open, and the soundtrack comes in at its race theme. The toggle is a setting for the browser (`bk-games:bk-derby:countdown`), and each race stores the countdown it ran with.
 - Up to ten tickets per race, of the seven types below. Each ticket stakes 100 to 6,000 points, and the slip's total must fit the balance. A slip that breaks a rule is refused whole.
-- Fixed multipliers. Each multiplier is the inverse of the ticket's chance in an evenly matched field, times a 90% payout rate. It is stored on the ticket as an integer numerator and denominator, and payouts use integer math.
-- Practice races, which cost nothing and are not recorded.
-- Recent race history, per-horse records, and ticket history on the race screen; the device keeps the latest 50 races. Tapping a past race shows its finish again: each horse's time and its gap to the horse just ahead.
+- Each horse's record on the card: starts, wins, and average finish, its average finish in sprints (1,000 to 1,200 m), middle distances (1,400 to 1,600 m), and long races (1,800 to 2,000 m), and its last five finishes. Every device starts from the same 60-race pre-season, and the device's own races add to it.
+- Fixed odds from the card. The crowd rates each horse's chance to win from its record, mixing its recent finishes, its career average, and its average at the distance. A ticket's odds are the inverse of its chance to hit at those ratings, times a 90% payout rate, rounded down to a tenth, from 1.0x to 999.9x. A ticket keeps the odds it was sold at as an integer numerator, and payouts use integer math.
+- A result the crowd cannot fully read. Each horse's strength also counts its condition on the day and its current form, which the screen never shows, and the finish order is drawn from those strengths. The crowd is right on average and wrong in any one race: its favorite wins about 27% of races.
+- Three paid tipsters, who sell their first, second, and third picks for each race: 올인 신사 (the All-in Gentleman) for 3,000 points, 엑셀 오과장 (Excel Manager Oh) for 1,000, and 경마장 죽돌이 (the Racetrack Regular) for 200. Their first pick wins about 60%, 40%, and 20% of races. A bought pick can go on the slip as any ticket type, a race charges for each tipster's pick once, and the screen counts each tipster's hits over the device's last 30 finished races. A pick never changes the odds.
+- Practice races on the next race's card, which cost nothing and are not recorded. They draw their result from the crowd's ratings, so they tell nothing the card does not.
+- Recent race history and ticket history on the race screen; the device keeps the latest 50 races, each with all three tipsters' picks. Tapping a past race shows its finish again: each horse's time and its gap to the horse just ahead.
 - No spoilers: the payout, the ticket results, and the race's place in history appear only once the race finishes on screen, including after a reload mid-race.
 
-| Ticket | Picks | Wins when | Multiplier with six horses |
-|---|---|---|---|
-| `WIN` | 1 | The horse finishes first | 5.4x |
-| `PLACE` | 1 | The horse finishes in the top two (top three in a field of eight or more) | 2.7x |
-| `QUINELLA` | 2 | Both horses finish in the top two, in either order | 13.5x |
-| `EXACTA` | 2 | The horses finish first and second in the chosen order | 27x |
-| `QUINELLA_PLACE` | 2 | Both horses finish in the top three | 4.5x |
-| `TRIO` | 3 | The three horses fill the top three, in any order | 18x |
-| `TRIFECTA` | 3 | The horses finish first, second, and third in the chosen order | 108x |
+| Ticket | Picks | Wins when |
+|---|---|---|
+| `WIN` | 1 | The horse finishes first |
+| `PLACE` | 1 | The horse finishes in the top two (top three in a field of eight or more) |
+| `QUINELLA` | 2 | Both horses finish in the top two, in either order |
+| `EXACTA` | 2 | The horses finish first and second in the chosen order |
+| `QUINELLA_PLACE` | 2 | Both horses finish in the top three |
+| `TRIO` | 3 | The three horses fill the top three, in any order |
+| `TRIFECTA` | 3 | The horses finish first, second, and third in the chosen order |
 
 ## BK Underground Features
 
@@ -153,7 +156,7 @@ Runtime dependencies in the browser:
 flowchart LR
   Derby["BK Derby page"]
   Underground["BK Underground page"]
-  Tables["Blackjack and baccarat pages"]
+  Tables["Blackjack and baccarat pages (hidden)"]
   DerbyStore["apps/web/src/lib/bk-derby-local.ts"]
   UndergroundStore["apps/web/src/lib/bk-underground-local.ts"]
   TableStores["apps/web/src/lib/blackjack-local.ts + baccarat-local.ts"]
@@ -174,29 +177,28 @@ flowchart LR
   UndergroundStore --> Engines
   TableStores --> Engines
   Engines --> Rules
-  Worker -. "serves pages, scripts, art, and cards offline" .-> Derby
+  Worker -. "serves pages, scripts, art, and flags offline" .-> Derby
   Worker -.-> Underground
-  Worker -.-> Tables
 ```
 
 The server is needed only to download the app. After the first visit, the service worker serves it from the cache.
 
 ## Race Model
 
-The on-device engine in `packages/shared/src/racing-local.ts` is the source of truth for accepted tickets, the race seed, the finish order, and settlement. It is pure: it takes the stored state and returns the next state, and `apps/web/src/lib/bk-derby-local.ts` stores the result in the device document. Its responses use the same types and error codes as the server's HTTP contract (`packages/shared/src/racing-solo.ts`), so the race screen renders both the same way.
+The on-device engine in `packages/shared/src/racing-local.ts` is the source of truth for the race cards and their odds, the tipsters' picks, accepted tickets, the race seed, the finish order, and settlement. It builds on the stable (`racing-stable.ts`), the cards and their hidden strengths (`racing-card.ts`), the records and the crowd's ratings that set the odds (`racing-form.ts`), the tipsters (`racing-tipsters.ts`), and the result draw and race replay (`racing-card-simulation.ts`), all in `packages/shared/src`. It is pure: it takes the stored state and returns the next state, and `apps/web/src/lib/bk-derby-local.ts` stores the result in the device document. Its responses use the same types and error codes as the server's HTTP contract (`packages/shared/src/racing-solo.ts`), so the race screen renders both the same way.
 
 A start, step by step:
 
-1. **Slip.** The race screen hands the slip and a `commandId` to the store. The store takes a Web Lock and re-reads the stored state, so two open tabs never spend the same points.
-2. **Tickets.** `startRacingLocalRace` checks the request shape, returns the earlier race if this `commandId` already started one (and refuses the id if the tickets differ), then checks the slip's total against the balance and each ticket's stake limits, in the same order as the server. A slip that breaks a rule changes nothing.
-3. **Seed.** Only after the tickets are fixed does the engine draw a random seed (`crypto.getRandomValues`). It runs `packages/shared/src/racing-simulation.ts` and keeps the first seed whose race finishes inside 50 seconds, drawing at most eight. If none does, the race is cancelled and every stake is refunded.
-4. **Settlement.** The engine debits the stakes, marks each ticket won or lost with the rules in `packages/shared/src/racing-tickets.ts`, credits the payouts, and records the race. The store writes this new state once, so a start happens completely or not at all. The race's `finishedAt` is the moment its last horse crosses the line on screen.
-5. **Replay.** The race screen rebuilds the same simulation timeline from the seed and plays it on a 100 ms clock: the countdown the race was started with, ten seconds or three, then the race.
+1. **Slip.** The race screen hands the slip, the race number of the card it was made for, and a `commandId` to the store. The store takes a Web Lock and re-reads the stored state, so two open tabs never spend the same points.
+2. **Tickets.** `startRacingLocalRace` checks the request shape, returns the earlier race if this `commandId` already started one (and refuses the id if the tickets differ), refuses the slip with `RACE_CARD_CHANGED` if its card has already run in another tab, then checks the slip's total against the balance and each ticket's stake limits, in the same order as the server. A slip that breaks a rule changes nothing. Each ticket is sold at the card's odds.
+3. **Seed.** The race has one random seed (`crypto.getRandomValues`): the one drawn when the first tipster's pick was bought, which the tipsters read, or else one drawn now that the tickets are fixed. The seed draws the finish order from the card's hidden strengths, a Plackett-Luce draw (the winner in proportion to its strength, then the runner-up from the rest, and so on), and finish times a few tenths of a second apart. Every horse finishes, so a race is never drawn again or cancelled; races stored before race cards may still show a cancellation that refunded every stake.
+4. **Settlement.** The engine debits the stakes (a pick's price was debited when it was bought), marks each ticket won or lost with the rules in `packages/shared/src/racing-tickets.ts`, credits the payouts, adds the result to the horses' records, and records the race. The store writes this new state once, so a start happens completely or not at all. The race's `finishedAt` is the moment its last horse crosses the line on screen.
+5. **Replay.** The race screen runs the race toward that result from the same seed and the stored finish times, and plays it on a 100 ms clock: the countdown the race was started with, ten seconds or three, then the race. Each horse runs to its style, front runners breaking fast and closers kicking home, and in about one race in five a horse that ends in the first three charges from the back in the final stretch. Races stored before race cards replay with the earlier simulation (`packages/shared/src/racing-simulation.ts`).
 6. **Result.** The screen holds the result back until the race finishes on screen. The balance it shows leaves out the pending payout, the race's tickets stay pending, and race history leaves the race out until its `finishedAt`. A reload mid-race resumes the replay instead of showing the result.
 
-Practice races use the same simulation with a seed drawn in the browser. They touch no points and are not recorded.
+Practice races run on the next race's card with a seed drawn in the browser, never the one a bought pick drew, and draw their result from the crowd's ratings instead of the hidden strengths. They touch no points and are not recorded.
 
-The simulation is deterministic: the same seed always produces the same race, so the animation always matches the settled result.
+The draw and the replay are deterministic: the same seed always draws the same result and runs the same race toward it, so the animation always matches the settled result.
 
 ## Fight Night Model
 
@@ -223,12 +225,12 @@ A reload during the animation shows the table where the round ends, without repl
 
 ## Wallet And Points
 
-Every game's points live in one `localStorage` document, `bk-games:device:v1`, together with BK Derby's race history, BK Underground's league and nights, and both card tables. BK Derby's earlier document, `bk-games:bk-derby:v1`, is read once and carried over with its points, reward date, and races; the first write removes it. The rules stay conservative:
+Every game's points live in one `localStorage` document, `bk-games:device:v1`, together with BK Derby's race history, the horses' records, the picks bought for the next race, BK Underground's league and nights, and both card tables. BK Derby's earlier document, `bk-games:bk-derby:v1`, is read once and carried over with its points, reward date, and races; the first write removes it. The rules stay conservative:
 
 - The daily reward creates free points for play: 1,000 points per Korea-time day, claimable once per day, shared by every game.
 - Every change re-reads the stored document inside a Web Lock and writes the new document once, so tabs cannot interleave and a change is never half applied. A bet and the points it spends are always saved together.
-- A race start validates the whole slip, draws the seed, and settles in one change, and so does a BK Underground night. A blackjack or baccarat command runs its automated phases in one change too.
-- Commands are idempotent by `commandId`: a retried start or bet returns the earlier result and charges once.
+- A race start validates the whole slip, draws the seed if no bought pick has drawn it yet, and settles in one change; so does a BK Underground night. A blackjack or baccarat command runs its automated phases in one change too.
+- Commands are idempotent by `commandId`: a retried start, pick, or bet returns the earlier result and charges once.
 - Cancellation refunds use the stake stored on the ticket.
 - A damaged race history, league, or table starts over on its own, and the points survive it.
 - Nothing about the wallet is sent anywhere.

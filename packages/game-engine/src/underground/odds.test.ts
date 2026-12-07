@@ -4,6 +4,7 @@ import {
   formatUndergroundOdds,
   getUndergroundOdds,
   getUndergroundPayout,
+  getUndergroundSlipOdds,
   getUndergroundWinChance,
   isUndergroundOdds,
   rateUndergroundBout,
@@ -64,6 +65,30 @@ describe("BK Underground odds", () => {
     expect(() => getUndergroundPayout(BigInt(100), 1.5)).toThrow(
       "whole hundredths",
     );
+  });
+
+  it("pays a combined slip at the product of its odds, rounded down once", () => {
+    expect(getUndergroundPayout(BigInt(1_000), [200, 337])).toBe(BigInt(6_740));
+    // 1000 x 1.33 x 1.33 = 1768.9
+    expect(getUndergroundPayout(BigInt(1_000), [133, 133])).toBe(BigInt(1_768));
+    expect(getUndergroundPayout(BigInt(5_000), [337])).toBe(
+      getUndergroundPayout(BigInt(5_000), 337),
+    );
+    expect(
+      getUndergroundPayout(BigInt(6_000), [1_500, 1_500, 1_500, 1_500, 1_500]),
+    ).toBe(BigInt(4_556_250_000));
+    expect(() => getUndergroundPayout(BigInt(100), [])).toThrow("at least one");
+    expect(() => getUndergroundPayout(BigInt(100), [200, 99])).toThrow(
+      "whole hundredths",
+    );
+  });
+
+  it("shows a slip's combined odds in hundredths", () => {
+    expect(getUndergroundSlipOdds([200])).toBe(200);
+    expect(getUndergroundSlipOdds([200, 337])).toBe(674);
+    expect(getUndergroundSlipOdds([133, 133])).toBe(176);
+    expect(getUndergroundSlipOdds([200, 200, 200, 200, 200])).toBe(3_200);
+    expect(() => getUndergroundSlipOdds([])).toThrow("at least one");
   });
 
   it("knows valid odds and prints them", () => {

@@ -47,11 +47,39 @@ export function rateUndergroundBout(
   };
 }
 
-// Points paid back on a winning bet, stake included: floor(amount x odds).
-export function getUndergroundPayout(amount: bigint, odds: number): bigint {
-  assertUndergroundOdds(odds);
+// Points paid back on a winning slip, stake included. A slip of several picks
+// pays only when every pick wins, at the product of their odds; either way the
+// payout is rounded down to whole points once, at the end.
+export function getUndergroundPayout(
+  amount: bigint,
+  odds: number | readonly number[],
+): bigint {
+  const legs = typeof odds === "number" ? [odds] : odds;
 
-  return (amount * BigInt(odds)) / BigInt(100);
+  if (legs.length === 0) {
+    throw new Error("A slip needs at least one pick.");
+  }
+
+  let payout = amount;
+  let scale = BigInt(1);
+
+  for (const leg of legs) {
+    assertUndergroundOdds(leg);
+    payout *= BigInt(leg);
+    scale *= BigInt(100);
+  }
+
+  return payout / scale;
+}
+
+// A slip's combined odds in hundredths, rounded down for display: 200 and 337
+// make 674 (x6.74). The payout itself uses the exact product.
+export function getUndergroundSlipOdds(odds: readonly number[]): number {
+  if (odds.length === 0) {
+    throw new Error("A slip needs at least one pick.");
+  }
+
+  return Number(getUndergroundPayout(BigInt(100), odds));
 }
 
 export function isUndergroundOdds(value: unknown): value is number {

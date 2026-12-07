@@ -69,7 +69,7 @@ None of these pages needs an account.
 - Up to ten tickets per race, of the seven types below. Each ticket stakes 100 to 6,000 points, and the slip's total must fit the balance. A slip that breaks a rule is refused whole.
 - Fixed multipliers. Each multiplier is the inverse of the ticket's chance in an evenly matched field, times a 90% payout rate. It is stored on the ticket as an integer numerator and denominator, and payouts use integer math.
 - Practice races, which cost nothing and are not recorded.
-- Recent race history, per-horse records, and ticket history on the race screen; the device keeps the latest 50 races.
+- Recent race history, per-horse records, and ticket history on the race screen; the device keeps the latest 50 races. Tapping a past race shows its finish again: each horse's time and its gap to the horse just ahead.
 - No spoilers: the payout, the ticket results, and the race's place in history appear only once the race finishes on screen, including after a reload mid-race.
 
 | Ticket | Picks | Wins when | Multiplier with six horses |

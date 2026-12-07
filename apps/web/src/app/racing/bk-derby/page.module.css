@@ -1674,6 +1674,7 @@
 .raceHistoryList,
 .horseRecordViewer,
 .ticketHistoryPanel {
+  align-content: start;
   background:
     linear-gradient(180deg, rgb(9 18 19 / 94%), rgb(5 11 12 / 96%)),
     linear-gradient(90deg, rgb(255 244 196 / 8%), transparent);
@@ -1767,6 +1768,32 @@
 
 .horseRecordItem {
   grid-template-columns: 30px minmax(0, 1fr);
+}
+
+/* Each past race is a button that opens its details. */
+.raceHistoryItem {
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) 16px;
+  text-align: left;
+  transition: border-color 120ms ease;
+  width: 100%;
+}
+
+.raceHistoryItem:hover {
+  border-color: rgb(102 239 155 / 38%);
+}
+
+.raceHistoryItem:focus-visible {
+  outline: 2px solid #66ef9b;
+  outline-offset: 1px;
+}
+
+.raceHistoryOpen {
+  color: #9fb6aa;
+  height: 16px;
+  width: 16px;
 }
 
 .raceHistoryRaceNo {
@@ -1937,6 +1964,181 @@
   font-weight: 700;
   line-height: 1.25;
   margin: 0;
+}
+
+/* A past race's finish, opened from the race history. The panel fills the
+   dialog, so a click on the dialog itself means the backdrop. Tailwind's
+   reset zeroes every margin, so the dialog centers itself here. */
+.raceDetailDialog {
+  background: transparent;
+  border: 0;
+  color: #f5f8f5;
+  margin: auto;
+  max-width: none;
+  padding: 0;
+  width: min(400px, calc(100vw - 28px));
+}
+
+.raceDetailDialog::backdrop {
+  background: rgb(2 7 8 / 64%);
+}
+
+.raceDetailPanel {
+  background: linear-gradient(180deg, rgb(10 20 21 / 98%), rgb(5 11 12 / 98%));
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 10px;
+  box-shadow:
+    0 24px 60px rgb(0 0 0 / 48%),
+    inset 0 1px 0 rgb(255 255 255 / 10%);
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+
+.raceDetailHeader {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.raceDetailHeader span {
+  color: #9fb6aa;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.raceDetailHeader strong {
+  color: #fff4c4;
+  display: block;
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1.1;
+  margin-top: 5px;
+}
+
+.raceDetailHeader small {
+  color: #9fb6aa;
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.raceDetailClose {
+  align-items: center;
+  background: rgb(255 255 255 / 8%);
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 6px;
+  color: #f5f8f5;
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+}
+
+.raceDetailClose:hover {
+  background: rgb(255 255 255 / 14%);
+}
+
+.raceDetailClose:focus-visible {
+  outline: 2px solid #66ef9b;
+  outline-offset: 2px;
+}
+
+.raceDetailClose svg {
+  height: 16px;
+  width: 16px;
+}
+
+.raceDetailColumns,
+.raceDetailRows li {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 40px minmax(0, 1fr) 56px 56px;
+}
+
+.raceDetailColumns {
+  color: #9fb6aa;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 0 8px 0 4px;
+  text-transform: uppercase;
+}
+
+.raceDetailColumns span:nth-child(n + 3),
+.raceDetailRows li > span:nth-child(n + 3) {
+  text-align: right;
+}
+
+.raceDetailRows {
+  display: grid;
+  gap: 5px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.raceDetailRows li {
+  background: rgb(255 255 255 / 7%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 900;
+  min-height: 36px;
+  padding: 4px 8px 4px 4px;
+}
+
+/* The rank badges outside the horse records: the base look only, so the
+   gold, silver, and bronze rules still win. */
+:where(.raceDetailRows) .horseRecordRank {
+  background: rgb(4 9 10 / 36%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 4px;
+  color: #c5d5cd;
+  font-size: 11px;
+  line-height: 1;
+  min-height: 24px;
+  padding: 4px 5px;
+}
+
+.raceDetailHorse {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.raceDetailHorse .badge {
+  flex: none;
+  font-size: 13px;
+  height: 24px;
+  min-width: 24px;
+}
+
+.raceDetailHorse span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.raceDetailGap {
+  color: #66ef9b;
+}
+
+.raceDetailNote {
+  color: #9fb6aa;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 2px 0 0;
 }
 
 .gameHud .socketError {

@@ -34,7 +34,7 @@ The daily reward, 1,000 points per Korea-time day, is shared by every game and c
 - Start button: `startLocalDerbyRace` in `src/lib/bk-derby-local.ts` places the tickets, settles the race, and returns its seed
 - Track that replays the shared deterministic simulation from that seed, after a ten-second countdown; the soundtrack plays at 1.4x throughout, so its intro fills the countdown and its race theme lands on the start
 - Result board that fills in as horses cross the line and stays through the result, then clears before the next race; on a phone it waits for the last horse, and the status bar shows the first three meanwhile
-- Race history, horse records, and ticket history from the device
+- Race history, horse records, and ticket history from the device; tapping a past race opens its finish: each horse's time and its gap to the horse just ahead
 - Balance that holds back a payout until the race finishes on screen
 
 `src/lib/bk-derby-local.ts` runs the rules in `packages/shared/src/racing-local.ts`, which returns the same types and error codes as the server's HTTP contract, and saves the result through the device store. Practice races use a seed drawn in the browser and touch no points.

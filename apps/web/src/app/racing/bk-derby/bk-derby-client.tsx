@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -11,7 +12,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Home } from "lucide-react";
+import { ArrowLeft, ChevronRight, Home, X } from "lucide-react";
 import {
   RacingLocalError,
   getRacingLocalDate,
@@ -1877,6 +1878,10 @@ function RaceHistoryList({
   history: RaceHistoryViewState;
   title: string;
 }) {
+  const [selectedRaceId, setSelectedRaceId] = useState<string | null>(null);
+  const selectedRace =
+    history.races.find((race) => race.raceId === selectedRaceId) ?? null;
+
   return (
     <section className={styles.raceHistoryList} aria-label="Race history">
       <div className={styles.raceHistoryHeader}>
@@ -1899,24 +1904,38 @@ function RaceHistoryList({
             });
 
             return (
-              <li className={styles.raceHistoryItem} key={race.raceId}>
-                <span className={styles.raceHistoryRaceNo}>{raceLabel}</span>
-                <div
-                  className={styles.raceHistoryResultChips}
-                  aria-label={`${raceLabel} result order`}
+              <li key={race.raceId}>
+                <button
+                  aria-haspopup="dialog"
+                  aria-label={`${raceLabel} 결과 자세히 보기: ${orderedEntries
+                    .map(
+                      (entry) =>
+                        `${formatKoreanRank(entry.finalRank)} ${entry.number}번`,
+                    )
+                    .join(", ")}`}
+                  className={styles.raceHistoryItem}
+                  onClick={() => setSelectedRaceId(race.raceId)}
+                  type="button"
                 >
-                  {orderedEntries.map((entry) => (
-                    <span
-                      className={`${styles.raceHistoryHorseChip} ${
-                        styles[getHistoryHorseColor(entry.number)]
-                      }`}
-                      key={entry.raceEntryId}
-                      title={`${formatKoreanRank(entry.finalRank)} ${entry.number}번`}
-                    >
-                      {entry.number}
-                    </span>
-                  ))}
-                </div>
+                  <span className={styles.raceHistoryRaceNo}>{raceLabel}</span>
+                  <span className={styles.raceHistoryResultChips}>
+                    {orderedEntries.map((entry) => (
+                      <span
+                        className={`${styles.raceHistoryHorseChip} ${
+                          styles[getHistoryHorseColor(entry.number)]
+                        }`}
+                        key={entry.raceEntryId}
+                        title={`${formatKoreanRank(entry.finalRank)} ${entry.number}번`}
+                      >
+                        {entry.number}
+                      </span>
+                    ))}
+                  </span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={styles.raceHistoryOpen}
+                  />
+                </button>
               </li>
             );
           })}
@@ -1928,7 +1947,110 @@ function RaceHistoryList({
             : (history.errorMessage ?? emptyText)}
         </p>
       )}
+
+      <RaceDetailDialog
+        onClose={() => setSelectedRaceId(null)}
+        race={selectedRace}
+      />
     </section>
+  );
+}
+
+// One past race's finish: each horse's time and how far it was behind the
+// horse just ahead. Opened from the race history; Escape, the close button,
+// and a click outside the panel close it.
+function RaceDetailDialog({
+  onClose,
+  race,
+}: {
+  onClose: () => void;
+  race: RacingSettledRaceSnapshot | null;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+
+    if (!dialog) {
+      return;
+    }
+
+    if (race && !dialog.open) {
+      dialog.showModal();
+    } else if (!race && dialog.open) {
+      dialog.close();
+    }
+  }, [race]);
+
+  const rows = race ? buildRaceDetailRows(race) : [];
+
+  return (
+    <dialog
+      aria-labelledby={titleId}
+      className={styles.raceDetailDialog}
+      onClick={(event) => {
+        // The panel fills the dialog, so a click on the dialog itself landed
+        // on the backdrop.
+        if (event.target === event.currentTarget) {
+          event.currentTarget.close();
+        }
+      }}
+      onClose={onClose}
+      ref={dialogRef}
+    >
+      {race ? (
+        <div className={styles.raceDetailPanel}>
+          <div className={styles.raceDetailHeader}>
+            <div>
+              <span>Race result</span>
+              <strong id={titleId}>
+                {getRaceLabel({
+                  isPractice: isPracticeRaceId(race.raceId),
+                  raceNo: race.raceNo,
+                })}
+              </strong>
+              {race.startedAt ? (
+                <small>출발 {formatTicketTime(race.startedAt)}</small>
+              ) : null}
+            </div>
+            <button
+              aria-label="닫기"
+              className={styles.raceDetailClose}
+              onClick={() => dialogRef.current?.close()}
+              type="button"
+            >
+              <X aria-hidden="true" />
+            </button>
+          </div>
+
+          <div aria-hidden="true" className={styles.raceDetailColumns}>
+            <span>순위</span>
+            <span>말</span>
+            <span>기록</span>
+            <span>차이</span>
+          </div>
+          <ol className={styles.raceDetailRows}>
+            {rows.map((row) => (
+              <li key={row.raceEntryId}>
+                <HorseRecordRankBadge rank={row.rank} />
+                <span className={styles.raceDetailHorse}>
+                  <span className={`${styles.badge} ${styles[row.color]}`}>
+                    {row.number}
+                  </span>
+                  <span>{row.name}</span>
+                </span>
+                <span>{row.timeLabel}</span>
+                <span className={styles.raceDetailGap}>{row.gapLabel}</span>
+              </li>
+            ))}
+          </ol>
+          <p className={styles.raceDetailNote}>
+            차이는 바로 앞에 들어온 말과의 간격입니다.
+          </p>
+        </div>
+      ) : null}
+    </dialog>
   );
 }
 
@@ -3460,7 +3582,55 @@ function formatFinishTime(finishedAtMs: number | null) {
     return "--.--s";
   }
 
-  return `${(finishedAtMs / 1000).toFixed(2)}s`;
+  return formatCentiseconds(toCentiseconds(finishedAtMs));
+}
+
+type RaceDetailRow = {
+  color: AssetHorse["color"];
+  gapLabel: string;
+  name: string;
+  number: number;
+  raceEntryId: string;
+  rank: number;
+  timeLabel: string;
+};
+
+// The finish order with each horse's time and its gap to the horse just
+// ahead. Gaps are taken between the rounded times, so they always match the
+// times shown beside them.
+function buildRaceDetailRows(race: RacingSettledRaceSnapshot): RaceDetailRow[] {
+  const ordered = [...race.entries].sort(
+    (left, right) =>
+      left.finalRank - right.finalRank ||
+      left.finishedAtMs - right.finishedAtMs,
+  );
+
+  return ordered.map((entry, index) => {
+    const previous = ordered[index - 1];
+    const centiseconds = toCentiseconds(entry.finishedAtMs);
+
+    return {
+      color: getHistoryHorseColor(entry.number),
+      gapLabel: previous
+        ? `+${formatCentiseconds(
+            centiseconds - toCentiseconds(previous.finishedAtMs),
+          )}`
+        : "—",
+      name: entry.name,
+      number: entry.number,
+      raceEntryId: entry.raceEntryId,
+      rank: entry.finalRank,
+      timeLabel: formatCentiseconds(centiseconds),
+    };
+  });
+}
+
+function toCentiseconds(ms: number) {
+  return Math.round(ms / 10);
+}
+
+function formatCentiseconds(centiseconds: number) {
+  return `${(centiseconds / 100).toFixed(2)}s`;
 }
 
 function clamp(value: number, min: number, max: number) {

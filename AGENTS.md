@@ -8,7 +8,7 @@ Keep this file concise and current. It contains repository-wide guidance only; t
 - `apps/game-server`: NestJS authentication bridge and authoritative real-time server for the dormant server versions of blackjack and baccarat; no live game uses it.
 - `packages/db`: Drizzle schema, migrations, wallet, ledger, rewards, betting, and settlement.
 - `packages/game-engine`: Pure game rules and deterministic simulations.
-- `packages/shared`: Public cross-app types, the on-device engines for BK Derby, blackjack, and baccarat and the device wallet they share, BK Derby's ticket rules, the BK Derby HTTP contract, card-game socket contracts (whose shapes the on-device tables also use), and the deterministic race simulation that settles each race and drives its replay.
+- `packages/shared`: Public cross-app types, the on-device engines for BK Derby, BK Underground, blackjack, and baccarat and the device wallet they share, BK Derby's ticket rules, the BK Derby HTTP contract, card-game socket contracts (whose shapes the on-device tables also use), and the deterministic race simulation that settles each race and drives its replay.
 - `docs`: Architecture, domain specifications, implementation decisions, and operational reports.
 - `private`: Personal reference material; never treat it as implementation authority or commit it.
 
@@ -26,7 +26,8 @@ Read only the documents relevant to the task:
 - Blackjack and baccarat (single-player on the device with the server's rules and pacing; seats, shoe, and history stay on the device): `packages/shared/src/blackjack-local.ts`, `packages/shared/src/baccarat-local.ts`, the rules in `packages/game-engine`, `apps/web/src/lib/blackjack-local.ts`, `apps/web/src/lib/baccarat-local.ts`, `apps/web/src/lib/step-player.ts`, and `apps/web/src/app/blackjack`, `apps/web/src/app/baccarat`
 - Offline PWA: `apps/web/src/app/manifest.ts`, `apps/web/public/sw.js`, `apps/web/src/app/_pwa`
 - Dormant server versions of blackjack and baccarat (game-server namespaces, server settlement, game token, admin API; off unless `CARD_GAMES_ENABLED=true`): `docs/archive/card-games/00_INDEX.md`
-- Boxing: `docs/16_BOXING_BACKEND_SPEC.md`
+- BK Underground (underground fight nights, single-player with no account; five bettable bouts a night on one parlay slip, odds from public records only; fighters' HP, stats, and traits never reach the screen): `docs/22_BK_UNDERGROUND_DESIGN.md`, `packages/game-engine/src/underground`, `packages/shared/src/underground-local.ts`, `apps/web/src/lib/bk-underground-local.ts`, and `apps/web/src/app/underground`
+- Boxing (dormant server spec; BK Underground does not follow it): `docs/16_BOXING_BACKEND_SPEC.md`
 - Deployment: `docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md`
 - Next.js PPR work: `docs/19_NEXT16_PPR_ADOPTION_PLAN.md`, `docs/21_PPR_FINAL_PERFORMANCE_REPORT.md`
 
@@ -58,7 +59,7 @@ Database smoke scripts require the appropriate local environment and PostgreSQL 
 
 ## Critical Invariants
 
-- The server is authoritative for cards, game state, bet limits, results, payouts, and settlement. Exception: the live games (BK Derby, blackjack, baccarat) are free-points solo games with no account that deal, check bets, settle, and keep one shared wallet on the device (one browser storage document, written once per change under a Web Lock, idempotent by command ID); they never touch the server wallet or ledger, and their points convert to nothing.
+- The server is authoritative for cards, game state, bet limits, results, payouts, and settlement. Exception: the live games (BK Derby, BK Underground, blackjack, baccarat) are free-points solo games with no account that deal, check bets, settle, and keep one shared wallet on the device (one browser storage document, written once per change under a Web Lock, idempotent by command ID); they never touch the server wallet or ledger, and their points convert to nothing.
 - Every point mutation must be idempotent and must update the wallet and append its ledger entry in one database transaction.
 - Never broadcast wallet balances, ledger data, auth tokens, raw auth user IDs, or admin roles in public table events.
 - Round cancellation refunds use the persisted final bet amount and must be safe to retry.

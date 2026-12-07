@@ -7,14 +7,12 @@ import {
   listRacingLocalBets,
   listRacingLocalRaces,
   startRacingLocalRace,
+  type RacingLocalBetHistorySnapshot,
+  type RacingLocalStartRequest,
+  type RacingLocalStartResponse,
+  type RacingLocalStateResponse,
 } from "@bk-games/shared/src/racing-local";
-import type {
-  RacingSoloBetsResponse,
-  RacingSoloRacesResponse,
-  RacingSoloStartRequest,
-  RacingSoloStartResponse,
-  RacingSoloStateResponse,
-} from "@bk-games/shared/src/racing-solo";
+import type { RacingSoloRacesResponse } from "@bk-games/shared/src/racing-solo";
 
 import {
   claimDeviceDailyReward,
@@ -34,7 +32,7 @@ import {
 
 export type LocalDerbyDailyReward = DeviceDailyReward;
 
-export function loadLocalDerbyState(): RacingSoloStateResponse {
+export function loadLocalDerbyState(): RacingLocalStateResponse {
   return getRacingLocalStateResponse(readRacingState(), Date.now());
 }
 
@@ -50,11 +48,11 @@ export async function claimLocalDerbyDailyReward() {
   return claimDeviceDailyReward();
 }
 
-// Throws a RacingLocalError carrying the HTTP API's error code when the slip
-// is refused.
+// Throws a RacingLocalError carrying the HTTP API's error code, or
+// RACE_CARD_CHANGED, when the slip is refused.
 export async function startLocalDerbyRace(
-  request: RacingSoloStartRequest,
-): Promise<RacingSoloStartResponse> {
+  request: RacingLocalStartRequest,
+): Promise<RacingLocalStartResponse> {
   return updateDeviceState((device) => {
     const racing = getDeviceRacingState(device);
     const result = startRacingLocalRace(racing, request, {
@@ -77,7 +75,9 @@ export function listLocalDerbyRaces(limit: number): RacingSoloRacesResponse {
   return { races: listRacingLocalRaces(readRacingState(), Date.now(), limit) };
 }
 
-export function listLocalDerbyBets(limit: number): RacingSoloBetsResponse {
+export function listLocalDerbyBets(limit: number): {
+  bets: RacingLocalBetHistorySnapshot[];
+} {
   return { bets: listRacingLocalBets(readRacingState(), limit) };
 }
 

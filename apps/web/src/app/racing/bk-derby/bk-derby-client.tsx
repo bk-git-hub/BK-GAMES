@@ -13,21 +13,33 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Home } from "lucide-react";
 import {
+  buildRacingCardOddsBoard,
+  getRacingCardOddsNumerator,
+  type RacingCardOddsBoard,
+  type RacingCardPace,
+} from "@bk-games/shared/src/racing-card";
+import {
   RacingLocalError,
+  getRacingLocalCard,
   getRacingLocalDate,
+  getRacingLocalHorses,
+  type RacingLocalBetHistorySnapshot,
+  type RacingLocalErrorCode,
+  type RacingLocalStateResponse,
 } from "@bk-games/shared/src/racing-local";
 import type {
   RacingSoloConfig,
-  RacingSoloErrorCode,
   RacingSoloRacePhase,
-  RacingSoloStateResponse,
   RacingSoloViewer,
 } from "@bk-games/shared/src/racing-solo";
+import type { RacingRunningStyle } from "@bk-games/shared/src/racing-stable";
+import {
+  RACING_ODDS_DENOMINATOR,
+  calculateRacingPayoutAmount,
+} from "@bk-games/shared/src/racing-tickets";
 import type {
-  RacingBetHistorySnapshot,
   RacingBetHistoryStatus,
   RacingBetType,
-  RacingHorseSnapshot,
   RacingRaceEntrySnapshot,
   RacingSettledRaceSnapshot,
 } from "@bk-games/shared/src/socket-events";
@@ -46,6 +58,7 @@ import {
   createLineupEntries,
   createPointsRun,
   createPracticeRun,
+  createRaceCardView,
   getSlipFingerprint,
   getSlipTotal,
   getSoloRunFinishMarks,
@@ -55,6 +68,7 @@ import {
   sampleSoloRunTick,
   toSettledRaceSnapshot,
   toStartTicketRequests,
+  type SoloRaceCard,
   type SoloRaceFinishMark,
   type SoloRaceRun,
   type SoloRaceTick,
@@ -133,6 +147,8 @@ type RacingTicketItem = {
   betId: string;
   betType: RacingBetType;
   createdAt: string;
+  // The odds the ticket was sold at; null for tickets from before race cards.
+  oddsNumerator: number | null;
   payoutAmount: number | null;
   raceId: string;
   raceNo: number;
@@ -163,19 +179,15 @@ type RaceHistoryViewState = {
 };
 
 type BetHistoryViewState = {
-  bets: RacingBetHistorySnapshot[];
+  bets: RacingLocalBetHistorySnapshot[];
   errorMessage: string | null;
   status: HistoryStatus;
 };
 
-type HorseRecord = {
-  averageRank: number | null;
-  color: AssetHorse["color"];
-  name: string;
-  number: number;
+// A stable horse's results in this device's races, newest first.
+type HorseForm = {
   recentRanks: number[];
   starts: number;
-  top3: number;
   wins: number;
 };
 
@@ -220,7 +232,7 @@ type StartRaceOutcome =
   | { ok: true; kind: "points"; replayed: boolean }
   | { ok: true; kind: "practice" }
   | { ok: true; kind: "cancelled" }
-  | { ok: false; code: RacingSoloErrorCode; message: string };
+  | { ok: false; code: RacingLocalErrorCode; message: string };
 
 type DailyRewardOutcome =
   | { ok: true; claimed: boolean; amount: string }
@@ -229,6 +241,10 @@ type DailyRewardOutcome =
 const activeClockMs = 100;
 const idleClockMs = 1_000;
 const raceHistoryLimit = 8;
+// A horse runs in about one race in seven, so its form reads every race the
+// device keeps.
+const raceFormLimit = 50;
+const recentFormCount = 3;
 const betHistoryLimit = 20;
 // The countdown from the start button to the gates opening; the on-device
 // engine's prestartMs (packages/shared/src/racing-local.ts) matches it.
@@ -261,7 +277,6 @@ const startLaneTops = [
   "90.5%",
 ];
 const defaultRacingBetType: RacingBetType = "WIN";
-const estimatedRacingPayoutRate = 0.9;
 const quickStakeAmounts = [100, 500, 1_000, 5_000] as const;
 const idleRaceHistory: RaceHistoryViewState = {
   errorMessage: null,
@@ -333,6 +348,38 @@ const racingBetTypeConfigs: RacingBetTypeConfig[] = [
   },
 ];
 
+const runningStyleLabels: Record<
+  RacingRunningStyle,
+  { label: string; detail: string }
+> = {
+  FRONT: { label: "도주", detail: "출발부터 앞에서 끌고 갑니다." },
+  STALKER: { label: "선행", detail: "선두 바로 뒤에서 기회를 봅니다." },
+  MIDPACK: { label: "선입", detail: "무리 가운데서 힘을 아꼈다가 나섭니다." },
+  CLOSER: { label: "추입", detail: "뒤에서 따라가다 막판에 몰아칩니다." },
+};
+
+const paceLabels: Record<RacingCardPace, { label: string; detail: string }> = {
+  SLOW: {
+    label: "페이스 느림",
+    detail: "도주마가 없어 선행마가 흐름을 쥡니다.",
+  },
+  EVEN: {
+    label: "페이스 보통",
+    detail: "도주마 한 마리가 편하게 앞에 섭니다.",
+  },
+  FAST: {
+    label: "페이스 빠름",
+    detail: "도주마끼리 다퉈 뒤에서 오는 말에게 기회가 옵니다.",
+  },
+};
+
+const horseStatLabels = [
+  { key: "speed", label: "스피드", detail: "짧은 경주에서 중요합니다." },
+  { key: "stamina", label: "지구력", detail: "긴 경주에서 중요합니다." },
+  { key: "burst", label: "순발력", detail: "막판 스퍼트의 힘입니다." },
+  { key: "consistency", label: "안정성", detail: "컨디션 기복이 적습니다." },
+] as const;
+
 const assetHorses: AssetHorse[] = [
   {
     color: "red",
@@ -372,19 +419,6 @@ const assetHorses: AssetHorse[] = [
     offset: "-0.3s",
   },
 ];
-
-const baseHorseProfiles: DisplayHorse[] = assetHorses.map((horse, index) => ({
-  ...horse,
-  isCoasting: false,
-  lane: index + 1,
-  name: `${horse.color} runner`,
-  number: index + 1,
-  progress: 0,
-  raceEntryId: `asset-${index + 1}`,
-  rank: index + 1,
-  startLaneTop: startLaneTops[index] ?? startLaneTops[startLaneTops.length - 1],
-  startX: "10.5%",
-}));
 
 export function BkDerbyClient() {
   const router = useRouter();
@@ -436,7 +470,15 @@ export function BkDerbyClient() {
     () => (run ? getSoloRunFinishMarks(run, finishedCount) : []),
     [finishedCount, run],
   );
-  const nextIsPractice = !hasWallet || slip.length === 0;
+  // Tickets are picked from one race's card. Once another race has used it,
+  // they no longer apply; they leave the slip at its next change.
+  const slipRaceNo = solo.nextRaceNo;
+  const activeSlip = useMemo(
+    () => slip.filter((ticket) => ticket.raceNo === slipRaceNo),
+    [slip, slipRaceNo],
+  );
+  const droppedSlipCount = slip.length - activeSlip.length;
+  const nextIsPractice = !hasWallet || activeSlip.length === 0;
   const nextRaceNo = nextIsPractice ? solo.nextPracticeNo : solo.nextRaceNo;
   const trackView = useMemo(
     () =>
@@ -476,6 +518,15 @@ export function BkDerbyClient() {
   const progressHorses = useMemo(
     () => [...displayHorses].sort((left, right) => left.number - right.number),
     [displayHorses],
+  );
+  // The card of the race on the track, or of the next race while the gate
+  // waits.
+  const shownCard =
+    (run && trackView.race.raceId === run.raceId ? run.card : null) ??
+    solo.cardView;
+  const horseForms = useMemo(
+    () => buildHorseForms(raceHistory.races),
+    [raceHistory.races],
   );
   const bettingHorses = useMemo<BetHorseOption[]>(
     () =>
@@ -533,7 +584,7 @@ export function BkDerbyClient() {
     walletBalanceAmount === null
       ? null
       : Math.max(0, walletBalanceAmount - pendingPayout);
-  const slipTotal = getSlipTotal(slip);
+  const slipTotal = getSlipTotal(activeSlip);
   const displayedRaceHistory = useDisplayedRaceHistory({
     currentRun: run,
     isRunFinished,
@@ -545,10 +596,10 @@ export function BkDerbyClient() {
       buildSoloTicketHistory({
         bets: betHistory.bets,
         isRunFinished,
-        races: displayedRaceHistory.races,
+        races: raceHistory.races,
         run,
       }),
-    [betHistory.bets, displayedRaceHistory.races, isRunFinished, run],
+    [betHistory.bets, isRunFinished, raceHistory.races, run],
   );
   const addTicketValidationReason = getAddTicketValidation({
     amountText: betAmount,
@@ -557,7 +608,7 @@ export function BkDerbyClient() {
     limits: config?.bettingLimits ?? null,
     maxTickets: config?.maxTicketsPerRace ?? 0,
     selectedCount: activeSelectedNumbers.length,
-    slipLength: slip.length,
+    slipLength: activeSlip.length,
     typeConfig: activeBetTypeConfig,
   });
   const startValidationReason = getStartValidation({
@@ -577,7 +628,7 @@ export function BkDerbyClient() {
   const feedbackHint = hasWallet
     ? isRaceActive
       ? "경주가 끝나면 다음 경주를 출발할 수 있습니다. 다음 경주 마권은 지금 담아 둘 수 있습니다."
-      : slip.length > 0
+      : activeSlip.length > 0
         ? "출발을 누르면 담은 마권이 한 번에 발권되고 경주가 시작됩니다."
         : (addTicketValidationReason ??
           "마권을 담지 않고 출발하면 연습 경주가 시작됩니다.")
@@ -859,12 +910,13 @@ export function BkDerbyClient() {
     }
 
     setSlip((current) => [
-      ...current,
+      ...current.filter((ticket) => ticket.raceNo === slipRaceNo),
       {
         amount,
         betType: effectiveBetType,
         entryNumbers: activeSelectedNumbers,
         id: createRandomHex(8),
+        raceNo: slipRaceNo,
       },
     ]);
     setSelectedBetNumbers([]);
@@ -879,7 +931,11 @@ export function BkDerbyClient() {
   };
 
   const handleRemoveTicket = (ticketId: string) => {
-    setSlip((current) => current.filter((ticket) => ticket.id !== ticketId));
+    setSlip((current) =>
+      current.filter(
+        (ticket) => ticket.id !== ticketId && ticket.raceNo === slipRaceNo,
+      ),
+    );
     setBetFeedback(null);
   };
 
@@ -922,7 +978,7 @@ export function BkDerbyClient() {
 
     primeRaceBgm();
 
-    if (!hasWallet || slip.length === 0) {
+    if (!hasWallet || activeSlip.length === 0) {
       const outcome = solo.startPracticeRace();
 
       if (outcome.ok) {
@@ -939,12 +995,12 @@ export function BkDerbyClient() {
     }
 
     showFeedback({
-      detail: `${slip.length}장 · ${formatPoints(slipTotal)}P 발권 중입니다.`,
+      detail: `${activeSlip.length}장 · ${formatPoints(slipTotal)}P 발권 중입니다.`,
       title: "출발 준비",
       tone: "pending",
     });
 
-    const outcome = await solo.startPointsRace(slip);
+    const outcome = await solo.startPointsRace(activeSlip, slipRaceNo);
 
     if (!outcome.ok) {
       showFeedback({
@@ -1176,6 +1232,7 @@ export function BkDerbyClient() {
               </div>
 
               <div className={styles.raceHistoryDeck}>
+                <RaceCardPanel card={shownCard} forms={horseForms} />
                 <RaceHistoryList
                   emptyText={
                     hasWallet
@@ -1184,10 +1241,6 @@ export function BkDerbyClient() {
                   }
                   history={displayedRaceHistory}
                   title={hasWallet ? "My races" : "Practice"}
-                />
-                <HorseRecordViewer
-                  history={displayedRaceHistory}
-                  lineup={lineup}
                 />
               </div>
             </div>
@@ -1199,10 +1252,10 @@ export function BkDerbyClient() {
                 dailyRewardAmount={solo.dailyReward?.amount ?? null}
                 amount={betAmount}
                 availableBetTypes={availableBetTypeConfigs}
+                droppedSlipCount={droppedSlipCount}
                 entries={bettingHorses}
                 feedback={visibleFeedback}
                 feedbackHint={feedbackHint}
-                fieldSize={config?.fieldSize ?? bettingHorses.length}
                 hasWallet={hasWallet}
                 isRaceActive={isRaceActive}
                 isStartPending={solo.isStartPending}
@@ -1223,6 +1276,7 @@ export function BkDerbyClient() {
                   void handleStartRace();
                 }}
                 onToggleEntry={handleToggleBetEntry}
+                oddsBoard={solo.oddsBoard}
                 phaseLabel={getBettingPhaseLabel(trackView)}
                 playerNickname={viewer?.nickname ?? null}
                 raceLabel={getRaceLabel({
@@ -1231,7 +1285,7 @@ export function BkDerbyClient() {
                 })}
                 selectedBetType={effectiveBetType}
                 selectedNumbers={activeSelectedNumbers}
-                slip={slip}
+                slip={activeSlip}
                 slipTotal={slipTotal}
                 startValidationReason={startValidationReason}
                 timerText={racePhaseValue}
@@ -1310,10 +1364,10 @@ function RacingBettingPanel({
   canClaimDailyReward,
   dailyRewardAmount,
   availableBetTypes,
+  droppedSlipCount,
   entries,
   feedback,
   feedbackHint,
-  fieldSize,
   hasWallet,
   isRaceActive,
   isStartPending,
@@ -1330,6 +1384,7 @@ function RacingBettingPanel({
   onSetStake,
   onStartRace,
   onToggleEntry,
+  oddsBoard,
   phaseLabel,
   playerNickname,
   raceLabel,
@@ -1346,10 +1401,10 @@ function RacingBettingPanel({
   canClaimDailyReward: boolean;
   dailyRewardAmount: string | null;
   availableBetTypes: RacingBetTypeConfig[];
+  droppedSlipCount: number;
   entries: BetHorseOption[];
   feedback: BetFeedback | null;
   feedbackHint: string;
-  fieldSize: number;
   hasWallet: boolean;
   isRaceActive: boolean;
   isStartPending: boolean;
@@ -1366,6 +1421,8 @@ function RacingBettingPanel({
   onSetStake: (amount: number) => void;
   onStartRace: () => void;
   onToggleEntry: (entryNumber: number) => void;
+  // The next race's odds; null until the card is loaded.
+  oddsBoard: RacingCardOddsBoard | null;
   phaseLabel: string;
   playerNickname: string | null;
   raceLabel: string;
@@ -1380,9 +1437,15 @@ function RacingBettingPanel({
   const activeConfig = getRacingBetTypeConfig(selectedBetType);
   const canEditSlip = hasWallet && !isStartPending;
   const amountValue = parsePointAmountText(amount);
-  const estimatedOdds = getEstimatedOddsMultiplier(selectedBetType, fieldSize);
+  // The exact odds once the selection is complete; the card's range before.
+  const selectionOdds =
+    oddsBoard && selectedNumbers.length === activeConfig.requiredSelections
+      ? getRacingCardOddsNumerator(oddsBoard, selectedBetType, selectedNumbers)
+      : null;
   const estimatedReturn =
-    amountValue === null ? null : Math.floor(amountValue * estimatedOdds);
+    amountValue === null || selectionOdds === null
+      ? null
+      : Number(calculateRacingPayoutAmount(BigInt(amountValue), selectionOdds));
   const entryByNumber = new Map(entries.map((entry) => [entry.number, entry]));
   const selectedOrderByNumber = new Map(
     selectedNumbers.map((entryNumber, index) => [entryNumber, index + 1]),
@@ -1461,7 +1524,7 @@ function RacingBettingPanel({
             >
               <span>{config.shortLabel}</span>
               <strong>{config.label}</strong>
-              <em>{formatOddsMultiplier(config.type, fieldSize)}</em>
+              <em>{formatOddsRange(oddsBoard?.[config.type])}</em>
             </button>
           ))}
         </div>
@@ -1514,7 +1577,12 @@ function RacingBettingPanel({
                 type="button"
               >
                 <span className={styles.betHorseNumber}>{entry.number}</span>
-                <span className={styles.betHorseName}>{entry.name}</span>
+                <span className={styles.betHorseText}>
+                  <span className={styles.betHorseName}>{entry.name}</span>
+                  <span className={styles.betHorseOdds}>
+                    {getHorseOddsText(oddsBoard, selectedBetType, entry.number)}
+                  </span>
+                </span>
                 {selectedOrder ? (
                   <span className={styles.betHorseMark}>{selectedOrder}</span>
                 ) : null}
@@ -1566,7 +1634,10 @@ function RacingBettingPanel({
               {formatPointText(limits?.maxBet)}P
             </span>
             <strong>
-              x{estimatedOdds.toFixed(1)} /{" "}
+              {selectionOdds === null
+                ? formatOddsRange(oddsBoard?.[selectedBetType])
+                : `x${formatOdds(selectionOdds)}`}{" "}
+              /{" "}
               {estimatedReturn === null
                 ? "-"
                 : `${formatPoints(estimatedReturn)}P`}
@@ -1606,10 +1677,22 @@ function RacingBettingPanel({
               </button>
             ) : null}
           </div>
+          {droppedSlipCount > 0 ? (
+            <p className={styles.betSlipNotice}>
+              출전표가 바뀌어 담아 둔 마권 {droppedSlipCount}장을 뺐습니다.
+            </p>
+          ) : null}
           {slip.length > 0 ? (
             <ol>
               {slip.map((ticket) => {
                 const ticketConfig = getRacingBetTypeConfig(ticket.betType);
+                const ticketOdds = oddsBoard
+                  ? getRacingCardOddsNumerator(
+                      oddsBoard,
+                      ticket.betType,
+                      ticket.entryNumbers,
+                    )
+                  : null;
 
                 return (
                   <li className={styles.betSlipItem} key={ticket.id}>
@@ -1629,7 +1712,12 @@ function RacingBettingPanel({
                         </span>
                       ))}
                     </span>
-                    <em>{formatPoints(ticket.amount)}P</em>
+                    <em>
+                      {formatPoints(ticket.amount)}P
+                      {ticketOdds === null
+                        ? ""
+                        : ` · x${formatOdds(ticketOdds)}`}
+                    </em>
                     <button
                       aria-label={`${ticketConfig.label} 마권 빼기`}
                       disabled={!canEditSlip}
@@ -1723,6 +1811,9 @@ function TicketHistoryPanel({
                     {ticket.amount === null
                       ? "Stake -"
                       : `${formatPoints(ticket.amount)}P`}
+                    {ticket.oddsNumerator === null
+                      ? ""
+                      : ` · x${formatOdds(ticket.oddsNumerator)}`}
                   </span>
                   <time>{formatTicketTime(ticket.createdAt)}</time>
                 </div>
@@ -1788,90 +1879,112 @@ function TicketHistoryPanel({
   );
 }
 
-function HorseRecordViewer({
-  history,
-  lineup,
+// The race card: each horse's odds, how it runs, its condition and stats,
+// and its last results on this device.
+function RaceCardPanel({
+  card,
+  forms,
 }: {
-  history: RaceHistoryViewState;
-  lineup: RacingRaceEntrySnapshot[];
+  card: SoloRaceCard | null;
+  forms: Map<string, HorseForm>;
 }) {
-  const records = buildHorseRecords(history.races, lineup);
+  if (!card) {
+    return null;
+  }
+
+  const pace = paceLabels[card.pace];
 
   return (
-    <section className={styles.horseRecordViewer} aria-label="Horse records">
-      <div className={styles.horseRecordHeader}>
+    <section className={styles.raceCardPanel} aria-label="Race card">
+      <div className={styles.raceCardHeader}>
         <div>
-          <span>Horse records</span>
-          <strong>말별 최근 성적</strong>
+          <span>Race card</span>
+          <strong>Race {card.raceNo} 출전표</strong>
         </div>
-        <em>{records.length}</em>
+        <div className={styles.raceCardMeta}>
+          <em title="짧은 경주는 스피드, 긴 경주는 지구력이 중요합니다.">
+            {formatPoints(card.distanceM)}m
+          </em>
+          <em title={pace.detail}>{pace.label}</em>
+        </div>
       </div>
 
-      {records.length > 0 ? (
-        <ol>
-          {records.map((record) => (
-            <li className={styles.horseRecordItem} key={record.number}>
-              <span
-                className={`${styles.horseRecordNumber} ${
-                  styles[record.color]
-                }`}
-              >
-                {record.number}
-              </span>
-              <div className={styles.horseRecordMain}>
-                <div className={styles.horseRecordTopline}>
-                  <strong>{record.name}</strong>
-                  <span>
-                    평균{" "}
-                    {record.averageRank === null
-                      ? "-"
-                      : `${record.averageRank.toFixed(1)}등`}
-                  </span>
-                </div>
-                <div className={styles.horseRecordStats}>
-                  <span>
-                    <em>출전</em>
-                    <strong>{record.starts}회</strong>
-                  </span>
-                  <span>
-                    <em>1등</em>
-                    <strong>{record.wins}회</strong>
-                  </span>
-                  <span>
-                    <em>3등 내</em>
-                    <strong>{record.top3}회</strong>
-                  </span>
-                </div>
-                <div className={styles.horseRecordRanks}>
+      <ol className={styles.raceCardList}>
+        {card.entries.map((entry) => {
+          const style = runningStyleLabels[entry.style];
+          const form = forms.get(entry.horseId);
+          const recentRanks = form?.recentRanks.slice(0, recentFormCount) ?? [];
+
+          return (
+            <li className={styles.raceCardItem} key={entry.number}>
+              <div className={styles.raceCardTopline}>
+                <span
+                  className={`${styles.raceCardNumber} ${
+                    styles[getHistoryHorseColor(entry.number)]
+                  }`}
+                >
+                  {entry.number}
+                </span>
+                <strong>{entry.name}</strong>
+                <em title="단승 배당">x{formatOdds(entry.winOddsNumerator)}</em>
+              </div>
+              <div className={styles.raceCardTags}>
+                <span className={styles.raceCardStyle} title={style.detail}>
+                  {style.label}
+                </span>
+                <span
+                  className={getConditionClassName(entry.condition)}
+                  title="오늘 컨디션"
+                >
+                  {getConditionLabel(entry.condition)}
+                </span>
+                <span
+                  className={styles.raceCardForm}
+                  title={
+                    form
+                      ? `이 기기에서 ${form.starts}전 ${form.wins}승`
+                      : "이 기기에서 뛴 기록이 없습니다"
+                  }
+                >
                   <small>최근</small>
-                  {record.recentRanks.length > 0 ? (
-                    record.recentRanks.map((rank, index) => (
+                  {recentRanks.length > 0 ? (
+                    recentRanks.map((rank, index) => (
                       <HorseRecordRankBadge
-                        key={`${record.number}-${rank}-${index}`}
+                        key={`${entry.horseId}-${index}`}
                         rank={rank}
                       />
                     ))
                   ) : (
-                    <span>-</span>
+                    <b>-</b>
                   )}
-                </div>
+                </span>
+              </div>
+              <div className={styles.raceCardStats}>
+                {horseStatLabels.map((stat) => (
+                  <span
+                    key={stat.key}
+                    style={
+                      {
+                        "--stat": `${getStatBarPercent(entry[stat.key])}%`,
+                      } as CSSProperties
+                    }
+                    title={`${stat.label} ${entry[stat.key]}: ${stat.detail}`}
+                  >
+                    <em>{stat.label}</em>
+                    <strong>{entry[stat.key]}</strong>
+                  </span>
+                ))}
               </div>
             </li>
-          ))}
-        </ol>
-      ) : (
-        <p className={styles.raceHistoryEmpty}>
-          {history.status === "loading"
-            ? "Loading records"
-            : (history.errorMessage ?? "No horse records yet")}
-        </p>
-      )}
+          );
+        })}
+      </ol>
     </section>
   );
 }
 
 function HorseRecordRankBadge({ rank }: { rank: number }) {
-  return <span className={getHorseRecordRankClassName(rank)}>{rank}등</span>;
+  return <span className={getHorseRecordRankClassName(rank)}>{rank}</span>;
 }
 
 function RaceHistoryList({
@@ -1917,7 +2030,7 @@ function RaceHistoryList({
                         styles[getHistoryHorseColor(entry.number)]
                       }`}
                       key={entry.raceEntryId}
-                      title={`${formatKoreanRank(entry.finalRank)} ${entry.number}번`}
+                      title={`${formatKoreanRank(entry.finalRank)} ${entry.number}번 ${entry.name}`}
                     >
                       {entry.number}
                     </span>
@@ -1943,7 +2056,6 @@ function RaceHistoryList({
 // practice races spend nothing.
 function useSoloRacing() {
   const [config, setConfig] = useState<RacingSoloConfig | null>(null);
-  const [horses, setHorses] = useState<RacingHorseSnapshot[]>([]);
   const [viewer, setViewer] = useState<RacingSoloViewer | null>(null);
   const [walletBalance, setWalletBalance] = useState<string | null>(null);
   const [dailyReward, setDailyReward] = useState<LocalDerbyDailyReward | null>(
@@ -1968,19 +2080,35 @@ function useSoloRacing() {
   } | null>(null);
   const isClockFast =
     runs.current !== null && clockMs < runs.current.timeline.roundEndMs;
+  // The next race's card; a race number always makes the same card.
+  const card = useMemo(() => getRacingLocalCard(nextRaceNo), [nextRaceNo]);
+  const horses = useMemo(() => getRacingLocalHorses(card), [card]);
+  const payoutRateBps = config?.payoutRateBps ?? null;
+  const oddsBoard = useMemo(
+    () =>
+      payoutRateBps === null
+        ? null
+        : buildRacingCardOddsBoard(card, payoutRateBps),
+    [card, payoutRateBps],
+  );
+  const cardView = useMemo(
+    () => (oddsBoard ? createRaceCardView(card, oddsBoard) : null),
+    [card, oddsBoard],
+  );
 
   useEffect(() => {
     runsRef.current = runs;
   }, [runs]);
 
   const applyState = useCallback(
-    (state: RacingSoloStateResponse, receivedAtMs: number) => {
+    (state: RacingLocalStateResponse, receivedAtMs: number) => {
       setConfig(state.config);
-      setHorses(state.horses);
       setViewer(state.viewer);
       setWalletBalance(state.viewer?.walletBalance ?? null);
       setDailyReward(getLocalDerbyDailyReward());
-      setNextRaceNo((current) => Math.max(current, state.nextRaceNo));
+      // Starts name the race whose card they were picked from, so this follows
+      // the device exactly, even when another tab ran a race.
+      setNextRaceNo(state.nextRaceNo);
       setLoadStatus("ready");
       setClockMs(receivedAtMs);
 
@@ -2085,7 +2213,7 @@ function useSoloRacing() {
   }, []);
 
   const startPracticeRace = useCallback((): StartRaceOutcome => {
-    if (!config || horses.length === 0) {
+    if (!config || !cardView) {
       return {
         ok: false,
         code: "RACING_UNAVAILABLE",
@@ -2095,9 +2223,9 @@ function useSoloRacing() {
 
     const nowMs = Date.now();
     const run = createPracticeRun({
+      card,
+      cardView,
       createSeed: () => createRandomHex(32),
-      distanceM: config.raceDistanceM,
-      lineup: createLineupEntries(horses),
       nowMs,
       raceNo: nextPracticeNo,
       simulation: config.simulation,
@@ -2116,11 +2244,14 @@ function useSoloRacing() {
     setNextPracticeNo((current) => current + 1);
 
     return { ok: true, kind: "practice" };
-  }, [config, horses, nextPracticeNo, showRun]);
+  }, [card, cardView, config, nextPracticeNo, showRun]);
 
   const startPointsRace = useCallback(
-    async (slip: SoloSlipTicket[]): Promise<StartRaceOutcome> => {
-      const fingerprint = getSlipFingerprint(slip);
+    async (
+      slip: SoloSlipTicket[],
+      raceNo: number,
+    ): Promise<StartRaceOutcome> => {
+      const fingerprint = getSlipFingerprint(slip, raceNo);
       const pendingStart = pendingStartRef.current;
       // Retrying the same slip reuses its command id, so a start that already
       // went through is returned instead of charged twice.
@@ -2135,13 +2266,14 @@ function useSoloRacing() {
       try {
         const response = await startLocalDerbyRace({
           commandId,
+          raceNo,
           tickets: toStartTicketRequests(slip),
         });
         const receivedAtMs = Date.now();
 
         pendingStartRef.current = null;
         setWalletBalance(response.walletBalance);
-        setNextRaceNo((current) => Math.max(current, response.nextRaceNo));
+        setNextRaceNo(response.nextRaceNo);
 
         if (response.race.status === "CANCELLED") {
           setHistoryVersion((current) => current + 1);
@@ -2176,11 +2308,12 @@ function useSoloRacing() {
         const code =
           error instanceof RacingLocalError ? error.code : "UNKNOWN_ERROR";
 
-        if (code === "IDEMPOTENCY_CONFLICT") {
+        if (code === "IDEMPOTENCY_CONFLICT" || code === "RACE_CARD_CHANGED") {
           pendingStartRef.current = null;
         }
 
-        if (code === "INSUFFICIENT_BALANCE") {
+        // Show the wallet, or the card, as the device has it now.
+        if (code === "INSUFFICIENT_BALANCE" || code === "RACE_CARD_CHANGED") {
           void loadState().catch(() => undefined);
         }
 
@@ -2206,6 +2339,7 @@ function useSoloRacing() {
   }, []);
 
   return {
+    cardView,
     claimDailyReward,
     clockMs,
     config,
@@ -2217,6 +2351,7 @@ function useSoloRacing() {
     loadStatus,
     nextPracticeNo,
     nextRaceNo,
+    oddsBoard,
     pointsRuns,
     practiceRuns,
     reload,
@@ -2249,7 +2384,7 @@ function useSoloRaceHistory(
     let isActive = true;
 
     Promise.resolve()
-      .then(() => listLocalDerbyRaces(raceHistoryLimit))
+      .then(() => listLocalDerbyRaces(raceFormLimit))
       .then((body) => {
         if (isActive) {
           setHistory({ errorMessage: null, races: body.races, status: "ready" });
@@ -2316,8 +2451,8 @@ function useSoloBetHistory(
   return enabled ? history : idleBetHistory;
 }
 
-// Server races and this session's practice races, newest first. A race joins
-// only once its last horse crosses the line on screen.
+// The device's races and this session's practice races, newest first. A race
+// joins only once its last horse crosses the line on screen.
 function useDisplayedRaceHistory(input: {
   currentRun: SoloRaceRun | null;
   isRunFinished: boolean;
@@ -2334,10 +2469,6 @@ function useDisplayedRaceHistory(input: {
       .slice(0, finishedPracticeCount)
       .map(toSettledRaceSnapshot);
 
-    if (practiceRaces.length === 0) {
-      return serverHistory;
-    }
-
     return {
       ...serverHistory,
       races: [...practiceRaces, ...serverHistory.races]
@@ -2350,8 +2481,10 @@ function useDisplayedRaceHistory(input: {
   }, [finishedPracticeCount, practiceRuns, serverHistory]);
 }
 
-function getRequestErrorMessage(code: RacingSoloErrorCode) {
+function getRequestErrorMessage(code: RacingLocalErrorCode) {
   switch (code) {
+    case "RACE_CARD_CHANGED":
+      return "출전표가 바뀌었습니다. 새 출전표를 보고 마권을 다시 담아 주세요.";
     case "INVALID_REQUEST":
       return "마권 내용을 다시 확인해 주세요.";
     case "BET_TOO_LOW":
@@ -2367,8 +2500,12 @@ function getRequestErrorMessage(code: RacingSoloErrorCode) {
   }
 }
 
-function getStartErrorTitle(code: RacingSoloErrorCode) {
-  return code === "INSUFFICIENT_BALANCE" ? "포인트 부족" : "출발 실패";
+function getStartErrorTitle(code: RacingLocalErrorCode) {
+  if (code === "INSUFFICIENT_BALANCE") {
+    return "포인트 부족";
+  }
+
+  return code === "RACE_CARD_CHANGED" ? "출전표 변경" : "출발 실패";
 }
 
 function buildTrackView(input: {
@@ -2474,7 +2611,7 @@ function getRunFeedback(
 }
 
 function buildSoloTicketHistory(input: {
-  bets: RacingBetHistorySnapshot[];
+  bets: RacingLocalBetHistorySnapshot[];
   isRunFinished: boolean;
   races: RacingSettledRaceSnapshot[];
   run: SoloRaceRun | null;
@@ -2531,13 +2668,14 @@ function buildSoloTicketHistory(input: {
 }
 
 function buildTicketFromServerBet(
-  serverBet: RacingBetHistorySnapshot,
+  serverBet: RacingLocalBetHistorySnapshot,
 ): RacingTicketItem {
   return {
     amount: parseNonNegativePointAmountText(serverBet.amount),
     betId: serverBet.betId,
     betType: serverBet.betType,
     createdAt: serverBet.createdAt,
+    oddsNumerator: serverBet.oddsNumerator ?? null,
     payoutAmount: parseNonNegativePointAmountText(serverBet.payoutAmount),
     raceId: serverBet.raceId,
     raceNo: serverBet.raceNo,
@@ -2689,73 +2827,26 @@ function getHistoryHorseColor(number: number): AssetHorse["color"] {
   );
 }
 
-function buildHorseRecords(
-  races: RacingSettledRaceSnapshot[],
-  lineup: RacingRaceEntrySnapshot[],
-): HorseRecord[] {
-  const lineupNameByNumber = new Map(
-    lineup.map((entry) => [entry.number, entry.name]),
-  );
-  const recordsByNumber = new Map<
-    number,
-    HorseRecord & { rankTotal: number }
-  >();
-
-  for (const horse of baseHorseProfiles) {
-    recordsByNumber.set(horse.number, {
-      averageRank: null,
-      color: horse.color,
-      name: lineupNameByNumber.get(horse.number) ?? horse.name,
-      number: horse.number,
-      rankTotal: 0,
-      recentRanks: [],
-      starts: 0,
-      top3: 0,
-      wins: 0,
-    });
-  }
+// Settled races newest first; a horse is the same stable horse in every race.
+function buildHorseForms(races: RacingSettledRaceSnapshot[]) {
+  const forms = new Map<string, HorseForm>();
 
   for (const race of races) {
     for (const entry of race.entries) {
-      const record = recordsByNumber.get(entry.number) ?? {
-        averageRank: null,
-        color: getHistoryHorseColor(entry.number),
-        name: entry.name,
-        number: entry.number,
-        rankTotal: 0,
+      const form = forms.get(entry.horseId) ?? {
         recentRanks: [],
         starts: 0,
-        top3: 0,
         wins: 0,
       };
 
-      if (!lineupNameByNumber.has(entry.number)) {
-        record.name = entry.name;
-      }
-
-      record.starts += 1;
-      record.rankTotal += entry.finalRank;
-
-      if (entry.finalRank === 1) {
-        record.wins += 1;
-      }
-
-      if (entry.finalRank <= 3) {
-        record.top3 += 1;
-      }
-
-      if (record.recentRanks.length < 5) {
-        record.recentRanks.push(entry.finalRank);
-      }
-
-      record.averageRank = record.rankTotal / record.starts;
-      recordsByNumber.set(entry.number, record);
+      form.starts += 1;
+      form.wins += entry.finalRank === 1 ? 1 : 0;
+      form.recentRanks.push(entry.finalRank);
+      forms.set(entry.horseId, form);
     }
   }
 
-  return [...recordsByNumber.values()].sort(
-    (left, right) => left.number - right.number,
-  );
+  return forms;
 }
 
 function getAvailableBetTypeConfigs(betTypes: RacingBetType[] | null) {
@@ -2887,43 +2978,85 @@ function formatEntryNumbers(entryNumbers: number[], ordered: boolean) {
     .join(ordered ? " → " : " · ");
 }
 
-function formatOddsMultiplier(betType: RacingBetType, fieldSize: number) {
-  return `x${getEstimatedOddsMultiplier(betType, fieldSize).toFixed(1)}`;
+function formatOdds(oddsNumerator: number) {
+  return (oddsNumerator / RACING_ODDS_DENOMINATOR).toFixed(1);
 }
 
-function getEstimatedOddsMultiplier(betType: RacingBetType, fieldSize: number) {
-  const safeFieldSize = Math.max(1, fieldSize);
+// A bet type's shortest and longest odds on the card.
+function formatOddsRange(odds: Map<string, number> | undefined) {
+  const values = odds ? [...odds.values()] : [];
 
-  if (betType === "WIN") {
-    return safeFieldSize * estimatedRacingPayoutRate;
+  if (values.length === 0) {
+    return "x-";
   }
 
-  if (betType === "PLACE") {
-    return (
-      (safeFieldSize / getPlaceRank(safeFieldSize)) * estimatedRacingPayoutRate
-    );
+  return `x${formatShortOdds(Math.min(...values))}~${formatShortOdds(
+    Math.max(...values),
+  )}`;
+}
+
+function formatShortOdds(oddsNumerator: number) {
+  const odds = oddsNumerator / RACING_ODDS_DENOMINATOR;
+
+  return odds >= 100 ? Math.floor(odds).toString() : odds.toFixed(1);
+}
+
+// A horse button shows its own odds for a one-horse ticket, and its win odds
+// as a guide for a combination.
+function getHorseOddsText(
+  oddsBoard: RacingCardOddsBoard | null,
+  betType: RacingBetType,
+  entryNumber: number,
+) {
+  if (!oddsBoard) {
+    return "";
   }
 
-  if (betType === "QUINELLA") {
-    return combination(safeFieldSize, 2) * estimatedRacingPayoutRate;
+  const isSingle = betType === "WIN" || betType === "PLACE";
+  const odds = getRacingCardOddsNumerator(
+    oddsBoard,
+    isSingle ? betType : "WIN",
+    [entryNumber],
+  );
+
+  if (odds === null) {
+    return "";
   }
 
-  if (betType === "QUINELLA_PLACE") {
-    return (
-      (combination(safeFieldSize, 2) / combination(3, 2)) *
-      estimatedRacingPayoutRate
-    );
+  return `${isSingle ? "" : "단승 "}x${formatOdds(odds)}`;
+}
+
+function getConditionLabel(condition: number) {
+  if (condition >= 2) {
+    return "컨디션 최상";
   }
 
-  if (betType === "TRIO") {
-    return combination(safeFieldSize, 3) * estimatedRacingPayoutRate;
+  if (condition === 1) {
+    return "컨디션 좋음";
   }
 
-  if (betType === "TRIFECTA") {
-    return permutation(safeFieldSize, 3) * estimatedRacingPayoutRate;
+  if (condition === 0) {
+    return "컨디션 보통";
   }
 
-  return safeFieldSize * (safeFieldSize - 1) * estimatedRacingPayoutRate;
+  return condition === -1 ? "컨디션 나쁨" : "컨디션 최악";
+}
+
+function getConditionClassName(condition: number) {
+  if (condition > 0) {
+    return `${styles.raceCardCondition} ${styles.raceCardConditionUp}`;
+  }
+
+  if (condition < 0) {
+    return `${styles.raceCardCondition} ${styles.raceCardConditionDown}`;
+  }
+
+  return styles.raceCardCondition;
+}
+
+// Stable stats run from about 50 to 95; the bar spreads that range out.
+function getStatBarPercent(value: number) {
+  return Math.round(clamp((value - 40) / 60, 0.05, 1) * 100);
 }
 
 function getSelectionSlotLabel(config: RacingBetTypeConfig, index: number) {
@@ -2966,42 +3099,6 @@ function createRandomHex(byteLength: number) {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
     "",
   );
-}
-
-function getPlaceRank(fieldSize: number) {
-  return fieldSize <= 7 ? 2 : 3;
-}
-
-function combination(total: number, selected: number) {
-  if (selected < 0 || selected > total) {
-    return 0;
-  }
-
-  return permutation(total, selected) / factorial(selected);
-}
-
-function permutation(total: number, selected: number) {
-  if (selected < 0 || selected > total) {
-    return 0;
-  }
-
-  let result = 1;
-
-  for (let offset = 0; offset < selected; offset += 1) {
-    result *= total - offset;
-  }
-
-  return result;
-}
-
-function factorial(value: number) {
-  let result = 1;
-
-  for (let number = 2; number <= value; number += 1) {
-    result *= number;
-  }
-
-  return result;
 }
 
 function buildDisplayHorses(

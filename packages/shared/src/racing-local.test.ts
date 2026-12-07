@@ -3,6 +3,15 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import {
+  buildRacingCard,
+  buildRacingCardOddsBoard,
+  getRacingCardOddsNumerator,
+} from "./racing-card.js";
+import {
+  RACING_CARD_RACE_MODEL,
+  buildRacingCardRaceTimeline,
+} from "./racing-card-simulation.js";
+import {
   RacingLocalError,
   claimRacingLocalDailyReward,
   createRacingLocalState,
@@ -15,8 +24,8 @@ import {
   startRacingLocalRace,
   type RacingLocalState,
 } from "./racing-local.js";
-import { buildRacingSimulationFinal } from "./racing-simulation.js";
 import type { RacingSoloTicketRequest } from "./racing-solo.js";
+import { calculateRacingPayoutAmount } from "./racing-tickets.js";
 
 const startMs = Date.parse("2026-12-04T03:00:00.000Z");
 let seedCounter = 0;
@@ -31,13 +40,17 @@ function nextSeed() {
 function start(
   state: RacingLocalState,
   tickets: RacingSoloTicketRequest[],
-  options: { commandId?: string; nowMs?: number } = {},
+  options: { commandId?: string; nowMs?: number; raceNo?: number } = {},
 ) {
   raceCounter += 1;
 
   return startRacingLocalRace(
     state,
-    { commandId: options.commandId ?? `command-${raceCounter}`, tickets },
+    {
+      commandId: options.commandId ?? `command-${raceCounter}`,
+      raceNo: options.raceNo ?? state.nextRaceNo,
+      tickets,
+    },
     {
       nowMs: options.nowMs ?? startMs,
       createSeed: nextSeed,
@@ -82,16 +95,22 @@ test("the daily reward pays once per Korea-time day", () => {
   assert.equal(tomorrow.state.lastDailyRewardDate, "2026-12-05");
 });
 
-test("a new device starts empty with the six-horse lineup", () => {
+test("a new device starts empty with the first race's card", () => {
   const response = getRacingLocalStateResponse(createRacingLocalState(), startMs);
 
   assert.equal(response.serverNowMs, startMs);
   assert.equal(response.viewer?.walletBalance, "0");
   assert.equal(response.nextRaceNo, 1);
   assert.equal(response.currentRace, null);
+  assert.deepEqual(response.card, buildRacingCard(1));
   assert.deepEqual(
-    response.horses.map((horse) => horse.number),
-    [1, 2, 3, 4, 5, 6],
+    response.horses,
+    response.card.entries.map((entry) => ({
+      horseId: entry.horseId,
+      name: entry.name,
+      silkColor: entry.silkColor,
+      number: entry.number,
+    })),
   );
   assert.equal(response.config.fieldSize, 6);
   assert.deepEqual(response.config.bettingLimits, {
@@ -100,8 +119,10 @@ test("a new device starts empty with the six-horse lineup", () => {
   });
 });
 
-test("one win ticket on every horse pays exactly one of them", () => {
+test("one win ticket on every horse pays exactly one, at its card odds", () => {
   const state = withBalance("1000");
+  const card = buildRacingCard(1);
+  const board = buildRacingCardOddsBoard(card, 9_000);
   const tickets = [1, 2, 3, 4, 5, 6].map((number) => ({
     betType: "WIN" as const,
     entryNumbers: [number],
@@ -114,42 +135,113 @@ test("one win ticket on every horse pays exactly one of them", () => {
   assert.equal(response.replayed, false);
   assert.equal(race.status, "SETTLED");
   assert.equal(race.raceNo, 1);
+  assert.equal(race.distanceM, card.distanceM);
   assert.equal(response.nextRaceNo, 2);
   assert.ok(winner);
+  assert.deepEqual(
+    race.entries.map((entry) => [entry.number, entry.horseId, entry.name]),
+    card.entries.map((entry) => [entry.number, entry.horseId, entry.name]),
+  );
   assert.deepEqual(
     race.tickets.map((ticket) => ticket.status),
     race.tickets.map((ticket) =>
       ticket.selections[0]?.entryNo === winner.number ? "WON" : "LOST",
     ),
   );
+  assert.deepEqual(
+    race.tickets.map((ticket) => ticket.oddsNumerator),
+    tickets.map((ticket) =>
+      getRacingCardOddsNumerator(board, "WIN", ticket.entryNumbers),
+    ),
+  );
+
+  const winnerOdds =
+    getRacingCardOddsNumerator(board, "WIN", [winner.number]) ?? 0;
+  const paid = Number(calculateRacingPayoutAmount(BigInt(100), winnerOdds));
+
   assert.equal(
     race.tickets.reduce((total, ticket) => total + Number(ticket.payoutAmount), 0),
-    540,
+    paid,
   );
-  // 1000 - 600 staked + 540 paid.
-  assert.equal(response.walletBalance, "940");
-  assert.equal(next.balance, "940");
+  // 1000 - 600 staked + the winner's payout.
+  assert.equal(response.walletBalance, String(1000 - 600 + paid));
+  assert.equal(next.balance, String(1000 - 600 + paid));
 });
 
-test("a settled race replays from its seed with the same finish", () => {
+test("every bet type settles at the card's odds", () => {
+  let state = withBalance("1000000");
+
+  for (let index = 0; index < 30; index += 1) {
+    const card = buildRacingCard(state.nextRaceNo);
+    const board = buildRacingCardOddsBoard(card, 9_000);
+    const { state: next, response } = start(state, [
+      { betType: "WIN", entryNumbers: [1], amount: "1000" },
+      { betType: "PLACE", entryNumbers: [2], amount: "1000" },
+      { betType: "QUINELLA", entryNumbers: [3, 1], amount: "1000" },
+      { betType: "EXACTA", entryNumbers: [4, 5], amount: "1000" },
+      { betType: "QUINELLA_PLACE", entryNumbers: [6, 2], amount: "1000" },
+      { betType: "TRIO", entryNumbers: [1, 2, 3], amount: "1000" },
+      { betType: "TRIFECTA", entryNumbers: [3, 2, 1], amount: "1000" },
+    ]);
+
+    for (const ticket of response.race.tickets) {
+      const entryNumbers = ticket.selections.map(
+        (selection) => selection.entryNo,
+      );
+      const odds = getRacingCardOddsNumerator(
+        board,
+        ticket.betType,
+        entryNumbers,
+      );
+
+      assert.equal(ticket.oddsNumerator, odds);
+      assert.equal(
+        ticket.payoutAmount,
+        ticket.status === "WON"
+          ? calculateRacingPayoutAmount(BigInt(1000), odds ?? 0).toString()
+          : "0",
+      );
+    }
+
+    state = next;
+  }
+});
+
+test("a settled race replays from its seed and card with the same finish", () => {
   const { response } = start(withBalance("1000"), [
     { betType: "TRIFECTA", entryNumbers: [2, 4, 6], amount: "100" },
   ]);
   const { race } = response;
+  const card = buildRacingCard(1);
 
   assert.ok(race.seed);
   assert.match(race.seed, /^[0-9a-f]{64}$/);
-
-  const replay = buildRacingSimulationFinal({
-    seed: race.seed,
-    distanceM: race.distanceM,
-    runDurationMs: race.simulation.runDurationMs,
-    tickIntervalMs: race.simulation.tickIntervalMs,
-    entries: race.entries.map((entry) => ({
-      raceEntryId: entry.raceEntryId,
+  assert.deepEqual(race.card, {
+    model: RACING_CARD_RACE_MODEL,
+    pace: card.pace,
+    entries: card.entries.map((entry) => ({
       number: entry.number,
+      style: entry.style,
+      condition: entry.condition,
+      winOddsNumerator: getRacingCardOddsNumerator(
+        buildRacingCardOddsBoard(card, 9_000),
+        "WIN",
+        [entry.number],
+      ),
     })),
   });
+
+  const replay = buildRacingCardRaceTimeline({
+    seed: race.seed,
+    distanceM: race.distanceM,
+    tickIntervalMs: race.simulation.tickIntervalMs,
+    entries: race.entries.map((entry, index) => ({
+      raceEntryId: entry.raceEntryId,
+      number: entry.number,
+      style: race.card?.entries[index]?.style ?? "STALKER",
+      finishedAtMs: entry.finishedAtMs ?? 0,
+    })),
+  }).final;
   const replayRanks = new Map(
     replay.map((entry) => [entry.raceEntryId, entry.finalRank]),
   );
@@ -224,7 +316,7 @@ test("the slip is checked like the server checks it", () => {
       () =>
         startRacingLocalRace(
           rich,
-          { commandId: "bad-ticket", tickets: [ticket] },
+          { commandId: "bad-ticket", raceNo: 1, tickets: [ticket] },
           {
             nowMs: startMs,
             createSeed: nextSeed,
@@ -239,10 +331,61 @@ test("the slip is checked like the server checks it", () => {
     () =>
       startRacingLocalRace(
         rich,
-        { commandId: " ", tickets: [{ betType: "WIN", entryNumbers: [1], amount: "100" }] },
+        {
+          commandId: " ",
+          raceNo: 1,
+          tickets: [{ betType: "WIN", entryNumbers: [1], amount: "100" }],
+        },
         { nowMs: startMs, createSeed: nextSeed, createRaceId: () => "unused" },
       ),
     "INVALID_REQUEST",
+  );
+
+  for (const raceNo of [undefined, 0, 1.5, "1"]) {
+    assertRefused(
+      () =>
+        startRacingLocalRace(
+          rich,
+          {
+            commandId: "bad-race",
+            raceNo,
+            tickets: [{ betType: "WIN", entryNumbers: [1], amount: "100" }],
+          },
+          {
+            nowMs: startMs,
+            createSeed: nextSeed,
+            createRaceId: () => "unused",
+          },
+        ),
+      "INVALID_REQUEST",
+    );
+  }
+});
+
+test("a slip picked from another race's card is refused", () => {
+  const { state } = start(withBalance("1000"), [
+    { betType: "WIN", entryNumbers: [1], amount: "100" },
+  ]);
+
+  // Race 1 has run; a slip still holding race 1's card cannot ride on race 2.
+  assertRefused(
+    () =>
+      start(state, [{ betType: "WIN", entryNumbers: [2], amount: "100" }], {
+        raceNo: 1,
+      }),
+    "RACE_CARD_CHANGED",
+  );
+  assertRefused(
+    () =>
+      start(state, [{ betType: "WIN", entryNumbers: [2], amount: "100" }], {
+        raceNo: 3,
+      }),
+    "RACE_CARD_CHANGED",
+  );
+  assert.equal(
+    start(state, [{ betType: "WIN", entryNumbers: [2], amount: "100" }])
+      .response.race.raceNo,
+    2,
   );
 });
 
@@ -269,7 +412,7 @@ test("retrying a start returns the same race once", () => {
   const again = start(
     first.state,
     [{ betType: "QUINELLA", entryNumbers: [2, 4], amount: "200" }],
-    { commandId: "retry-me", nowMs: startMs + 1_000 },
+    { commandId: "retry-me", nowMs: startMs + 1_000, raceNo: 1 },
   );
 
   assert.equal(again.response.replayed, true);
@@ -285,7 +428,7 @@ test("retrying a start returns the same race once", () => {
       start(
         first.state,
         [{ betType: "QUINELLA", entryNumbers: [2, 4], amount: "300" }],
-        { commandId: "retry-me" },
+        { commandId: "retry-me", raceNo: 1 },
       ),
     "IDEMPOTENCY_CONFLICT",
   );
@@ -317,6 +460,7 @@ test("the race stays on screen until its result is over, then joins the history"
   assert.equal(bet?.betType, "PLACE");
   assert.equal(bet?.amount, "300");
   assert.equal(bet?.status, response.race.tickets[0]?.status);
+  assert.equal(bet?.oddsNumerator, response.race.tickets[0]?.oddsNumerator);
 });
 
 test("history lists newest first and keeps the last fifty races", () => {
@@ -371,4 +515,38 @@ test("a stored state reads back, and damaged parts are dropped", () => {
   assert.equal(damaged?.races.length, 1);
   // The next race number never falls back onto a stored race.
   assert.equal(damaged?.nextRaceNo, 2);
+
+  const [record] = stored.races;
+
+  assert.ok(record);
+
+  const { card: _card, ...raceWithoutCard } = record.race;
+  const beforeCards = {
+    ...record,
+    race: {
+      ...raceWithoutCard,
+      tickets: raceWithoutCard.tickets.map(
+        ({ oddsNumerator: _odds, ...ticket }) => ticket,
+      ),
+    },
+  };
+  const old = parseRacingLocalState({ ...stored, races: [beforeCards] });
+
+  assert.deepEqual(old?.races, [beforeCards]);
+  assert.equal(
+    listRacingLocalBets(old as RacingLocalState)[0]?.oddsNumerator,
+    undefined,
+  );
+
+  const badCard = parseRacingLocalState({
+    ...stored,
+    races: [
+      {
+        ...record,
+        race: { ...record.race, card: { ...record.race.card, model: "v9" } },
+      },
+    ],
+  });
+
+  assert.equal(badCard?.races.length, 0);
 });

@@ -34,6 +34,7 @@ function racingWithHistory(): RacingLocalState {
     { ...createRacingLocalState(), balance: "5000" },
     {
       commandId: "derby-1",
+      raceNo: 1,
       tickets: [{ betType: "WIN", entryNumbers: [1], amount: "100" }],
     },
     {

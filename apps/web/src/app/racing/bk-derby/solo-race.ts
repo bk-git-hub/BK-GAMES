@@ -1,4 +1,18 @@
 import {
+  getRacingCardOddsNumerator,
+  type RacingCard,
+  type RacingCardOddsBoard,
+  type RacingCardPace,
+} from "@bk-games/shared/src/racing-card";
+import {
+  buildRacingCardRaceTimeline,
+  drawRacingCardRaceResult,
+} from "@bk-games/shared/src/racing-card-simulation";
+import type {
+  RacingLocalRaceSnapshot,
+  RacingLocalTicketSnapshot,
+} from "@bk-games/shared/src/racing-local";
+import {
   buildRacingSimulationTimeline,
   sampleRacingSimulationTimeline,
   type RacingSimulationTick,
@@ -8,12 +22,14 @@ import {
   getRacingSoloRacePhase,
   getRacingSoloRaceTimeline,
   type RacingSoloRacePhase,
-  type RacingSoloRaceSnapshot,
   type RacingSoloRaceTimeline,
   type RacingSoloSimulationConfig,
   type RacingSoloTicketRequest,
-  type RacingSoloTicketSnapshot,
 } from "@bk-games/shared/src/racing-solo";
+import {
+  getRacingStableHorse,
+  type RacingRunningStyle,
+} from "@bk-games/shared/src/racing-stable";
 import type {
   RacingBetType,
   RacingHorseSnapshot,
@@ -31,11 +47,37 @@ export type SoloRaceEntry = RacingRaceEntrySnapshot & {
   finishedAtMs: number;
 };
 
+// A race card as the race screen shows it: the horses with their stats, how
+// each runs its race, and the win odds.
+export type SoloRaceCardEntry = {
+  number: number;
+  horseId: string;
+  name: string;
+  style: RacingRunningStyle;
+  condition: number;
+  speed: number;
+  stamina: number;
+  burst: number;
+  consistency: number;
+  // Over RACING_ODDS_DENOMINATOR.
+  winOddsNumerator: number;
+};
+
+export type SoloRaceCard = {
+  raceNo: number;
+  distanceM: number;
+  pace: RacingCardPace;
+  // In number order.
+  entries: SoloRaceCardEntry[];
+};
+
 export type SoloRaceRun = {
   kind: SoloRaceKind;
   raceId: string;
   raceNo: number;
   distanceM: number;
+  // The card the race ran from; null for a race from before race cards.
+  card: SoloRaceCard | null;
   // In number order, with the settled rank and finish time of every horse.
   entries: SoloRaceEntry[];
   // On this browser's clock.
@@ -43,7 +85,7 @@ export type SoloRaceRun = {
   // Null when this browser's replay disagreed with the settled result; the
   // race then shows its result without the animation.
   frames: RacingSimulationTimeline | null;
-  tickets: RacingSoloTicketSnapshot[];
+  tickets: RacingLocalTicketSnapshot[];
   payoutTotal: number;
 };
 
@@ -59,13 +101,83 @@ export type SoloRaceFinishMark = {
 
 export type SoloSlipTicket = {
   id: string;
+  // The race whose card the ticket was picked from.
+  raceNo: number;
   betType: RacingBetType;
   // Horse numbers in selection order.
   entryNumbers: number[];
   amount: number;
 };
 
-const maxPracticeSeedDraws = 8;
+export function createRaceCardView(
+  card: RacingCard,
+  oddsBoard: RacingCardOddsBoard,
+): SoloRaceCard {
+  return {
+    raceNo: card.raceNo,
+    distanceM: card.distanceM,
+    pace: card.pace,
+    entries: card.entries.map((entry) => ({
+      number: entry.number,
+      horseId: entry.horseId,
+      name: entry.name,
+      style: entry.style,
+      condition: entry.condition,
+      speed: entry.speed,
+      stamina: entry.stamina,
+      burst: entry.burst,
+      consistency: entry.consistency,
+      winOddsNumerator:
+        getRacingCardOddsNumerator(oddsBoard, "WIN", [entry.number]) ?? 0,
+    })),
+  };
+}
+
+// The card a settled race ran from, as the race stored it; the stats come
+// from the stable.
+export function getStoredRaceCardView(
+  race: RacingLocalRaceSnapshot,
+): SoloRaceCard | null {
+  if (!race.card) {
+    return null;
+  }
+
+  const cardEntryByNumber = new Map(
+    race.card.entries.map((entry) => [entry.number, entry]),
+  );
+  const entries: SoloRaceCardEntry[] = [];
+
+  for (const entry of [...race.entries].sort(
+    (left, right) => left.number - right.number,
+  )) {
+    const cardEntry = cardEntryByNumber.get(entry.number);
+    const horse = getRacingStableHorse(entry.horseId);
+
+    if (!cardEntry || !horse) {
+      return null;
+    }
+
+    entries.push({
+      number: entry.number,
+      horseId: entry.horseId,
+      name: entry.name,
+      style: cardEntry.style,
+      condition: cardEntry.condition,
+      speed: horse.speed,
+      stamina: horse.stamina,
+      burst: horse.burst,
+      consistency: horse.consistency,
+      winOddsNumerator: cardEntry.winOddsNumerator,
+    });
+  }
+
+  return {
+    raceNo: race.raceNo,
+    distanceM: race.distanceM,
+    pace: race.card.pace,
+    entries,
+  };
+}
 
 export function createLineupEntries(
   horses: RacingHorseSnapshot[],
@@ -82,10 +194,10 @@ export function createLineupEntries(
     }));
 }
 
-// A race the server settled. The browser replays its seed; the server's ranks
-// and finish times stay the result either way.
+// A race the device settled. The browser replays it; the settled ranks and
+// finish times stay the result either way.
 export function createPointsRun(
-  race: RacingSoloRaceSnapshot,
+  race: RacingLocalRaceSnapshot,
   input: {
     clockOffsetMs: number;
     nowMs: number;
@@ -107,12 +219,22 @@ export function createPointsRun(
   const raceEntries = [...race.entries].sort(
     (left, right) => left.number - right.number,
   );
-  const frames = tryBuildFrames({
-    seed: race.seed,
-    distanceM: race.distanceM,
-    simulation: race.simulation,
-    entries: raceEntries,
-  });
+  const frames = race.card
+    ? tryBuildCardFrames({
+        seed: race.seed,
+        distanceM: race.distanceM,
+        simulation: race.simulation,
+        entries: raceEntries,
+        styleByNumber: new Map(
+          race.card.entries.map((entry) => [entry.number, entry.style]),
+        ),
+      })
+    : tryBuildFrames({
+        seed: race.seed,
+        distanceM: race.distanceM,
+        simulation: race.simulation,
+        entries: raceEntries,
+      });
   const replayByEntryId = new Map(
     frames?.final.map((entry) => [entry.raceEntryId, entry]) ?? [],
   );
@@ -159,6 +281,7 @@ export function createPointsRun(
     raceId: race.raceId,
     raceNo: race.raceNo,
     distanceM: race.distanceM,
+    card: getStoredRaceCardView(race),
     entries,
     timeline,
     frames: replayMatches ? frames : null,
@@ -171,76 +294,107 @@ export function createPointsRun(
   };
 }
 
-// A race only this browser runs: no tickets, no points, no record.
+// A race only this browser runs, from the next race's card: no tickets, no
+// points, no record. It draws its own result from the card's chances, so it
+// shows how the card can run, not how the next race will.
 export function createPracticeRun(input: {
-  lineup: RacingRaceEntrySnapshot[];
-  distanceM: number;
+  card: RacingCard;
+  cardView: SoloRaceCard;
   simulation: RacingSoloSimulationConfig;
   raceNo: number;
   nowMs: number;
   createSeed: () => string;
 }): SoloRaceRun | null {
-  // Like the server, draw again in the rare case a horse misses the line;
-  // every horse is equal, so this keeps every horse's chances equal.
-  for (let draw = 0; draw < maxPracticeSeedDraws; draw += 1) {
-    const seed = input.createSeed();
-    const raceId = `practice-${seed.slice(0, 16)}`;
-    const raceEntries = input.lineup.map((entry) => ({
-      ...entry,
-      raceEntryId: `${raceId}-${entry.number}`,
-    }));
-    const frames = tryBuildFrames({
+  const { card } = input;
+  const seed = input.createSeed();
+  const raceId = `practice-${seed.slice(0, 16)}`;
+  const raceEntries = createLineupEntries(
+    card.entries.map(({ horseId, name, silkColor, number }) => ({
+      horseId,
+      name,
+      silkColor,
+      number,
+    })),
+  ).map((entry) => ({
+    ...entry,
+    raceEntryId: `${raceId}-${entry.number}`,
+  }));
+  const cardEntryByNumber = new Map(
+    card.entries.map((entry) => [entry.number, entry]),
+  );
+  let frames: RacingSimulationTimeline;
+
+  try {
+    const final = drawRacingCardRaceResult({
       seed,
-      distanceM: input.distanceM,
-      simulation: input.simulation,
-      entries: raceEntries,
+      distanceM: card.distanceM,
+      entries: raceEntries.map((entry) => ({
+        raceEntryId: entry.raceEntryId,
+        number: entry.number,
+        strength: cardEntryByNumber.get(entry.number)?.winProbability ?? 0,
+      })),
     });
-
-    if (!frames) {
-      continue;
-    }
-
-    const finalByEntryId = new Map(
-      frames.final.map((entry) => [entry.raceEntryId, entry]),
+    const finishById = new Map(
+      final.map((entry) => [entry.raceEntryId, entry.finishedAtMs]),
     );
-    const entries = raceEntries.flatMap((entry) => {
-      const final = finalByEntryId.get(entry.raceEntryId);
 
-      return final
-        ? [
-            {
-              ...entry,
-              finalRank: final.finalRank,
-              finishedAtMs: final.finishedAtMs,
-            },
-          ]
-        : [];
+    frames = buildRacingCardRaceTimeline({
+      seed,
+      distanceM: card.distanceM,
+      tickIntervalMs: input.simulation.tickIntervalMs,
+      entries: raceEntries.map((entry) => ({
+        raceEntryId: entry.raceEntryId,
+        number: entry.number,
+        style: cardEntryByNumber.get(entry.number)?.style ?? "STALKER",
+        finishedAtMs: finishById.get(entry.raceEntryId) ?? 0,
+      })),
     });
-    const lastFinishMs = Math.max(
-      ...entries.map((entry) => entry.finishedAtMs),
-    );
-    const startMs = input.nowMs + input.simulation.prestartMs;
-    const finishMs = startMs + Math.ceil(lastFinishMs);
-
-    return {
-      kind: "practice",
-      raceId,
-      raceNo: input.raceNo,
-      distanceM: input.distanceM,
-      entries,
-      timeline: {
-        countdownStartMs: input.nowMs,
-        startMs,
-        finishMs,
-        roundEndMs: finishMs + input.simulation.roundEndDelayMs,
-      },
-      frames,
-      tickets: [],
-      payoutTotal: 0,
-    };
+  } catch {
+    return null;
   }
 
-  return null;
+  const finalByEntryId = new Map(
+    frames.final.map((entry) => [entry.raceEntryId, entry]),
+  );
+  const entries = raceEntries.flatMap((entry) => {
+    const final = finalByEntryId.get(entry.raceEntryId);
+
+    return final
+      ? [
+          {
+            ...entry,
+            finalRank: final.finalRank,
+            finishedAtMs: final.finishedAtMs,
+          },
+        ]
+      : [];
+  });
+
+  if (entries.length !== raceEntries.length) {
+    return null;
+  }
+
+  const lastFinishMs = Math.max(...entries.map((entry) => entry.finishedAtMs));
+  const startMs = input.nowMs + input.simulation.prestartMs;
+  const finishMs = startMs + Math.ceil(lastFinishMs);
+
+  return {
+    kind: "practice",
+    raceId,
+    raceNo: input.raceNo,
+    distanceM: card.distanceM,
+    card: input.cardView,
+    entries,
+    timeline: {
+      countdownStartMs: input.nowMs,
+      startMs,
+      finishMs,
+      roundEndMs: finishMs + input.simulation.roundEndDelayMs,
+    },
+    frames,
+    tickets: [],
+    payoutTotal: 0,
+  };
 }
 
 export function getSoloRunPhase(
@@ -373,8 +527,8 @@ export function toStartTicketRequests(
 
 // Two slips with the same fingerprint make the same start request, so a retry
 // can reuse its command id.
-export function getSlipFingerprint(slip: SoloSlipTicket[]) {
-  return JSON.stringify(toStartTicketRequests(slip));
+export function getSlipFingerprint(slip: SoloSlipTicket[], raceNo: number) {
+  return JSON.stringify({ raceNo, tickets: toStartTicketRequests(slip) });
 }
 
 // Settled ranks follow finish times, so rank order is finish order.
@@ -402,6 +556,42 @@ function shiftTimeline(
   };
 }
 
+// A race from a card replays from its seed toward the stored finish times.
+function tryBuildCardFrames(input: {
+  seed: string;
+  distanceM: number;
+  simulation: RacingSoloSimulationConfig;
+  entries: Array<
+    Pick<RacingRaceEntrySnapshot, "raceEntryId" | "number" | "finishedAtMs">
+  >;
+  styleByNumber: Map<number, RacingRunningStyle>;
+}) {
+  try {
+    return buildRacingCardRaceTimeline({
+      seed: input.seed,
+      distanceM: input.distanceM,
+      tickIntervalMs: input.simulation.tickIntervalMs,
+      entries: input.entries.map((entry) => {
+        const style = input.styleByNumber.get(entry.number);
+
+        if (!style || entry.finishedAtMs === null) {
+          throw new Error(`Entry ${entry.number} cannot be replayed.`);
+        }
+
+        return {
+          raceEntryId: entry.raceEntryId,
+          number: entry.number,
+          style,
+          finishedAtMs: entry.finishedAtMs,
+        };
+      }),
+    });
+  } catch {
+    return null;
+  }
+}
+
+// A race from before race cards replays with the original simulation.
 function tryBuildFrames(input: {
   seed: string;
   distanceM: number;

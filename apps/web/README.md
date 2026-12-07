@@ -10,8 +10,9 @@ The app also keeps the dormant server features: Better Auth and its screens, the
 
 | Route | Purpose |
 |---|---|
-| `/` | Lobby: the device's points and daily reward, the three games, and an install button or install steps |
+| `/` | Lobby: the device's points and daily reward, the four games, and an install button or install steps |
 | `/racing/bk-derby` | BK Derby race screen |
+| `/underground` | BK Underground fight nights |
 | `/blackjack` | Blackjack table |
 | `/baccarat` | Baccarat table |
 | `/lobby` | Legacy redirect to `/` |
@@ -23,7 +24,7 @@ The lobby, the race screen, and both tables are static pages, and none of these 
 
 `src/lib/device-store.ts` keeps one `localStorage` document, `bk-games:device:v1`, for every game: the shared points and daily reward, BK Derby's races, and both card tables. Every change takes the Web Lock `bk-games:device`, re-reads the document, and writes it once, so two tabs never spend the same points and a bet is never saved apart from its points. Other tabs hear about changes through the `storage` event. The first read carries BK Derby's earlier document, `bk-games:bk-derby:v1`, over, and the first write removes it. The document's rules live in `packages/shared/src/device-local.ts`.
 
-The daily reward, 1,000 points per Korea-time day, is shared by every game and can be claimed on the lobby, the race screen, or either table (`src/lib/use-device-daily-reward.ts` on the tables).
+The daily reward, 1,000 points per Korea-time day, is shared by every game and can be claimed on the lobby, the race screen, the BK Underground screen, or either table (`src/lib/use-device-daily-reward.ts` on the tables).
 
 ## BK Derby Screen
 
@@ -41,6 +42,18 @@ The daily reward, 1,000 points per Korea-time day, is shared by every game and c
 
 The race model is in the [repository README](../../README.md#race-model).
 
+## BK Underground Screen
+
+`/underground` plays five bouts a night on the device (`src/app/underground/`):
+
+- Match tab: the night's five bouts with portraits, flags, records, ranks, and streaks; the odds buttons fill a slip of one to five picks, with stake chips, the combined odds, and the payout if every pick wins. On a phone the slip docks at the bottom.
+- Start: `startLocalUndergroundNight` in `src/lib/bk-underground-local.ts` places the slip, plays and settles every bout, and returns the night with its seed.
+- Live night: an SVG arena per bout (`arena.tsx`), drawn from the bout's public timeline (`bout-playback.ts`) with Korean commentary (`underground-commentary.ts`); a ring switcher across the five bouts, a slip tracker, "결과 바로 보기" to skip to the results, and a results board with replays. No HP is drawn anywhere.
+- Fighters and history tabs: all forty fighters in league order, and the last 30 nights, every bout replayable from its seed (`replay-dialog.tsx`).
+- Balance and records that hold back a payout and the night's results until they happen on screen
+
+`src/lib/bk-underground-local.ts` runs `packages/shared/src/underground-local.ts` inside the device store. The flags in `public/underground/flags/` are from flag-icons 7.6.0 (MIT, license in the same folder). The design is in [docs/22_BK_UNDERGROUND_DESIGN.md](../../docs/22_BK_UNDERGROUND_DESIGN.md), and the fight night model in the [repository README](../../README.md#fight-night-model).
+
 ## Blackjack And Baccarat Tables
 
 The table screens (`src/app/blackjack/blackjack-table-client.tsx`, `src/app/baccarat/baccarat-table-client.tsx`) are the ones the game server's sockets used to feed. Their hooks, `use-blackjack-table.ts` and `use-baccarat-table.ts`, now run each command on the device and hand the screens the same socket-contract shapes:
@@ -55,11 +68,11 @@ The table model is in the [repository README](../../README.md#card-table-model).
 ## Install And Offline
 
 - `src/app/manifest.ts` is the web app manifest; the icons are in `public/icons`, with `src/app/favicon.ico` and `src/app/apple-icon.png`.
-- `public/sw.js` is the service worker. It caches the lobby, BK Derby, blackjack, and baccarat pages with every `/_next` file they reference, plus the racing art and audio and the 52 card faces under `/cards/royal-noir`, and answers page loads network first with a three-second fallback to the cache.
+- `public/sw.js` is the service worker. It caches the lobby, BK Derby, BK Underground, blackjack, and baccarat pages with every `/_next` file they reference, plus the racing art and audio, the 52 card faces under `/cards/royal-noir`, and the fighters' flags under `/underground/flags`, and answers page loads network first with a three-second fallback to the cache.
 - `src/app/_pwa/service-worker-registration.tsx` registers it as `/sw.js?v=<build>` in production builds only, with the per-build version from `next.config.ts`, so each deploy installs a fresh cache. In development it removes any leftover worker.
 - `src/app/_home/install-app-button.tsx` shows Install app where the browser offers an install prompt, and the Share-menu steps on iPhone Safari.
 
-When a game loads new art, audio, or card faces, add them to `SHELL_ASSETS` in `public/sw.js` so they are cached at install; other files under `/racing/` and `/cards/` are cached the first time they load.
+When a game loads new art, audio, or card faces, add them to `SHELL_ASSETS` in `public/sw.js` so they are cached at install; other files under `/racing/`, `/cards/`, and `/underground/` are cached the first time they load.
 
 ## Local Development
 
@@ -115,7 +128,7 @@ The Vercel project root should be `apps/web`.
 
 The repository's `.vercelignore` leaves the game server and the docs out of the upload. It must keep `packages/game-engine`: `packages/shared` imports its card rules, and the web app does not build without it.
 
-No game needs environment variables, so every deployment, previews included, serves all three games.
+No game needs environment variables, so every deployment, previews included, serves all four games.
 
 The dormant server features need these if they are turned back on:
 

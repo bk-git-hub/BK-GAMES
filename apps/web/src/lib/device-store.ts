@@ -4,6 +4,8 @@ import {
   getDeviceLocalDailyReward,
   migrateRacingLocalState,
   parseDeviceLocalState,
+  redeemDeviceLocalCoupon,
+  type DeviceLocalCouponStatus,
   type DeviceLocalDailyReward,
   type DeviceLocalState,
 } from "@bk-games/shared/src/device-local";
@@ -29,6 +31,7 @@ let memoryState: DeviceLocalState | null = null;
 let hasAskedForPersistence = false;
 
 export type DeviceDailyReward = DeviceLocalDailyReward;
+export type DeviceCouponStatus = DeviceLocalCouponStatus;
 
 export function readDeviceState(): DeviceLocalState {
   const stored = readStoredState();
@@ -101,6 +104,22 @@ export async function claimDeviceDailyReward() {
         balance: result.state.balance,
         claimed: result.claimed,
         reward: result.reward,
+      },
+    };
+  });
+}
+
+// Adds a coupon's points once per device, shared by every game.
+export async function redeemDeviceCoupon(code: string) {
+  return updateDeviceState((state) => {
+    const result = redeemDeviceLocalCoupon(state, code);
+
+    return {
+      state: result.state,
+      result: {
+        balance: result.state.balance,
+        status: result.status,
+        amount: result.amount,
       },
     };
   });

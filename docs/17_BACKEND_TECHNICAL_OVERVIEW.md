@@ -225,6 +225,7 @@ Web Lock 해제
 - 거절된 슬립과 거절된 베팅은 상태를 바꾸지 않는다. 출발과 테이블 명령은 전부 반영되거나 전혀 반영되지 않는다.
 - ledger 대신 각 레이스 기록이 티켓, 스테이크, 배당을 담는다. 최근 50개 레이스와 바카라 최근 72라운드만 남긴다.
 - 일일 보상은 한국 시간 하루에 1,000P 한 번이고 다섯 게임이 함께 쓴다.
+- 쿠폰 코드는 기기당 한 번 포인트를 더한다(BK99 = 10,000P). 이미 쓴 코드나 없는 코드는 아무것도 바꾸지 않고, 쓴 코드는 기기 문서의 `redeemedCoupons`에 남는다.
 - 예전 BK Derby 문서(`bk-games:bk-derby:v1`)는 처음 읽을 때 포인트, 보상 날짜, 레이스를 그대로 옮기고, 첫 쓰기에서 지운다.
 
 자세한 내용은 `WALLET_TRANSACTIONS.md`의 "On-Device Wallet"에 있다.
@@ -284,6 +285,7 @@ replay tick interval: 100ms (브라우저)
 - `finishedAt`은 마지막 말이 화면에서 결승선을 통과하는 시각이다. 그 전까지 레이스 내역은 그 레이스를 빼고, 화면은 지급액과 티켓 결과를 보여주지 않는다. 레이스 도중 새로고침해도 결과가 미리 보이지 않고 재생이 이어진다
 - 빈 슬립으로 출발하면 포인트를 쓰지 않는 연습 레이스를 한다 (기록하지 않음). 연습 레이스는 관중의 확률로 결과를 뽑으므로 출전표에 나온 것 이상을 알려주지 않고, 미리 뽑은 seed도 쓰지 않는다
 - 일일 보상(한국 시간 하루 1,000P, 다섯 게임 공용)은 로비, 경주 화면, BK Underground 화면, BK BMX 화면, 두 카드 테이블에서 받는다
+- 쿠폰 입력창은 로비에 있다(BK99, 기기당 한 번 10,000P)
 
 현재 bet types:
 
@@ -495,7 +497,7 @@ corepack pnpm --filter @bk-games/shared test
 
 BK Derby 기기 내 엔진은 `@bk-games/shared` 테스트(`racing-local.test.ts`, `racing-card.test.ts`, `racing-card-simulation.test.ts`, `racing-form.test.ts`, `racing-tipsters.test.ts`, `racing-tickets.test.ts`)가 검증한다: 한국 시간 일일 보상 경계, 거절된 슬립의 무변경, 멱등 재시도와 충돌, 바뀐 출전표의 거절, 출전표 결정성과 적중 확률 합, 연속 출전 없는 블록 편성과 폼의 폭, 프리시즌과 전적 누적, 관중 확률의 평균 정확도, 배당과 지급률, 픽스터별 적중률, 픽 구매의 멱등성·거절·미리 뽑은 seed로의 정산, 끝난 레이스만 세는 픽스터 기록, 주행 습성 사이 균형, 결과 추첨 빈도, 역전과 막판 추입 빈도, 정산과 배당, replay 결정성, 내역 노출 시점, 저장 상태 파싱(출전표·전적 이전 레이스 포함).
 
-블랙잭/바카라 기기 내 엔진과 공용 지갑은 `blackjack-local.test.ts`, `baccarat-local.test.ts`, `device-local.test.ts`가 검증한다: 서버 순서와 속도의 딜링·공개, split/double/surrender/딜러 피크, 배당, 거절된 베팅의 무변경, 멱등 재시도, shoe 교체와 장부 맞춤, 저장 상태 파싱, 다섯 게임 공용 잔액과 일일 보상, 예전 BK Derby 문서 이전, BK BMX 이전 문서에 새 레이스 기록 만들기.
+블랙잭/바카라 기기 내 엔진과 공용 지갑은 `blackjack-local.test.ts`, `baccarat-local.test.ts`, `device-local.test.ts`가 검증한다: 서버 순서와 속도의 딜링·공개, split/double/surrender/딜러 피크, 배당, 거절된 베팅의 무변경, 멱등 재시도, shoe 교체와 장부 맞춤, 저장 상태 파싱, 다섯 게임 공용 잔액과 일일 보상, 기기당 한 번만 주는 쿠폰, 예전 BK Derby 문서 이전, BK BMX 이전 문서에 새 레이스 기록 만들기.
 
 BK Underground는 `underground-local.test.ts`가 기기 내 엔진을 검증한다: 단일 픽과 조합 슬립의 정산, 틀린 픽 하나로 슬립 전체 실패, 거절된 슬립의 무변경(seed도 뽑지 않음), 멱등 재시도와 충돌, 결과 공개 시점과 건너뛰기, seed 재생, 최근 30밤 보관, 손상된 리그 복구, 로스터에 능력치·특성·반전이 없음. 선수, 시뮬레이션(HP가 공개 타임라인에 없음 포함), 리그, 배당은 game-engine의 `underground` Vitest가 검증한다.
 

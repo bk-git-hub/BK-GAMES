@@ -25,7 +25,7 @@ The lobby, the BK Derby, BK Underground, and BK BMX screens, and both tables are
 
 `src/lib/device-store.ts` keeps one `localStorage` document, `bk-games:device:v1`, for every game: the shared points and daily reward, both card tables, BK Underground's league and nights, BK BMX's races, and BK Derby's races, horse records, and the picks bought for the next race. Every change takes the Web Lock `bk-games:device`, re-reads the document, and writes it once, so two tabs never spend the same points and a bet is never saved apart from its points. Other tabs hear about changes through the `storage` event. The first read carries BK Derby's earlier document, `bk-games:bk-derby:v1`, over, and the first write removes it. The document's rules live in `packages/shared/src/device-local.ts`.
 
-The daily reward, 1,000 points per Korea-time day, is shared by every game and can be claimed on the lobby, the race screen, the BK Underground screen, the BK BMX screen, or either table (`src/lib/use-device-daily-reward.ts` on the BK Underground and BK BMX screens and the tables).
+The daily reward, 1,000 points per Korea-time day, is shared by every game and can be claimed on the lobby, the race screen, the BK Underground screen, the BK BMX screen, or either table (`src/lib/use-device-daily-reward.ts` on the BK Underground and BK BMX screens and the tables). The lobby also takes coupon codes (`redeemDeviceCoupon` in `src/lib/device-store.ts`): a code adds its points once per device, and BK99 adds 10,000.
 
 ## BK Derby Screen
 

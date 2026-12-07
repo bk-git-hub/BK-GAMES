@@ -11,10 +11,13 @@ import {
 import {
   claimDeviceLocalDailyReward,
   createDeviceLocalState,
+  deviceLocalCoupons,
+  getCouponCode,
   getDeviceLocalDailyReward,
   getDeviceRacingState,
   migrateRacingLocalState,
   parseDeviceLocalState,
+  redeemDeviceLocalCoupon,
   withDeviceRacingState,
   type DeviceLocalState,
 } from "./device-local.js";
@@ -65,6 +68,7 @@ test("a new device starts with no points and empty tables", () => {
 
   assert.equal(device.balance, "0");
   assert.equal(device.lastDailyRewardDate, null);
+  assert.deepEqual(device.redeemedCoupons, []);
   assert.deepEqual(device.racing, newRacing);
   assert.equal(device.blackjack.phase, "WAITING");
   assert.equal(device.baccarat.nextRoundNo, 1);
@@ -152,6 +156,74 @@ test("the daily reward pays once per Korea-time day across every game", () => {
     ).claimedToday,
     false,
   );
+});
+
+test("the BK99 coupon adds 10,000 points once per device", () => {
+  assert.equal(deviceLocalCoupons.BK99, "10000");
+
+  const device = { ...createDeviceLocalState(), balance: "250" };
+  const first = redeemDeviceLocalCoupon(device, "BK99");
+
+  assert.equal(first.status, "REDEEMED");
+  assert.equal(first.amount, "10000");
+  assert.equal(first.state.balance, "10250");
+  assert.deepEqual(first.state.redeemedCoupons, ["BK99"]);
+  assert.deepEqual(first.state.racing, device.racing);
+  assert.deepEqual(first.state.bmx, device.bmx);
+  assert.deepEqual(roundTrip(first.state), first.state);
+
+  // However it is typed, the same code does not pay twice.
+  for (const input of ["BK99", " bk99 ", "Bk 99", "ＢＫ９９"]) {
+    const again = redeemDeviceLocalCoupon(first.state, input);
+
+    assert.equal(again.status, "ALREADY_REDEEMED", input);
+    assert.equal(again.amount, "10000");
+    assert.equal(again.state, first.state);
+  }
+
+  // The daily reward, which every game's points pass through, keeps the list.
+  const rewarded = claimDeviceLocalDailyReward(first.state, nowMs).state;
+
+  assert.equal(rewarded.balance, "11250");
+  assert.deepEqual(rewarded.redeemedCoupons, ["BK99"]);
+  assert.equal(
+    redeemDeviceLocalCoupon(rewarded, "bk99").status,
+    "ALREADY_REDEEMED",
+  );
+});
+
+test("a code reads the same in any case, width, or spacing", () => {
+  for (const input of [" bk99", "bK99\n", "ＢＫ９９", "\tB K 9 9 "]) {
+    assert.equal(getCouponCode(input), "BK99", input);
+
+    const result = redeemDeviceLocalCoupon(createDeviceLocalState(), input);
+
+    assert.equal(result.status, "REDEEMED", input);
+    assert.equal(result.state.balance, "10000");
+    assert.deepEqual(result.state.redeemedCoupons, ["BK99"]);
+  }
+});
+
+test("an unknown code adds nothing", () => {
+  const device = { ...createDeviceLocalState(), balance: "500" };
+
+  for (const input of [
+    "",
+    "   ",
+    "BK98",
+    "BK999",
+    "BK-99",
+    "ㅠㅏ99",
+    "constructor",
+    "__proto__",
+    "toString",
+  ]) {
+    const result = redeemDeviceLocalCoupon(device, input);
+
+    assert.equal(result.status, "UNKNOWN_CODE", input);
+    assert.equal(result.amount, null);
+    assert.equal(result.state, device);
+  }
 });
 
 test("every game spends from the same balance", () => {
@@ -304,6 +376,61 @@ test("a document from before BK BMX gets a new race history", () => {
   assert.equal(device?.racing.races.length, 1);
   assert.deepEqual(device?.underground, stored.underground);
   assert.deepEqual(device?.bmx, createBmxLocalState());
+});
+
+test("redeemed coupons read back; a damaged list starts over", () => {
+  const redeemed = redeemDeviceLocalCoupon(
+    migrateRacingLocalState(racingWithHistory()),
+    "BK99",
+  ).state;
+  const stored = JSON.parse(JSON.stringify(redeemed)) as Record<
+    string,
+    unknown
+  >;
+
+  assert.deepEqual(parseDeviceLocalState(stored), redeemed);
+
+  // A code this version does not know stays, so an older copy of the app
+  // saving the document cannot make a newer coupon redeemable again;
+  // repeats and anything that is not a code go.
+  assert.deepEqual(
+    parseDeviceLocalState({
+      ...stored,
+      redeemedCoupons: [
+        "BK99",
+        "SPRING27",
+        "BK99",
+        "bk99",
+        "",
+        99,
+        null,
+        "X".repeat(33),
+      ],
+    })?.redeemedCoupons,
+    ["BK99", "SPRING27"],
+  );
+
+  const broken = parseDeviceLocalState({ ...stored, redeemedCoupons: "BK99" });
+
+  assert.equal(broken?.balance, redeemed.balance);
+  assert.deepEqual(broken?.racing, redeemed.racing);
+  assert.deepEqual(broken?.redeemedCoupons, []);
+});
+
+test("a document from before coupons gets an empty coupon list", () => {
+  const stored = JSON.parse(
+    JSON.stringify(migrateRacingLocalState(racingWithHistory())),
+  ) as Record<string, unknown>;
+
+  delete stored.redeemedCoupons;
+
+  const device = parseDeviceLocalState(stored);
+
+  assert.ok(device);
+  assert.equal(device.balance, stored.balance);
+  assert.equal(device.racing.races.length, 1);
+  assert.deepEqual(device.redeemedCoupons, []);
+  assert.equal(redeemDeviceLocalCoupon(device, "BK99").status, "REDEEMED");
 });
 
 test("an unreadable wallet does not read back", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   CalendarDays,
   Check,
@@ -8,6 +8,7 @@ import {
   Gift,
   Loader2,
   Smartphone,
+  TicketCheck,
   WalletCards,
 } from "lucide-react";
 
@@ -16,6 +17,7 @@ import {
   claimDeviceDailyReward,
   getDeviceBalance,
   getDeviceDailyReward,
+  redeemDeviceCoupon,
   subscribeToDeviceChanges,
   type DeviceDailyReward,
 } from "@/lib/device-store";
@@ -27,6 +29,19 @@ type WalletView = {
 
 type ClaimStatus = "idle" | "claiming" | "claimed" | "already-claimed" | "error";
 
+type CouponStatus =
+  | { kind: "idle" }
+  | { kind: "redeeming" }
+  | { kind: "redeemed"; amount: string }
+  | { kind: "already-redeemed" }
+  | { kind: "unknown"; typedInKorean: boolean }
+  | { kind: "error" };
+
+// Hangul in a code usually means the keyboard was left on Korean: "BK99"
+// typed that way comes out as "ㅠㅏ99".
+const hangulPattern = /[ᄀ-ᇿㄱ-ㆎ가-힣]/;
+const maxCouponLength = 32;
+
 const pointsFormatter = new Intl.NumberFormat("en-US");
 // The reward date turns over at midnight Korea time while the page is open.
 const rewardRefreshMs = 60_000;
@@ -36,6 +51,10 @@ const rewardRefreshMs = 60_000;
 export function LocalRewardPanel() {
   const [wallet, setWallet] = useState<WalletView | null>(null);
   const [claimStatus, setClaimStatus] = useState<ClaimStatus>("idle");
+  const [couponCode, setCouponCode] = useState("");
+  const [coupon, setCoupon] = useState<CouponStatus>({ kind: "idle" });
+  const couponInputId = useId();
+  const couponMessageId = useId();
 
   useEffect(() => {
     let isActive = true;
@@ -75,6 +94,37 @@ export function LocalRewardPanel() {
       setClaimStatus(result.claimed ? "claimed" : "already-claimed");
     } catch {
       setClaimStatus("error");
+    }
+  };
+
+  const isRedeeming = coupon.kind === "redeeming";
+  const hasCouponCode = couponCode.trim() !== "";
+
+  const handleRedeem = async () => {
+    if (isRedeeming || !hasCouponCode) {
+      return;
+    }
+
+    setCoupon({ kind: "redeeming" });
+
+    try {
+      const result = await redeemDeviceCoupon(couponCode);
+
+      setWallet({ balance: result.balance, reward: getDeviceDailyReward() });
+
+      if (result.status === "REDEEMED") {
+        setCouponCode("");
+        setCoupon({ kind: "redeemed", amount: result.amount ?? "0" });
+      } else if (result.status === "ALREADY_REDEEMED") {
+        setCoupon({ kind: "already-redeemed" });
+      } else {
+        setCoupon({
+          kind: "unknown",
+          typedInKorean: hangulPattern.test(couponCode),
+        });
+      }
+    } catch {
+      setCoupon({ kind: "error" });
     }
   };
 
@@ -175,9 +225,108 @@ export function LocalRewardPanel() {
             />
           </div>
         </div>
+
+        <form
+          className="rounded-[1.15rem] border border-white/15 bg-[#071c3f] p-4 lg:col-span-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleRedeem();
+          }}
+        >
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-[#8fc4e8]">
+                <TicketCheck className="size-4" />
+                <label
+                  className="text-xs font-black tracking-normal uppercase"
+                  htmlFor={couponInputId}
+                >
+                  Coupon code
+                </label>
+              </div>
+              <p className="mt-2 text-sm leading-6 font-bold text-[#d8ecff]">
+                Got a code? Each coupon adds its points once on this device.
+              </p>
+            </div>
+
+            <div className="flex w-full flex-col gap-3 sm:flex-row lg:max-w-xl">
+              <input
+                aria-describedby={couponMessageId}
+                aria-invalid={coupon.kind === "unknown"}
+                autoCapitalize="characters"
+                autoComplete="off"
+                autoCorrect="off"
+                className="h-12 w-full min-w-0 rounded-md sm:flex-1 border border-white/25 bg-[#0b3b73] px-4 text-base font-black tracking-[0.12em] text-white uppercase outline-none placeholder:font-bold placeholder:tracking-normal placeholder:text-[#8fc4e8] placeholder:normal-case focus-visible:border-[#f5c95f] focus-visible:ring-3 focus-visible:ring-[#f5c95f]/40 aria-invalid:border-[#f5c95f]"
+                enterKeyHint="go"
+                id={couponInputId}
+                maxLength={maxCouponLength}
+                name="coupon"
+                onChange={(event) => {
+                  setCouponCode(event.target.value);
+
+                  if (!isRedeeming) {
+                    setCoupon({ kind: "idle" });
+                  }
+                }}
+                placeholder="Enter a coupon code"
+                spellCheck={false}
+                type="text"
+                value={couponCode}
+              />
+              <Button
+                type="submit"
+                disabled={isRedeeming || !hasCouponCode}
+                className="h-12 w-full min-w-36 rounded-md border border-[#071c3f] bg-[#f5c95f] text-sm font-black tracking-normal text-[#111827] uppercase shadow-[0_5px_0_#071c3f] transition hover:-translate-y-0.5 hover:bg-[#fff8ed] disabled:translate-y-0 disabled:bg-[#d8ecff] disabled:text-[#0b3b73] disabled:shadow-none sm:w-auto"
+              >
+                {isRedeeming ? <Loader2 className="animate-spin" /> : <Check />}
+                {isRedeeming ? "Redeeming..." : "Redeem"}
+              </Button>
+            </div>
+          </div>
+
+          <div aria-live="polite" id={couponMessageId}>
+            <CouponMessage status={coupon} />
+          </div>
+        </form>
       </div>
     </section>
   );
+}
+
+function CouponMessage({ status }: { status: CouponStatus }) {
+  if (status.kind === "redeemed") {
+    return (
+      <p className="mt-4 rounded-[1rem] border border-[#8fc4e8] bg-[#d8ecff] px-4 py-3 text-sm leading-6 font-bold text-[#0b3b73]">
+        Coupon redeemed: +{formatPoints(status.amount)} pts added to this
+        device.
+      </p>
+    );
+  }
+
+  if (status.kind === "already-redeemed") {
+    return (
+      <p className="mt-4 rounded-[1rem] border border-white/15 bg-white/10 px-4 py-3 text-sm leading-6 font-bold text-[#d8ecff]">
+        This coupon was already redeemed on this device.
+      </p>
+    );
+  }
+
+  if (status.kind === "unknown" || status.kind === "error") {
+    return (
+      <p
+        className="mt-4 rounded-[1rem] border border-[#f5c95f] bg-[#fff0ef] px-4 py-3 text-sm leading-6 font-bold text-[#c8272e]"
+        role="alert"
+      >
+        {status.kind === "error"
+          ? "The coupon could not be saved on this device. Try again."
+          : status.typedInKorean
+            ? "That code has Korean letters. Switch the keyboard to English and type it again."
+            : "That code doesn't match a coupon. Check it and try again."}
+      </p>
+    );
+  }
+
+  return null;
 }
 
 function RewardMessage({

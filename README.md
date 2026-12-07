@@ -1,8 +1,8 @@
 # BK Games
 
-BK Games is a set of single-player games played with free points: BK Derby horse racing, BK Underground fight nights, blackjack, and baccarat. There is no sign-up: the player opens the app, claims the day's free points, and plays. Every game runs on the device, and all four share one wallet there. Each BK Derby race has a card: six of forty fictional horses, with fixed odds that the crowd sets from the horses' records. The engine draws the finish order from strengths the crowd cannot see, settles every ticket, and replays the drawn race as the animation. BK Underground locks in the slip, draws the night's seed only afterwards, simulates five bouts between fighters whose stats stay hidden and whose odds come from their public records alone, settles the slip, and replays the bouts from the same seed. Blackjack and baccarat deal from a shoe shuffled on the device, with the rules, pacing, and table screens of the earlier real-time server. The app installs as a PWA and plays offline.
+BK Games is a set of single-player games played with free points: BK Derby horse racing, BK Underground fight nights, BK BMX races, blackjack, and baccarat. There is no sign-up: the player opens the app, claims the day's free points, and plays. Every game runs on the device, and all five share one wallet there. Each BK Derby race has a card: six of forty fictional horses, with fixed odds that the crowd sets from the horses' records. The engine draws the finish order from strengths the crowd cannot see, settles every ticket, and replays the drawn race as the animation. BK Underground locks in the slip, draws the night's seed only afterwards, simulates five bouts between fighters whose stats stay hidden and whose odds come from their public records alone, settles the slip, and replays the bouts from the same seed. BK BMX races the same eight riders every time over four jumps and three berms: the player backs one rider to win at fixed odds, the engine draws the seed only once the bet is in, runs and settles the race at once, and the screen plays it back from that seed through a random-start gate call. Blackjack and baccarat deal from a shoe shuffled on the device, with the rules, pacing, and table screens of the earlier real-time server. The app installs as a PWA and plays offline.
 
-Blackjack and baccarat are hidden from players for now: the lobby lists only BK Derby and BK Underground, `/blackjack` and `/baccarat` redirect to it, and the offline cache leaves them out. Their tables, engines, and tests stay in the repository.
+Blackjack and baccarat are hidden from players for now: the lobby lists only BK Derby, BK Underground, and BK BMX, `/blackjack` and `/baccarat` redirect to it, and the offline cache leaves them out. Their tables, engines, and tests stay in the repository.
 
 Points are free and have no cash value. There is no way to deposit, withdraw, exchange, or transfer them.
 
@@ -15,12 +15,12 @@ BK Games is a portfolio-scale full-stack project focused on deterministic game l
 - Free points only
 - No cash deposits or withdrawals
 - No point exchange, point transfer, or marketplace
-- Fictional horses and fighters only
+- Fictional horses, fighters, and riders only
 - No account: points, tickets, table seats, and history stay in the browser on the device
 - Installable PWA that plays offline
 - Idempotent, all-or-nothing commands with integer payout math
 
-The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, read the next race's card, buy a tipster's pick if you like, add tickets to the slip, press start, watch the countdown (ten seconds, or three with the quick start) and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. In BK Underground, pick winners in one to five of the night's bouts on one slip, start the night, and watch the five bouts at once; the slip pays the product of its odds only if every pick wins. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
+The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, read the next race's card, buy a tipster's pick if you like, add tickets to the slip, press start, watch the countdown (ten seconds, or three with the quick start) and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. In BK Underground, pick winners in one to five of the night's bouts on one slip, start the night, and watch the five bouts at once; the slip pays the product of its odds only if every pick wins. In BK BMX, pick a rider and a stake (or 구경만 to follow the rider for nothing, or no rider to just watch), press 출발, and watch the gate call and the race; the result and any payout appear as the last rider comes in. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
 
 The repository also keeps the earlier server versions of these games: Better Auth accounts, a PostgreSQL wallet and ledger, Next.js route handlers for BK Derby, and the NestJS real-time server for blackjack and baccarat. They still build, but the app does not use them; see [Dormant Server Features](#dormant-server-features).
 
@@ -39,6 +39,7 @@ Screenshots are local development snapshots.
 | `/` | Lobby: the device's points and daily reward, the listed games, and an install button or install steps |
 | `/racing/bk-derby` | BK Derby screen: track, daily reward, the next race's card with each horse's odds and record, paid tipsters, ticket slip and start button, race history, and ticket history |
 | `/underground` | BK Underground: the night's five bouts and the slip, the live arena with a ring switcher and commentary, the results, the 40-fighter roster, and replays of the last 30 nights |
+| `/bmx` | BK BMX: the track feed with the gate call, slow motion, a crash camera, and the result board; the race card with the pick, stakes, and start; the eight riders with their stats and odds; and the commentary list |
 | `/blackjack` | Hidden for now: redirects to `/` (`apps/web/next.config.ts`). Blackjack table: seven seats, chips, Deal, player actions, the dealer's turn, result review, and the table's event feed |
 | `/baccarat` | Hidden for now: redirects to `/`. Baccarat table: Player, Banker, and Tie bets, card-by-card reveals, the roads, and recent rounds |
 | `/lobby` | Legacy redirect to `/` |
@@ -56,6 +57,7 @@ None of these pages needs an account.
 | Device storage | One `localStorage` document for every game, changed under a Web Lock |
 | Race simulation | Deterministic seeded TypeScript model in `packages/shared`, run once to settle and again to animate |
 | Fight simulation | Deterministic seeded TypeScript model in `packages/game-engine`, run once to settle each night and again to replay each bout |
+| BMX simulation | Deterministic seeded TypeScript model in `packages/game-engine`, stepped 60 times a second, run once to settle and again with its frames to play back on a canvas |
 | Card rules | Blackjack and baccarat rules in `packages/game-engine`, run on the device by table engines in `packages/shared` |
 | Card-game server | NestJS 11, Socket.IO 4, for the dormant server versions of blackjack and baccarat |
 | Dormant server stack | PostgreSQL 17, Drizzle ORM, node-postgres, Better Auth (email and password), JOSE-issued game tokens for the card-game sockets |
@@ -99,6 +101,17 @@ None of these pages needs an account.
 - Records with no season reset: wins, losses, KO wins, streaks, the last ten opponents, and a league ranking across all forty fighters.
 - Every bout of the last 30 nights replays from its seed, with pause, seek, and 1x/2x/4x speeds.
 
+## BK BMX Features
+
+- Eight fictional riders who line up for every race, each with a style and seven stats from 1 to 10 that the screen shows: gate, speed, air, pump, berm, stamina, and risk. A bolder rider sends more jumps and fights harder for lines, and so falls more often.
+- A 380-meter track: the start hill, a double, rollers, the first berm, a rhythm section, a tabletop, the second berm, a step-up, a pro double, the third berm, and the finish rollers. The seed draws the start gates and each rider's form on the day.
+- Racing that goes wrong: riders slip a pedal off the gate, case or overshoot landings, miss pumps, wash out, bump and block in the berms, tangle, and crash, and a crash in front can bring down the riders behind. From the first berm on, a rider tucked in behind another meets less air and can pull out to pass. Over 400 practice races, a race averages about 18.7 mistakes and 4.2 crashes, the rider first into the first berm wins about 30% of races, and about one race in five is won wire to wire.
+- One win bet per race: pick a rider and stake 100, 500, or 1,000 points. It pays the stake times the rider's odds, rounded down and stake included, if the rider finishes first. 구경만 follows the rider for nothing, and with no pick the race just runs.
+- Fixed odds counted from 400 practice races: each rider's odds pay 90% of the fair price of their share of the wins, rounded down to a tenth, never below x1.2. They run from x4.1 (#2 미카 사토) to x11.6 (#3 and #6). A test runs the 400 races again and fails if a single win or crash moves.
+- A random-start gate call: "OK riders, random start", "riders ready", "watch the gate", a wait drawn from the seed, then four lights 0.12 seconds apart. The gate drops with the fourth, 3.2 to 4.5 seconds after the start button.
+- A broadcast feed: 0.3x slow motion on big crashes (in the top three, the rider backed, pile-ups, and tangles) and once on a photo finish, 3x fast-forward from a second after the third rider is in until the last, a crash camera for crashes off screen, Korean commentary, the order on track beside the riders, and crowd, light, and crash sounds made with Web Audio once sound is on.
+- No spoilers: the result, the bet's outcome, and the payout in the balance appear as the last rider comes in on screen, including after a reload mid-race, and 결과로 건너뛰기 shows them at once. 다시 보기 plays the last race again on the screen only, with a short gate call. The device keeps the latest 30 races.
+
 ## Blackjack Features
 
 - The earlier server's main-table rules: six decks shuffled fresh every round, the dealer stands on soft 17 and checks for blackjack under an ace or a ten-value card, blackjack pays 3:2, and there is no insurance or even money.
@@ -126,17 +139,17 @@ None of these pages needs an account.
 
 ```text
 apps/web
-  Next.js app: the lobby, the BK Derby and BK Underground screens, the blackjack and baccarat
-  tables, the device store they share, the PWA manifest and service worker, and the dormant
-  auth pages and API route handlers.
+  Next.js app: the lobby, the BK Derby, BK Underground, and BK BMX screens, the blackjack and
+  baccarat tables, the device store they share, the PWA manifest and service worker, and the
+  dormant auth pages and API route handlers.
 
 apps/game-server
   NestJS + Socket.IO runtime for the dormant server versions of blackjack and baccarat, off by
   default. The live games do not use it.
 
 packages/shared
-  The on-device engines for BK Derby, BK Underground, blackjack, and baccarat and the device
-  wallet they share,
+  The on-device engines for BK Derby, BK Underground, BK BMX, blackjack, and baccarat and the
+  device wallet they share,
   BK Derby's ticket rules, the deterministic race simulation and replay timeline, the BK Derby
   HTTP contract, and the card-game socket contracts, whose shapes the device tables reuse.
 
@@ -146,8 +159,9 @@ packages/db
 
 packages/game-engine
   Framework-free TypeScript game-logic modules with Vitest tests, including the blackjack and
-  baccarat rules the device tables run and BK Underground's fighters, bout simulation, league,
-  and odds. The race does not import this package.
+  baccarat rules the device tables run, BK Underground's fighters, bout simulation, league,
+  and odds, and BK BMX's track, riders, race simulation, odds, and playback plan. BK Derby's
+  race does not import this package.
 ```
 
 Runtime dependencies in the browser:
@@ -156,29 +170,35 @@ Runtime dependencies in the browser:
 flowchart LR
   Derby["BK Derby page"]
   Underground["BK Underground page"]
+  Bmx["BK BMX page"]
   Tables["Blackjack and baccarat pages (hidden)"]
   DerbyStore["apps/web/src/lib/bk-derby-local.ts"]
   UndergroundStore["apps/web/src/lib/bk-underground-local.ts"]
+  BmxStore["apps/web/src/lib/bk-bmx-local.ts"]
   TableStores["apps/web/src/lib/blackjack-local.ts + baccarat-local.ts"]
   DeviceStore["apps/web/src/lib/device-store.ts"]
-  Engines["packages/shared device-local + racing-local + underground-local + blackjack-local + baccarat-local"]
-  Rules["packages/game-engine blackjack + baccarat rules, underground fights"]
+  Engines["packages/shared device-local + racing-local + underground-local + bmx-local + blackjack-local + baccarat-local"]
+  Rules["packages/game-engine blackjack + baccarat rules, underground fights, bmx races"]
   Storage["localStorage (device)"]
   Worker["Service worker cache"]
 
   Derby --> DerbyStore
   Underground --> UndergroundStore
+  Bmx --> BmxStore
   Tables --> TableStores
   DerbyStore --> DeviceStore
   UndergroundStore --> DeviceStore
+  BmxStore --> DeviceStore
   TableStores --> DeviceStore
   DeviceStore --> Storage
   DerbyStore --> Engines
   UndergroundStore --> Engines
+  BmxStore --> Engines
   TableStores --> Engines
   Engines --> Rules
   Worker -. "serves pages, scripts, art, and flags offline" .-> Derby
   Worker -.-> Underground
+  Worker -.-> Bmx
 ```
 
 The server is needed only to download the app. After the first visit, the service worker serves it from the cache.
@@ -210,6 +230,18 @@ The on-device engine in `packages/shared/src/underground-local.ts` is the source
 4. **Replay.** The screen rebuilds each bout from the seed. The simulation hands out only a public timeline of what a spectator could see, so HP and stamina never reach the screen.
 5. **Result.** The screen holds back each result, the slip's outcome, the payout in the balance, and the new records until their moment on screen; a reload resumes the replay.
 
+## BMX Race Model
+
+The on-device engine in `packages/shared/src/bmx-local.ts` is the source of truth for BK BMX's races and bets. The track, the riders, the race simulation, the odds, and the playback plan live in `packages/game-engine/src/bmx`, and `bmx-local.ts` re-exports what the screen needs, so the web app reads BK BMX through that one module. Like the other engines it is pure, and `apps/web/src/lib/bk-bmx-local.ts` stores its result in the device document under the Web Lock.
+
+1. **Bet.** `startBmxLocalRace` checks the request (a rider from 1 to 8 or none, and points only with a rider), returns the stored race for a retried `commandId` (and refuses the id if the bet differs), refuses a race that has already run (`RACE_CLOSED`) or a start while the last race is still on screen (`RACE_IN_PROGRESS`), then checks the stake against the balance and the 100 to 1,000 point limits. A refused bet changes nothing and draws no seed.
+2. **Seed and settlement.** Only then does the engine draw the seed, 32 random bytes from `crypto.getRandomValues`. It runs the race at 60 steps a second, settles the bet at the rider's fixed odds, and records the result in finishing order, and the store writes the race and the points once.
+3. **Timing.** The start also works out the playback plan, so the record knows when the gate drops after the gate call (`startedAt`) and when the last rider is in or out on screen (`finishedAt`).
+4. **Replay.** The screen runs the race again from the seed with every frame and plays it on the plan: slow motion on big crashes and a photo finish, fast-forward after the podium. The plan only changes how fast race time passes on screen, never the race.
+5. **Result.** The screen holds back the result, the bet's outcome, and the payout in the balance until `finishedAt`, or until the player skips ahead (`revealedAt`). A reload mid-race resumes the playback.
+
+A race stored by another engine version (`bmxEngineVersion`), or one this engine no longer runs the same way, shows its stored result without the playback.
+
 ## Card Table Model
 
 The blackjack and baccarat engines in `packages/shared/src/blackjack-local.ts` and `packages/shared/src/baccarat-local.ts` are the source of truth for their tables. They deal and settle with the rules in `packages/game-engine`, and they answer in the game server's socket-contract types (`packages/shared/src/socket-events.ts`), so the server-era table screens render them unchanged. A hook replaces the socket on each page.
@@ -225,11 +257,11 @@ A reload during the animation shows the table where the round ends, without repl
 
 ## Wallet And Points
 
-Every game's points live in one `localStorage` document, `bk-games:device:v1`, together with BK Derby's race history, the horses' records, the picks bought for the next race, BK Underground's league and nights, and both card tables. BK Derby's earlier document, `bk-games:bk-derby:v1`, is read once and carried over with its points, reward date, and races; the first write removes it. The rules stay conservative:
+Every game's points live in one `localStorage` document, `bk-games:device:v1`, together with BK Derby's race history, the horses' records, the picks bought for the next race, BK Underground's league and nights, BK BMX's races, and both card tables. BK Derby's earlier document, `bk-games:bk-derby:v1`, is read once and carried over with its points, reward date, and races; the first write removes it. The rules stay conservative:
 
 - The daily reward creates free points for play: 1,000 points per Korea-time day, claimable once per day, shared by every game.
 - Every change re-reads the stored document inside a Web Lock and writes the new document once, so tabs cannot interleave and a change is never half applied. A bet and the points it spends are always saved together.
-- A race start validates the whole slip, draws the seed if no bought pick has drawn it yet, and settles in one change; so does a BK Underground night. A blackjack or baccarat command runs its automated phases in one change too.
+- A race start validates the whole slip, draws the seed if no bought pick has drawn it yet, and settles in one change; so do a BK Underground night and a BK BMX race. A blackjack or baccarat command runs its automated phases in one change too.
 - Commands are idempotent by `commandId`: a retried start, pick, or bet returns the earlier result and charges once.
 - Cancellation refunds use the stake stored on the ticket.
 - A damaged race history, league, or table starts over on its own, and the points survive it.
@@ -245,7 +277,7 @@ The server wallet and ledger in `packages/db` keep their stricter rules (one dat
 
 The app is an installable PWA. `apps/web/src/app/manifest.ts` describes it, and `apps/web/public/sw.js` caches it:
 
-- The lobby, BK Derby, and BK Underground pages are cached at install together with every `/_next` file they reference, plus the racing art and audio and the fighters' flags. A page is stored only once its files are cached, so a cached page always opens offline. An install-time page must answer 200, so the hidden card tables, which redirect, and their card faces are left out.
+- The lobby, BK Derby, BK Underground, and BK BMX pages are cached at install together with every `/_next` file they reference, plus the racing art and audio and the fighters' flags. BK BMX draws on a canvas and makes its sound with Web Audio, so its page and build files, its self-hosted font included, are all it needs. A page is stored only once its files are cached, so a cached page always opens offline. An install-time page must answer 200, so the hidden card tables, which redirect, and their card faces are left out.
 - Page loads try the network first and fall back to the cache after three seconds or on failure. An uncached page redirects to the lobby offline.
 - The app registers the worker as `/sw.js?v=<build>`, with a version that changes on every build, so each deploy installs a fresh cache. Racing art, audio, and flags live in a separate cache and are revalidated with conditional requests rather than downloaded again.
 - Audio byte ranges are served from the cached file, which Safari needs to play the race music offline.
@@ -309,7 +341,7 @@ corepack pnpm --filter @bk-games/db smoke:racing-wallet
 corepack pnpm --filter @bk-games/db smoke:racing-solo
 ```
 
-Automated tests run in `apps/game-server` (Jest), `packages/game-engine` (Vitest), and `packages/db` and `packages/shared` (Node test runner). The `packages/shared` tests cover the on-device engines. For BK Derby: the daily reward's Korea-time day, refused slips that change nothing, idempotent retries, settlement and payouts, replay determinism, history timing, and parsing stored state. For blackjack and baccarat: dealing, player actions, splits, doubles, surrender, the dealer's turn, payouts, refused bets that change nothing, idempotent retries, server-paced steps, the shoe, and parsing stored tables. For the device document: the shared wallet and daily reward, carrying BK Derby's earlier document over, and a damaged table or race history starting over without losing the points. The web package has typecheck and lint coverage, while its `test` script does not yet run unit tests. Database smoke scripts require a configured PostgreSQL instance and matching schema state, and cover the dormant server wallet and server BK Derby.
+Automated tests run in `apps/game-server` (Jest), `packages/game-engine` (Vitest), and `packages/db` and `packages/shared` (Node test runner). The `packages/shared` tests cover the on-device engines. For BK Derby: the daily reward's Korea-time day, refused slips that change nothing, idempotent retries, settlement and payouts, replay determinism, history timing, and parsing stored state. For blackjack and baccarat: dealing, player actions, splits, doubles, surrender, the dealer's turn, payouts, refused bets that change nothing, idempotent retries, server-paced steps, the shoe, and parsing stored tables. For BK BMX: winning and losing bets, watching and picking for nothing, a bet checked before the seed is drawn, idempotent retries, when the result goes up and skipping ahead, replaying the settled race, the 30 races kept, and parsing stored races; its race model, odds, and playback plan have Vitest tests in `packages/game-engine`, including a fresh count of the 400 practice races behind the odds. For the device document: the shared wallet and daily reward, carrying BK Derby's earlier document over, a document from before BK BMX getting a new race history, and a damaged table or race history starting over without losing the points. The web package has typecheck and lint coverage, while its `test` script does not yet run unit tests. Database smoke scripts require a configured PostgreSQL instance and matching schema state, and cover the dormant server wallet and server BK Derby.
 
 ## Documentation Map
 
@@ -325,6 +357,7 @@ Automated tests run in `apps/game-server` (Jest), `packages/game-engine` (Vitest
 | [docs/15_HORSE_RACING_BACKEND_SPEC.md](./docs/15_HORSE_RACING_BACKEND_SPEC.md) | Original BK Derby design spec for a shared, scheduled race, written before implementation. The live game is single-player, so its schedule, socket, and broadcast sections no longer apply |
 | [docs/17_BACKEND_TECHNICAL_OVERVIEW.md](./docs/17_BACKEND_TECHNICAL_OVERVIEW.md) | Backend technical overview (Korean) |
 | [docs/22_BK_UNDERGROUND_DESIGN.md](./docs/22_BK_UNDERGROUND_DESIGN.md) | BK Underground design: the night, bout rules, hidden stats, record-based odds, the parlay slip, and the backlog (Korean) |
+| [docs/23_BK_BMX_DESIGN.md](./docs/23_BK_BMX_DESIGN.md) | BK BMX design: the track, the riders, the race model, the fixed odds, the win bet, the gate call and playback plan, when the result shows, and the changes from the prototype (Korean) |
 | [docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md](./docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md) | Deployment checklist (Korean) |
 | [docs/19_NEXT16_PPR_ADOPTION_PLAN.md](./docs/19_NEXT16_PPR_ADOPTION_PLAN.md) | Next.js 16 Cache Components and Partial Prerendering adoption plan (Korean) |
 | [docs/21_PPR_FINAL_PERFORMANCE_REPORT.md](./docs/21_PPR_FINAL_PERFORMANCE_REPORT.md) | Partial Prerendering final performance report (Korean) |
@@ -340,6 +373,7 @@ BK Games demonstrates:
 - Three games moved from servers to the device with no account: BK Derby from a live multiplayer Socket.IO server, through server-authoritative single-player route handlers, to an on-device engine, and blackjack and baccarat from the Socket.IO server to on-device tables, each keeping its rules, contract types, error codes, and pacing.
 - A deterministic seeded race model, so the animation and the settled result come from the same inputs, and a seed drawn only after the tickets are locked in.
 - An on-device fight league with hidden fighter stats, odds from public records calibrated by simulation to carry no house margin, and a public event timeline that keeps HP off the screen.
+- An on-device BMX race on a 60 Hz seeded physics model, with fixed odds counted from 400 practice races and pinned by a test, and a playback plan that times the slow motion and fast-forward so the stored finish matches the moment on screen.
 - Wallet reasoning around idempotency, all-or-nothing commands, integer multipliers, settlement, and refund, on PostgreSQL and on the device (Web Locks, one document and one write per change), and a payout display that never runs ahead of the game on screen.
 - An installable, offline PWA built on a hand-written service worker that never caches a page without the files it needs.
 - Measured rendering work with Next.js 16 Cache Components and Partial Prerendering.

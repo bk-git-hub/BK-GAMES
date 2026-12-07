@@ -4,6 +4,11 @@ import {
   type BaccaratLocalState,
 } from "./baccarat-local.js";
 import {
+  createBmxLocalState,
+  parseBmxLocalState,
+  type BmxLocalState,
+} from "./bmx-local.js";
+import {
   createBlackjackLocalState,
   parseBlackjackLocalState,
   type BlackjackLocalState,
@@ -28,9 +33,9 @@ import {
 
 // Everything BK Games keeps on one device, in one document: the points and
 // daily reward every game shares, BK Derby's race history, horse records and
-// bought picks, the blackjack and baccarat tables, and the BK Underground
-// league. One document means one write per change, so a bet and the points
-// it spends can never be saved apart.
+// bought picks, the blackjack and baccarat tables, the BK Underground league,
+// and BK BMX's races. One document means one write per change, so a bet and
+// the points it spends can never be saved apart.
 
 export const DEVICE_LOCAL_STATE_VERSION = 1;
 
@@ -52,6 +57,7 @@ export type DeviceLocalState = {
   blackjack: BlackjackLocalState;
   baccarat: BaccaratLocalState;
   underground: UndergroundLocalState;
+  bmx: BmxLocalState;
 };
 
 export type DeviceLocalDailyReward = RacingLocalDailyReward;
@@ -78,6 +84,7 @@ export function migrateRacingLocalState(
     blackjack: createBlackjackLocalState(),
     baccarat: createBaccaratLocalState(),
     underground: createUndergroundLocalState(),
+    bmx: createBmxLocalState(),
   };
 }
 
@@ -144,7 +151,7 @@ export function claimDeviceLocalDailyReward(
 // Reads a stored document back. Returns null only when the wallet itself is
 // unreadable; a damaged race history, table or league starts over on its own,
 // so the points survive it. A document from before BK Underground gets a new
-// league.
+// league, and one from before BK BMX a new race history.
 export function parseDeviceLocalState(value: unknown): DeviceLocalState | null {
   if (!isRecord(value) || value.version !== DEVICE_LOCAL_STATE_VERSION) {
     return null;
@@ -178,6 +185,7 @@ export function parseDeviceLocalState(value: unknown): DeviceLocalState | null {
     underground:
       parseUndergroundLocalState(value.underground) ??
       createUndergroundLocalState(),
+    bmx: parseBmxLocalState(value.bmx) ?? createBmxLocalState(),
   };
 }
 

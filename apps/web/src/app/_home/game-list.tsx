@@ -2,6 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Club } from "lucide-react";
 
+import { bmxRoster } from "@bk-games/shared/src/bmx-local";
+
 import { getUndergroundPortraitUri } from "../underground/underground-art";
 
 type Game = {
@@ -10,7 +12,7 @@ type Game = {
   // here and public/sw.js leaves it out of the offline cache.
   hidden?: boolean;
   href: string;
-  kind: "cards" | "derby" | "underground" | "baccarat";
+  kind: "cards" | "derby" | "underground" | "bmx" | "baccarat";
   name: string;
   status: string;
 };
@@ -29,6 +31,14 @@ const games: Game[] = [
     href: "/underground",
     kind: "underground",
     name: "BK Underground",
+    status: "New",
+  },
+  {
+    description:
+      "Eight riders, four jumps, three berms, and a random-start gate. Back one rider to win at fixed odds.",
+    href: "/bmx",
+    kind: "bmx",
+    name: "BK BMX",
     status: "New",
   },
   {
@@ -70,7 +80,7 @@ export function GameList() {
         </div>
       </div>
 
-      <div className="mt-6 grid gap-5 md:grid-cols-2">
+      <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {listedGames.map((game) => (
           <GameCard game={game} key={game.name} />
         ))}
@@ -156,6 +166,38 @@ function GameVisual({ game }: { game: Game }) {
             unoptimized
             width={120}
           />
+        </div>
+      </div>
+    );
+  }
+
+  if (game.kind === "bmx") {
+    return (
+      <div className="relative h-44 overflow-hidden rounded-2xl bg-[linear-gradient(180deg,#232a52_0%,#8c4e78_68%,#d98b5f_100%)]">
+        <svg
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-24 w-full"
+          preserveAspectRatio="none"
+          viewBox="0 0 400 96"
+        >
+          <path
+            d="M0 96V58q34 0 58-20h26q22 26 52 26 30 0 52-34h26q26 38 64 38 28 0 46-14 22-14 76-10v52Z"
+            fill="#b26d40"
+          />
+          <path d="M0 96V76q100-8 200 0t200-2v22Z" fill="#7a4523" />
+          <path d="M318 96V28h4v68Z" fill="#f4f6fb" />
+          <path d="M322 28h26l-6 8 6 8h-26Z" fill="#c8272e" />
+        </svg>
+        <div className="absolute inset-x-4 top-6 mx-auto grid max-w-[18.5rem] grid-cols-8 gap-1.5">
+          {bmxRoster.map((rider) => (
+            <span
+              className="grid aspect-square place-items-center rounded-md text-base font-black italic shadow-[inset_0_-3px_0_rgba(0,0,0,0.22)]"
+              key={rider.id}
+              style={{ background: rider.color, color: rider.ink }}
+            >
+              {rider.id}
+            </span>
+          ))}
         </div>
       </div>
     );

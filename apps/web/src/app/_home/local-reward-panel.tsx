@@ -121,8 +121,8 @@ export function LocalRewardPanel() {
             {wallet ? `${formatPoints(wallet.balance)} pts` : "—"}
           </p>
           <p className="mt-3 text-sm leading-6 font-bold text-[#d8ecff]">
-            BK Derby tickets and BK Underground slips use this balance. Practice
-            races are always free.
+            BK Derby tickets, BK Underground slips, and BK BMX bets use this
+            balance. Practice races are always free.
           </p>
         </div>
 

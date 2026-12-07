@@ -1,0 +1,473 @@
+/* BK BMX: a BMX broadcast feed beside a printed race-day program, in BK
+   Games' cream, ink, navy, and red. The track feed and its riders, rider
+   list, and commentary are styled in bmx-stage.module.css; this file holds
+   the page, its header, and the race card. */
+
+.page {
+  --bg: #f7efe2;
+  --card: #fff8ed;
+  --card2: #fffdf7;
+  --ink: #111827;
+  --sub: #4b5874;
+  --line: #111827;
+  --soft: #e6d6bb;
+  --shadow: #0b3b73;
+  --dot: rgb(11 59 115 / 16%);
+  --red: #c8272e;
+  --navy: #0b3b73;
+  --good: #0f7a4c;
+  --bad: #b4232a;
+  --warn: #b45309;
+  --display: var(--bmx-display), "Arial Narrow", sans-serif;
+
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100vh;
+  padding: 20px max(16px, 2vw) 28px;
+  overflow-x: clip;
+  background-color: var(--bg);
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    var(--dot) 1px,
+    transparent 0
+  );
+  background-size: 18px 18px;
+  color: var(--ink);
+  color-scheme: light;
+  font:
+    16px/1.5 "Pretendard Variable",
+    Pretendard,
+    "Apple SD Gothic Neo",
+    "Malgun Gothic",
+    "Noto Sans KR",
+    system-ui,
+    sans-serif;
+}
+
+.page > * {
+  width: 100%;
+  max-width: 1360px;
+  margin-inline: auto;
+}
+
+.page :where(*, *::before, *::after) {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.page :where(button) {
+  color: inherit;
+  font: inherit;
+}
+
+.page button:focus-visible,
+.page a:focus-visible {
+  outline: 3px solid var(--red);
+  outline-offset: 2px;
+}
+
+.page button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  transform: none;
+}
+
+/* Header */
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 20px;
+  border: 2px solid var(--line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: 8px 9px 0 var(--shadow);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.mark {
+  color: var(--red);
+  font-size: 42px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: clamp(26px, 3.2vw, 34px);
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.brand p {
+  margin: 4px 0 0;
+  color: var(--sub);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.wallet {
+  display: grid;
+  justify-items: end;
+  margin-left: auto;
+  line-height: 1.15;
+}
+
+.wallet span {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.wallet strong {
+  font: 800 30px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.topActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reward,
+.home {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--card2);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease;
+}
+
+.reward:not(:disabled) {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+}
+
+.reward:hover:not(:disabled),
+.home:hover {
+  transform: translateY(-1px);
+}
+
+.sound {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--card2);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease;
+}
+
+.sound:hover {
+  transform: translateY(-1px);
+}
+
+.sound svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.sound .speaker {
+  fill: currentColor;
+}
+
+.sound[aria-pressed="true"] {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+
+/* Layout: the track feed left, the race card and riders right, and the
+   commentary under the feed; on a phone, one column. */
+
+.grid {
+  display: grid;
+  grid-template-areas:
+    "stage side"
+    "feed side";
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 18px;
+}
+
+.stageArea {
+  grid-area: stage;
+  scroll-margin-top: 12px;
+}
+
+.side {
+  display: grid;
+  grid-area: side;
+  gap: 18px;
+}
+
+.feedArea {
+  grid-area: feed;
+}
+
+/* Race card */
+
+.card {
+  padding: 16px 16px 18px;
+  border: 2px solid var(--line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: 8px 9px 0 var(--shadow);
+}
+
+.card h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.raceHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chip {
+  padding: 4px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--card2);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.chipLive {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+}
+
+.chipDone {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+
+.pickLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-height: 46px;
+  margin: 12px 0 10px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--soft);
+  border-radius: 12px;
+  background: var(--card2);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.pickLine b {
+  font-weight: 850;
+}
+
+.win {
+  color: var(--good);
+}
+
+.lose {
+  color: var(--bad);
+}
+
+.stakes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stakes button,
+.ghost {
+  min-height: 44px;
+  padding: 0 6px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--card2);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 750;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease;
+}
+
+.stakes button[aria-pressed="true"] {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+
+.stakes button:hover:not(:disabled),
+.ghost:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.go {
+  width: 100%;
+  min-height: 54px;
+  margin-top: 10px;
+  border: 2px solid #071c3f;
+  border-radius: 12px;
+  background: var(--navy);
+  box-shadow: 0 5px 0 #071c3f;
+  color: #fff;
+  cursor: pointer;
+  font-size: 19px;
+  font-weight: 850;
+  transition:
+    background 0.14s ease,
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.go:hover:not(:disabled) {
+  background: var(--red);
+  box-shadow: 0 6px 0 #7d161b;
+  transform: translateY(-1px);
+}
+
+.go:active:not(:disabled) {
+  box-shadow: 0 2px 0 #071c3f;
+  transform: translateY(3px);
+}
+
+.row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.seed {
+  margin: 10px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
+  }
+}
+
+@media (max-width: 980px) {
+  .grid {
+    grid-template-areas:
+      "stage"
+      "side"
+      "feed";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .side {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    align-items: start;
+  }
+}
+
+@media (max-width: 760px) {
+  .side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .page {
+    gap: 14px;
+    padding: 12px 12px 22px;
+  }
+
+  .top {
+    padding: 12px 14px;
+    border-radius: 18px;
+    box-shadow: 5px 6px 0 var(--shadow);
+  }
+
+  .mark {
+    font-size: 34px;
+  }
+
+  .wallet strong {
+    font-size: 26px;
+  }
+
+  .topActions {
+    width: 100%;
+  }
+
+  .reward {
+    flex: 1;
+  }
+
+  .card {
+    padding: 14px 12px 16px;
+    border-radius: 18px;
+    box-shadow: 5px 6px 0 var(--shadow);
+  }
+
+  .long {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page * {
+    transition: none !important;
+  }
+}

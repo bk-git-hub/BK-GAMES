@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { playBaccaratLocalRound } from "./baccarat-local.js";
+import { createBmxLocalState, startBmxLocalRace } from "./bmx-local.js";
 import {
   createBlackjackLocalState,
   placeBlackjackLocalBet,
@@ -69,6 +70,7 @@ test("a new device starts with no points and empty tables", () => {
   assert.equal(device.baccarat.nextRoundNo, 1);
   assert.deepEqual(device.underground, createUndergroundLocalState());
   assert.equal(device.underground.nextFight.fightNo, 1);
+  assert.deepEqual(device.bmx, createBmxLocalState());
   assert.deepEqual(roundTrip(device), device);
 });
 
@@ -123,6 +125,7 @@ test("racing changes write back without touching the tables", () => {
   assert.deepEqual(updated.blackjack, device.blackjack);
   assert.deepEqual(updated.baccarat, device.baccarat);
   assert.deepEqual(updated.underground, device.underground);
+  assert.deepEqual(updated.bmx, device.bmx);
 });
 
 test("the daily reward pays once per Korea-time day across every game", () => {
@@ -215,6 +218,31 @@ test("a BK Underground night spends the shared points and reads back", () => {
   assert.deepEqual(roundTrip(updated), updated);
 });
 
+test("a BK BMX race spends the shared points and reads back", () => {
+  const device = { ...createDeviceLocalState(), balance: "3000" };
+  const raced = startBmxLocalRace(
+    { balance: device.balance, bmx: device.bmx },
+    { commandId: "bmx-1", raceNo: 1, pick: 2, amount: "1000" },
+    { nowMs, createSeed: () => "c".repeat(32) },
+  );
+  const updated: DeviceLocalState = {
+    ...device,
+    balance: raced.balance,
+    bmx: raced.bmx,
+  };
+  const bet = raced.response.race.bet;
+
+  assert.equal(
+    updated.balance,
+    bet?.status === "WON" ? (2000 + Number(bet.payoutAmount)).toString() : "2000",
+  );
+  assert.equal(updated.bmx.races.length, 1);
+  assert.equal(updated.bmx.nextRaceNo, 2);
+  assert.deepEqual(updated.racing, device.racing);
+  assert.deepEqual(updated.underground, device.underground);
+  assert.deepEqual(roundTrip(updated), updated);
+});
+
 test("a damaged table or race history starts over; the points stay", () => {
   const device = migrateRacingLocalState(racingWithHistory());
   const stored = JSON.parse(JSON.stringify(device)) as Record<string, unknown>;
@@ -241,6 +269,12 @@ test("a damaged table or race history starts over; the points stay", () => {
   assert.equal(brokenLeague?.balance, device.balance);
   assert.deepEqual(brokenLeague?.racing, device.racing);
   assert.deepEqual(brokenLeague?.underground, createUndergroundLocalState());
+
+  const brokenBmx = parseDeviceLocalState({ ...stored, bmx: { version: 9 } });
+
+  assert.equal(brokenBmx?.balance, device.balance);
+  assert.deepEqual(brokenBmx?.underground, device.underground);
+  assert.deepEqual(brokenBmx?.bmx, createBmxLocalState());
 });
 
 test("a document from before BK Underground gets a new league", () => {
@@ -255,6 +289,21 @@ test("a document from before BK Underground gets a new league", () => {
   assert.equal(device?.balance, stored.balance);
   assert.equal(device?.racing.races.length, 1);
   assert.deepEqual(device?.underground, createUndergroundLocalState());
+});
+
+test("a document from before BK BMX gets a new race history", () => {
+  const stored = JSON.parse(
+    JSON.stringify(migrateRacingLocalState(racingWithHistory())),
+  ) as Record<string, unknown>;
+
+  delete stored.bmx;
+
+  const device = parseDeviceLocalState(stored);
+
+  assert.equal(device?.balance, stored.balance);
+  assert.equal(device?.racing.races.length, 1);
+  assert.deepEqual(device?.underground, stored.underground);
+  assert.deepEqual(device?.bmx, createBmxLocalState());
 });
 
 test("an unreadable wallet does not read back", () => {

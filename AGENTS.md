@@ -4,11 +4,11 @@ Keep this file concise and current. It contains repository-wide guidance only; t
 
 ## Repository Map
 
-- `apps/web`: Next.js UI and web routes, the on-device store and table hooks for every game, the PWA (manifest and `public/sw.js`), the dormant BK Derby API route handlers, and frontend-only state.
+- `apps/web`: Next.js UI and web routes, the on-device store and table hooks for every game, BK BMX's canvas renderer and Web Audio sound, the PWA (manifest and `public/sw.js`), the dormant BK Derby API route handlers, and frontend-only state.
 - `apps/game-server`: NestJS authentication bridge and authoritative real-time server for the dormant server versions of blackjack and baccarat; no live game uses it.
 - `packages/db`: Drizzle schema, migrations, wallet, ledger, rewards, betting, and settlement.
 - `packages/game-engine`: Pure game rules and deterministic simulations.
-- `packages/shared`: Public cross-app types, the on-device engines for BK Derby, BK Underground, blackjack, and baccarat and the device wallet they share, BK Derby's ticket rules, its forty-horse stable and race cards, the horses' records that set the odds, and its paid tipsters, the BK Derby HTTP contract, card-game socket contracts (whose shapes the on-device tables also use), and the deterministic race models that settle each race and drive its replay.
+- `packages/shared`: Public cross-app types, the on-device engines for BK Derby, BK Underground, BK BMX, blackjack, and baccarat and the device wallet they share, BK Derby's ticket rules, its forty-horse stable and race cards, the horses' records that set the odds, and its paid tipsters, the BK Derby HTTP contract, card-game socket contracts (whose shapes the on-device tables also use), and the deterministic race models that settle each race and drive its replay.
 - `docs`: Architecture, domain specifications, implementation decisions, and operational reports.
 - `private`: Personal reference material; never treat it as implementation authority or commit it.
 
@@ -27,6 +27,7 @@ Read only the documents relevant to the task:
 - Offline PWA: `apps/web/src/app/manifest.ts`, `apps/web/public/sw.js`, `apps/web/src/app/_pwa`
 - Dormant server versions of blackjack and baccarat (game-server namespaces, server settlement, game token, admin API; off unless `CARD_GAMES_ENABLED=true`): `docs/archive/card-games/00_INDEX.md`
 - BK Underground (underground fight nights, single-player with no account; five bettable bouts a night on one parlay slip, odds from public records only; fighters' HP, stats, and traits never reach the screen): `docs/22_BK_UNDERGROUND_DESIGN.md`, `packages/game-engine/src/underground`, `packages/shared/src/underground-local.ts`, `apps/web/src/lib/bk-underground-local.ts`, and `apps/web/src/app/underground`
+- BK BMX (BMX races, single-player with no account; the same eight riders every race, one win bet per race at fixed odds counted from 400 practice races; the result stays hidden until the last rider is in on screen): `docs/23_BK_BMX_DESIGN.md`, `packages/game-engine/src/bmx`, `packages/shared/src/bmx-local.ts`, `apps/web/src/lib/bk-bmx-local.ts`, and `apps/web/src/app/bmx`
 - Boxing (dormant server spec; BK Underground does not follow it): `docs/16_BOXING_BACKEND_SPEC.md`
 - Deployment: `docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md`
 - Next.js PPR work: `docs/19_NEXT16_PPR_ADOPTION_PLAN.md`, `docs/21_PPR_FINAL_PERFORMANCE_REPORT.md`
@@ -59,7 +60,7 @@ Database smoke scripts require the appropriate local environment and PostgreSQL 
 
 ## Critical Invariants
 
-- The server is authoritative for cards, game state, bet limits, results, payouts, and settlement. Exception: the live games (BK Derby, BK Underground, blackjack, baccarat) are free-points solo games with no account that deal, check bets, settle, and keep one shared wallet on the device (one browser storage document, written once per change under a Web Lock, idempotent by command ID); they never touch the server wallet or ledger, and their points convert to nothing.
+- The server is authoritative for cards, game state, bet limits, results, payouts, and settlement. Exception: the live games (BK Derby, BK Underground, BK BMX, blackjack, baccarat) are free-points solo games with no account that deal, check bets, settle, and keep one shared wallet on the device (one browser storage document, written once per change under a Web Lock, idempotent by command ID); they never touch the server wallet or ledger, and their points convert to nothing.
 - Every point mutation must be idempotent and must update the wallet and append its ledger entry in one database transaction.
 - Never broadcast wallet balances, ledger data, auth tokens, raw auth user IDs, or admin roles in public table events.
 - Round cancellation refunds use the persisted final bet amount and must be safe to retry.

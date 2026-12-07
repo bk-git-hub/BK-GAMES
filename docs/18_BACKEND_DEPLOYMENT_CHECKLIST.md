@@ -2,14 +2,14 @@
 
 이 문서는 BK Games 배포 직전에 확인할 값을 정리한다.
 
-배포 대상은 BK Derby, BK Underground, 블랙잭, 바카라 네 게임이다. 네 게임 모두 가입 없는 싱글플레이이며 기기(브라우저) 안에서 정산하고, 지갑 하나를 함께 쓰며, 설치형 PWA로 오프라인에서도 돈다. 그래서 **환경변수도 DB도 없이 Vercel 정적 배포 하나로 충분하다.** DB 클라이언트와 Better Auth는 처음 쓸 때 만들어지므로 `DATABASE_URL`, `BETTER_AUTH_SECRET`이 없어도 빌드된다. 모든 배포(미리보기 포함)가 같은 게임을 서빙한다. 지금은 블랙잭과 바카라를 숨겨 두어서 플레이어에게는 BK Derby와 BK Underground만 보인다(`/blackjack`, `/baccarat`은 로비로 리다이렉트).
+배포 대상은 BK Derby, BK Underground, BK BMX, 블랙잭, 바카라 다섯 게임이다. 다섯 게임 모두 가입 없는 싱글플레이이며 기기(브라우저) 안에서 정산하고, 지갑 하나를 함께 쓰며, 설치형 PWA로 오프라인에서도 돈다. 그래서 **환경변수도 DB도 없이 Vercel 정적 배포 하나로 충분하다.** DB 클라이언트와 Better Auth는 처음 쓸 때 만들어지므로 `DATABASE_URL`, `BETTER_AUTH_SECRET`이 없어도 빌드된다. 모든 배포(미리보기 포함)가 같은 게임을 서빙한다. 지금은 블랙잭과 바카라를 숨겨 두어서 플레이어에게는 BK Derby, BK Underground, BK BMX만 보인다(`/blackjack`, `/baccarat`은 로비로 리다이렉트).
 
 아래 1~4절의 환경변수, function region, DB 초기화는 휴면 서버 기능(Better Auth 계정, 서버 지갑, `/api/racing/solo` route handler)을 다시 켤 때만 필요하다. 블랙잭/바카라의 서버 버전은 기본값으로 꺼져 있으며, 켤 때만 game-server를 배포한다(5절). 기기 버전은 game-server 없이 돈다.
 
 현재 추천 배포 조합:
 
 ```text
-Frontend + 네 게임: Vercel (환경변수 없음)
+Frontend + 다섯 게임: Vercel (환경변수 없음)
 DB: 휴면 서버 기능을 켤 때만 Neon / Supabase / Railway PostgreSQL
 Game server: 카드 게임 서버 버전을 켤 때만 Railway / Render / Fly 같은 always-on Node service
 Redis: 생략, 카드 게임 서버 버전을 multi-instance로 늘릴 때 도입
@@ -24,7 +24,7 @@ Redis: 생략, 카드 게임 서버 버전을 multi-instance로 늘릴 때 도�
 
 ## 1. 사용자가 준비해야 하는 값 (휴면 서버 기능을 켤 때만)
 
-아래 값은 사용자가 각 서비스에서 생성하거나 복사해야 한다. 네 게임만 배포할 때는 필요 없다.
+아래 값은 사용자가 각 서비스에서 생성하거나 복사해야 한다. 다섯 게임만 배포할 때는 필요 없다.
 
 | 값 | 어디서 얻는가 | 어디에 넣는가 |
 |---|---|---|
@@ -51,7 +51,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ## 2. Web 환경변수와 function region (휴면 서버 기능을 켤 때만)
 
-네 게임만 배포할 때는 아무 값도 넣지 않는다. 휴면 서버 기능을 켤 때 Vercel web app에 넣을 값:
+다섯 게임만 배포할 때는 아무 값도 넣지 않는다. 휴면 서버 기능을 켤 때 Vercel web app에 넣을 값:
 
 ```env
 NODE_ENV=production
@@ -64,7 +64,7 @@ NEXT_PUBLIC_APP_URL=https://your-web.vercel.app
 주의:
 
 - `CARD_GAMES_ENABLED`는 설정하지 않는다. 값이 정확히 `true`일 때만 블랙잭/바카라의 서버 버전(game-server namespace, 관리자 API)이 켜진다. 기기 버전 테이블은 이 값과 상관없이 늘 열려 있다. 비어 있거나 `TRUE`, `1`, `yes` 같은 값은 모두 꺼짐으로 처리한다. `NEXT_PUBLIC_` 변수로 만들지 않는다.
-- `GAME_TOKEN_SECRET`과 `NEXT_PUBLIC_GAME_SERVER_URL`은 카드 게임 서버 버전을 켤 때만 필요하다. 이미 넣어 두었다면 남겨 두어도 네 게임에는 영향이 없다. 지금의 web은 `NEXT_PUBLIC_GAME_SERVER_URL`을 읽지 않는다.
+- `GAME_TOKEN_SECRET`과 `NEXT_PUBLIC_GAME_SERVER_URL`은 카드 게임 서버 버전을 켤 때만 필요하다. 이미 넣어 두었다면 남겨 두어도 다섯 게임에는 영향이 없다. 지금의 web은 `NEXT_PUBLIC_GAME_SERVER_URL`을 읽지 않는다.
 
 Function region:
 
@@ -100,11 +100,14 @@ migration은 꺼져 있는 블랙잭/바카라 서버 버전의 테이블도 함
 4. reloading mid-race resumes the replay without showing the result early
 5. /manifest.webmanifest loads, and the browser offers to install the app (Chrome: Install app button or menu; iPhone Safari: Share → Add to Home Screen)
 6. after the first visit, turning the network off and reopening /racing/bk-derby still opens the game and runs a race
-7. / lists only BK Derby and BK Underground while blackjack and baccarat are hidden; the balance on / matches the race screen and the BK Underground screen
+7. / lists three games, BK Derby, BK Underground, and BK BMX, while blackjack and baccarat are hidden; the balance on / matches the race screen, the BK Underground screen, and the BK BMX screen
 8. /blackjack and /baccarat redirect to /, online and offline
 9. /underground: pick a winner in one or more bouts and start the night; each result, the slip's outcome, and the payout appear only as the bouts finish on screen, and the skip button shows every result at once
 10. offline, /underground still opens and plays a night, with a flag beside every fighter's name
-11. /auth redirects to /, and /api/admin/blackjack/tables/main/pause returns 404 (the card games' server side stays off)
+11. /bmx: pick a rider and a stake and press 출발; the gate call plays, the race runs, and the result, the bet's outcome, and the payout appear only when the last rider is in on screen
+12. /bmx: 결과로 건너뛰기 during a race shows the result and the payout at once, and afterwards the balance on /bmx matches the balance on /
+13. offline, /bmx still opens and runs a race
+14. /auth redirects to /, and /api/admin/blackjack/tables/main/pause returns 404 (the card games' server side stays off)
 ```
 
 휴면 서버 기능을 켰다면 추가로 `/api/racing/solo`가 게스트에게 `viewer: null`을 돌려주고, 로그인한 사용자에게도 user id나 email을 담지 않는지 확인한다.
@@ -113,7 +116,7 @@ migration은 꺼져 있는 블랙잭/바카라 서버 버전의 테이블도 함
 
 ## 5. Game server (카드 게임 서버 버전을 켤 때만)
 
-네 게임만 운영할 때는 game-server를 배포하지 않아도 된다. 이미 Render에 떠 있는 service는 카드 게임 서버 버전이 꺼져 있으면 health check에만 응답하므로, 삭제하거나 suspend해도 네 게임에는 영향이 없다. 남겨 두면 `render.yaml`의 `autoDeployTrigger: commit` 때문에 `packages/**` 등이 바뀔 때마다 다시 build된다.
+다섯 게임만 운영할 때는 game-server를 배포하지 않아도 된다. 이미 Render에 떠 있는 service는 카드 게임 서버 버전이 꺼져 있으면 health check에만 응답하므로, 삭제하거나 suspend해도 다섯 게임에는 영향이 없다. 남겨 두면 `render.yaml`의 `autoDeployTrigger: commit` 때문에 `packages/**` 등이 바뀔 때마다 다시 build된다.
 
 카드 게임 서버 버전을 되살리는 절차와 검증은 `docs/archive/card-games/00_INDEX.md`를 따른다. web에는 소켓 client가 없으므로 먼저 서버 버전의 web 코드를 되돌려야 한다. game-server와 web에 같은 `CARD_GAMES_ENABLED=true`를 넣어야 하고, web은 재배포가 필요하다.
 

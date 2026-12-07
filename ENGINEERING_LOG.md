@@ -416,6 +416,24 @@ Lesson:
 
 - Fair odds and a balanced roster do not make a bout fun to watch. Measure how bouts play from the public timeline, how they end, when, and how often punches come in combinations, beside the fairness numbers.
 
+### BK BMX Races (2026-12-07)
+
+Problem:
+
+- A BMX race prototype built on claude.ai, with eight riders, jumps, berms, crashes, and a broadcast-style canvas, was a standalone page with its own 10,000 practice points and odds worked out while the page loaded. To join the lineup it had to spend the shared device points, settle like the other on-device games, and hold its result back until the race ends on screen.
+
+Correction:
+
+- `packages/game-engine/src/bmx` ports the prototype's race model unchanged: a 380 m track with four jumps and three berms, eight riders with public stats, and a seeded 60 Hz simulation in which riders case and overshoot landings, wash out, tangle in the berms, and crash, and a crash in front can bring down the riders behind. Over 400 practice races it matches the prototype's numbers, about 18.7 mistakes and 4.2 crashes a race.
+- Fixed win odds come from those 400 seeded practice races: 90% of each rider's fair price, rounded down to a tenth, from x4.1 to x11.6. The counts are pinned in code, and a test runs the races again and fails if one win or crash moves, so the odds cannot drift from the model.
+- `packages/shared/src/bmx-local.ts` takes one win bet per race on the shared device wallet (100 to 1,000 points, or a pick for nothing), draws the seed only after the bet is checked, runs and settles the race, and stores it under the device document's new `bmx` key. The device keeps the latest 30 races.
+- A playback plan worked out from the race and the rider backed sets the gate call, the slow motion on big crashes and photo finishes, and the fast-forward after the podium. The start stores when the last rider will be in on screen, and the screen holds the result and the payout until then, or until the player skips ahead.
+- `/bmx` draws the race on a canvas with a crash camera, Korean commentary, and Web Audio sound, in the light theme with Barlow Condensed served by `next/font`. The lobby lists it as the third game, and the service worker caches it for offline play. The design is in `docs/23_BK_BMX_DESIGN.md`.
+
+Lesson:
+
+- Slow motion and fast-forward move the moment the finish appears on screen, so the reveal time has to come from the same plan the screen plays, worked out once when the race starts. An odds table counted from simulation stays honest only while a test recounts it against the model.
+
 ## Current Public Status
 
 Ready to show as portfolio material:
@@ -428,6 +446,7 @@ Ready to show as portfolio material:
 - On-device BK Derby as an installable, offline PWA
 - On-device blackjack and baccarat with the server's rules, table screens, and pacing, sharing one device wallet (hidden from players since 2026-12-07)
 - On-device BK Underground fight nights with hidden fighter stats, record-based odds, and replays from the seed
+- On-device BK BMX races with public rider stats, fixed odds counted from 400 practice races, and a broadcast-style canvas replay
 
 Still worth improving:
 

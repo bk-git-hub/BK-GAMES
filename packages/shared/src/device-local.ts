@@ -18,11 +18,17 @@ import {
   type RacingLocalRaceRecord,
   type RacingLocalState,
 } from "./racing-local.js";
+import {
+  createUndergroundLocalState,
+  parseUndergroundLocalState,
+  type UndergroundLocalState,
+} from "./underground-local.js";
 
 // Everything BK Games keeps on one device, in one document: the points and
-// daily reward every game shares, BK Derby's race history, and the blackjack
-// and baccarat tables. One document means one write per change, so a bet and
-// the points it spends can never be saved apart.
+// daily reward every game shares, BK Derby's race history, the blackjack and
+// baccarat tables, and the BK Underground league. One document means one
+// write per change, so a bet and the points it spends can never be saved
+// apart.
 
 export const DEVICE_LOCAL_STATE_VERSION = 1;
 
@@ -39,6 +45,7 @@ export type DeviceLocalState = {
   };
   blackjack: BlackjackLocalState;
   baccarat: BaccaratLocalState;
+  underground: UndergroundLocalState;
 };
 
 export type DeviceLocalDailyReward = RacingLocalDailyReward;
@@ -59,6 +66,7 @@ export function migrateRacingLocalState(
     racing: { nextRaceNo: racing.nextRaceNo, races: racing.races },
     blackjack: createBlackjackLocalState(),
     baccarat: createBaccaratLocalState(),
+    underground: createUndergroundLocalState(),
   };
 }
 
@@ -116,8 +124,9 @@ export function claimDeviceLocalDailyReward(
 }
 
 // Reads a stored document back. Returns null only when the wallet itself is
-// unreadable; a damaged race history or table starts over on its own, so the
-// points survive it.
+// unreadable; a damaged race history, table or league starts over on its own,
+// so the points survive it. A document from before BK Underground gets a new
+// league.
 export function parseDeviceLocalState(value: unknown): DeviceLocalState | null {
   if (!isRecord(value) || value.version !== DEVICE_LOCAL_STATE_VERSION) {
     return null;
@@ -146,6 +155,9 @@ export function parseDeviceLocalState(value: unknown): DeviceLocalState | null {
       parseBlackjackLocalState(value.blackjack) ?? createBlackjackLocalState(),
     baccarat:
       parseBaccaratLocalState(value.baccarat) ?? createBaccaratLocalState(),
+    underground:
+      parseUndergroundLocalState(value.underground) ??
+      createUndergroundLocalState(),
   };
 }
 

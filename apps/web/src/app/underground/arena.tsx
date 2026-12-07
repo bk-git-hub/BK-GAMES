@@ -225,6 +225,26 @@ function Effect({
         </g>
       );
     }
+    case "combo": {
+      const x = head.x + front * 40;
+      const y = Math.max(topTextY, head.y - 112);
+
+      return (
+        <g transform={`rotate(${-front * 7} ${x} ${y})`}>
+          <PopText
+            fill={
+              ["#ffd23f", "#ffd23f", "#ff9f1c", "#ff5a3c"][effect.strength] ??
+              "#ffd23f"
+            }
+            size={[40, 40, 48, 58][effect.strength] ?? 40}
+            x={x}
+            y={y}
+          >
+            {effect.label}
+          </PopText>
+        </g>
+      );
+    }
     case "block":
       return (
         <g>

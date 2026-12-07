@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getUndergroundFighter } from "./fighters";
+import { getUndergroundFighter, undergroundRoster } from "./fighters";
 import {
   simulateUndergroundBout,
   undergroundBoutRules,
@@ -20,6 +20,7 @@ const publicEventKeys = new Set([
   "counter",
   "lucky",
   "foul",
+  "combo",
   "count",
   "deducted",
   "winner",
@@ -39,6 +40,8 @@ function bouts(count: number, red: string, blue: string) {
     bout(`test-${index}`, red, blue),
   );
 }
+
+type StrikeEvent = Extract<UndergroundBoutEvent, { type: "STRIKE" }>;
 
 function eventsOf<T extends UndergroundBoutEvent["type"]>(
   result: UndergroundBout,
@@ -186,6 +189,98 @@ describe("BK Underground bout simulation", () => {
         });
       }
     }
+  });
+
+  it("counts each combo's strikes up from one, a corner at a time", () => {
+    const comboStrikes = new Set(["JAB", "STRAIGHT", "HOOK", "UPPERCUT"]);
+    let longest = 0;
+    let uppercuts = 0;
+
+    for (const result of bouts(80, "punctual", "taxi")) {
+      const previous: Partial<Record<UndergroundCorner, StrikeEvent>> = {};
+
+      for (const event of eventsOf(result, "STRIKE")) {
+        const last = previous[event.corner];
+
+        expect(Number.isInteger(event.combo)).toBe(true);
+        expect(event.combo).toBeGreaterThanOrEqual(1);
+
+        if (event.combo > 1) {
+          expect(last).toBeDefined();
+          expect(last!.combo).toBe(event.combo - 1);
+          expect(last!.round).toBe(event.round);
+          expect(event.atMs - last!.atMs).toBeLessThanOrEqual(400);
+          // A flurry throws all its hits; a combo stops at a dodge.
+          expect(event.strike === "FLURRY").toBe(last!.strike === "FLURRY");
+
+          if (event.strike !== "FLURRY") {
+            expect(comboStrikes.has(event.strike)).toBe(true);
+            expect(last!.outcome).not.toBe("DODGED");
+          }
+        }
+
+        // The uppercut is only ever thrown off another punch.
+        if (event.strike === "UPPERCUT") {
+          expect(event.combo).toBeGreaterThan(1);
+          uppercuts += 1;
+        }
+
+        previous[event.corner] = event;
+        longest = Math.max(longest, event.combo);
+      }
+    }
+
+    expect(longest).toBeGreaterThanOrEqual(4);
+    expect(uppercuts).toBeGreaterThan(0);
+  });
+
+  it("lets a run of landed strikes end in a knockdown", () => {
+    const comboKnockdowns = bouts(150, "punctual", "goldspoon").flatMap(
+      (result) =>
+        result.events.filter((event, index) => {
+          if (event.type !== "KNOCKDOWN") {
+            return false;
+          }
+
+          const strike = result.events
+            .slice(0, index)
+            .reverse()
+            .find(
+              (earlier): earlier is StrikeEvent =>
+                earlier.type === "STRIKE" && earlier.atMs === event.atMs,
+            );
+
+          return strike !== undefined && strike.combo >= 2;
+        }),
+    );
+
+    expect(comboKnockdowns.length).toBeGreaterThan(10);
+  });
+
+  it("ends most bouts inside the distance, many of them early", () => {
+    const results: UndergroundBout["result"][] = [];
+
+    undergroundRoster.forEach((red, redIndex) => {
+      undergroundRoster.slice(redIndex + 1).forEach((blue) => {
+        results.push(
+          simulateUndergroundBout({
+            seed: `mix:${red.id}:${blue.id}`,
+            red,
+            blue,
+          }).result,
+        );
+      });
+    });
+
+    const share = (test: (result: UndergroundBout["result"]) => boolean) =>
+      results.filter(test).length / results.length;
+
+    expect(results).toHaveLength(780);
+    expect(share((result) => result.method === "KO")).toBeGreaterThan(0.4);
+    expect(share((result) => result.method === "DECISION")).toBeLessThan(0.4);
+    expect(
+      share((result) => result.method !== "DECISION" && result.round === 1),
+    ).toBeGreaterThan(0.08);
   });
 
   it("shows a trait only on the fighter who has it", () => {

@@ -24,12 +24,206 @@ export type UndergroundCommentaryLine = {
 
 type Names = Record<UndergroundCorner, string>;
 
+type StrikeEvent = Extract<UndergroundBoutEvent, { type: "STRIKE" }>;
+
+type ComboRead = {
+  // No follow-up of the same combo comes after this strike.
+  last: boolean;
+  // The combo's strikes that landed in a row, ending with this one; empty
+  // when this one did not land.
+  strikes: StrikeEvent[];
+};
+
+// What the crowd calls the combos fighters throw.
+const comboNames: Record<string, string> = {
+  "JAB-STRAIGHT": "원투",
+  "JAB-HOOK": "잽 훅",
+  "STRAIGHT-HOOK": "스트레이트 훅",
+  "HOOK-UPPERCUT": "훅 어퍼",
+  "JAB-JAB-STRAIGHT": "잽잽 스트레이트",
+  "JAB-STRAIGHT-HOOK": "원투훅",
+  "JAB-STRAIGHT-UPPERCUT": "원투 어퍼",
+  "JAB-STRAIGHT-HOOK-UPPERCUT": "원투훅 어퍼",
+};
+
 function pick(options: readonly string[], index: number) {
   return options[index % options.length] ?? options[0] ?? "";
 }
 
 function other(corner: UndergroundCorner): UndergroundCorner {
   return corner === "RED" ? "BLUE" : "RED";
+}
+
+function isHit(strike: StrikeEvent) {
+  return strike.outcome === "LANDED" || strike.outcome === "CRIT";
+}
+
+// The combo a strike belongs to, read from the timeline around it; null for
+// a strike thrown on its own.
+function readCombo(
+  events: readonly UndergroundBoutEvent[],
+  index: number,
+): ComboRead | null {
+  const strike = events[index];
+
+  if (!strike || strike.type !== "STRIKE") {
+    return null;
+  }
+
+  const isSameCorner = (
+    event: UndergroundBoutEvent | undefined,
+  ): event is StrikeEvent =>
+    event?.type === "STRIKE" && event.corner === strike.corner;
+  let next: StrikeEvent | undefined;
+
+  for (let at = index + 1; at < events.length && !next; at += 1) {
+    const event = events[at];
+
+    if (isSameCorner(event)) {
+      next = event;
+    }
+  }
+
+  const last = !next || next.combo !== strike.combo + 1;
+
+  if (strike.combo === 1 && last) {
+    return null;
+  }
+
+  const strikes: StrikeEvent[] = [];
+  let expected = strike.combo;
+
+  for (let at = index; at >= 0 && expected >= 1; at -= 1) {
+    const event = events[at];
+
+    if (!isSameCorner(event)) {
+      continue;
+    }
+
+    if (event.combo !== expected || !isHit(event)) {
+      break;
+    }
+
+    strikes.unshift(event);
+    expected -= 1;
+  }
+
+  return { last, strikes };
+}
+
+function comboName(strikes: readonly StrikeEvent[]) {
+  if (strikes.every((strike) => strike.strike === "FLURRY")) {
+    return `${strikes.length}연타`;
+  }
+
+  const key = strikes.map((strike) => strike.strike).join("-");
+
+  return (
+    comboNames[key] ??
+    strikes.map((strike) => undergroundStrikeNames[strike.strike]).join("-")
+  );
+}
+
+function describeCombo(
+  strikes: readonly StrikeEvent[],
+  attacker: string,
+  defender: string,
+  index: number,
+): Omit<UndergroundCommentaryLine, "key" | "round" | "clock"> | null {
+  const name = comboName(strikes);
+  const hits = strikes.length;
+
+  if (strikes.every((strike) => strike.strike === "FLURRY")) {
+    if (hits >= 4) {
+      return {
+        text: `${attacker}의 ${name}! 쉴 새 없이 몰아친다!`,
+        tone: "big",
+      };
+    }
+
+    return index % 2 === 0
+      ? { text: `${attacker}, ${name}로 몰아붙인다.`, tone: "normal" }
+      : null;
+  }
+
+  if (hits >= 4) {
+    return {
+      text: `${hits}연속 콤보!! ${attacker}의 ${name}, 전부 꽂혔다!`,
+      tone: "big",
+    };
+  }
+
+  if (hits === 3) {
+    return {
+      text: pick(
+        [
+          `${name}!! ${attacker}의 3연속 콤보!`,
+          `${attacker}의 ${name}! ${defender}, 정신을 못 차린다!`,
+        ],
+        index,
+      ),
+      tone: "big",
+    };
+  }
+
+  return {
+    text: pick(
+      [
+        `${name}! ${attacker}의 깔끔한 콤보.`,
+        `${attacker}, ${name}! 정확하게 꽂아 넣는다.`,
+        `${name}! ${withParticle(defender, "이가")} 반응하지 못했다.`,
+      ],
+      index,
+    ),
+    tone: strikes.some(
+      (strike) => strike.outcome === "CRIT" || strike.impact === "HEAVY",
+    )
+      ? "big"
+      : "normal",
+  };
+}
+
+// Whether this strike knocked the other fighter down.
+function knocksDown(events: readonly UndergroundBoutEvent[], index: number) {
+  const strike = events[index];
+
+  for (let at = index + 1; at < events.length; at += 1) {
+    const event = events[at];
+
+    if (!event || !strike || event.atMs !== strike.atMs) {
+      return false;
+    }
+
+    if (event.type === "KNOCKDOWN") {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// The combo that ended in this knockdown, when one did.
+function comboBefore(
+  events: readonly UndergroundBoutEvent[],
+  index: number,
+): StrikeEvent[] | null {
+  const knockdown = events[index];
+
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const event = events[at];
+
+    if (!event || !knockdown || event.atMs !== knockdown.atMs) {
+      return null;
+    }
+
+    if (event.type === "STRIKE") {
+      const combo = readCombo(events, at);
+
+      return combo && combo.strikes.length >= 2 ? combo.strikes : null;
+    }
+  }
+
+  return null;
 }
 
 function describe(
@@ -82,6 +276,22 @@ function describe(
           text: `${attacker}의 ${undergroundFoulNames[event.foul]}! 여긴 지하라지만 너무하잖아!`,
           tone: "big",
         };
+      }
+
+      // A combo is called once, with its last strike.
+      const combo = readCombo(bout.events, index);
+
+      if (combo && !event.lucky) {
+        if (!combo.last) {
+          return null;
+        }
+
+        // A combo that ends in a knockdown is called with the knockdown.
+        if (combo.strikes.length >= 2) {
+          return knocksDown(bout.events, index)
+            ? null
+            : describeCombo(combo.strikes, attacker, defender, index);
+        }
       }
 
       if (event.outcome === "LANDED" || event.outcome === "CRIT") {
@@ -210,14 +420,30 @@ function describe(
         ),
         tone: "normal",
       };
-    case "KNOCKDOWN":
+    case "KNOCKDOWN": {
+      const fallen = withParticle(names[event.corner], "이가");
+      const combo = comboBefore(bout.events, index);
+
+      if (combo) {
+        const name = comboName(combo);
+
+        return {
+          text:
+            event.count >= 2
+              ? `${name}에 또 다운! ${fallen} ${event.count}번째로 쓰러졌다!`
+              : `${name}에 그대로 다운!! ${fallen} 쓰러졌다!`,
+          tone: "big",
+        };
+      }
+
       return {
         text:
           event.count >= 2
-            ? `또 다운! ${withParticle(names[event.corner], "이가")} ${event.count}번째로 쓰러졌다!`
-            : `다운!! ${withParticle(names[event.corner], "이가")} 쓰러졌다!`,
+            ? `또 다운! ${fallen} ${event.count}번째로 쓰러졌다!`
+            : `다운!! ${fallen} 쓰러졌다!`,
         tone: "big",
       };
+    }
     case "GET_UP":
       return {
         text: pick(

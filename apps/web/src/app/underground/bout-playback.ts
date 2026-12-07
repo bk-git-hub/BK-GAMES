@@ -28,6 +28,7 @@ export type UndergroundBoutEffect = {
   corner: UndergroundCorner;
   kind:
     | "impact"
+    | "combo"
     | "block"
     | "miss"
     | "foul"
@@ -88,6 +89,7 @@ const strikePoses: Record<UndergroundStrike, UndergroundPose> = {
   JAB: "jab",
   STRAIGHT: "straight",
   HOOK: "hook",
+  UPPERCUT: "uppercut",
   HAYMAKER: "haymaker",
   FLURRY: "flurry",
   DIRTY: "dirty",
@@ -97,14 +99,32 @@ const strikeHoldMs: Record<UndergroundStrike, number> = {
   JAB: 240,
   STRAIGHT: 280,
   HOOK: 300,
+  UPPERCUT: 320,
   HAYMAKER: 460,
   FLURRY: 480,
   DIRTY: 380,
 };
 
+// How far a strike carries its thrower in; an uppercut is thrown up close.
+const strikeStep: Record<UndergroundStrike, number> = {
+  JAB: 34,
+  STRAIGHT: 34,
+  HOOK: 34,
+  UPPERCUT: 54,
+  HAYMAKER: 34,
+  FLURRY: 34,
+  DIRTY: 34,
+};
+
 const impactLabels = { 1: "퍽", 2: "빡!", 3: "콰직!!" } as const;
 const hitHoldMs = { 1: 240, 2: 360, 3: 520 } as const;
 const hitKnockback = { 1: 16, 2: 30, 3: 48 } as const;
+// A combo walks its thrower in and drives the other fighter back, a little
+// further with every strike that lands in a row.
+const comboPress = 10;
+const comboDriveBack = 14;
+const comboMaxSteps = 3;
+const comboEffectMs = 720;
 const roundBannerMs = 1_300;
 const countStepMs = undergroundBoutRules.tenCountMs / 10;
 
@@ -127,6 +147,8 @@ export function getUndergroundBoutFrame(
   };
   const landed = { RED: 0, BLUE: 0 };
   const thrown = { RED: 0, BLUE: 0 };
+  // Strikes each corner's current combo has landed in a row.
+  const comboHits = { RED: 0, BLUE: 0 };
   const knockdowns = { RED: 0, BLUE: 0 };
   const effects: TimedEffect[] = [];
   let lastEventIndex = -1;
@@ -192,7 +214,13 @@ export function getUndergroundBoutFrame(
         break;
       case "STRIKE": {
         const other = getOtherCorner(event.corner);
+        const isHit = event.outcome === "LANDED" || event.outcome === "CRIT";
+        const hits = isHit
+          ? (event.combo > 1 ? comboHits[event.corner] : 0) + 1
+          : 0;
+        const press = Math.min(comboMaxSteps, Math.max(0, hits - 1));
 
+        comboHits[event.corner] = hits;
         windups[event.corner] = false;
         thrown[event.corner] += 1;
         hold(
@@ -200,10 +228,30 @@ export function getUndergroundBoutFrame(
           strikePoses[event.strike],
           event.atMs,
           strikeHoldMs[event.strike],
-          34,
+          strikeStep[event.strike] +
+            Math.min(comboMaxSteps, event.combo - 1) * comboPress,
         );
 
-        if (event.outcome === "LANDED" || event.outcome === "CRIT") {
+        if (isHit && hits >= 2) {
+          // One counter per fighter: the new count replaces the last one.
+          for (const entry of effects) {
+            if (entry.kind === "combo" && entry.corner === other) {
+              entry.until = Math.min(entry.until, event.atMs);
+            }
+          }
+
+          effect(
+            event,
+            index,
+            other,
+            "combo",
+            comboEffectMs,
+            `${hits} HIT${"!".repeat(Math.min(3, hits - 1))}`,
+            hits >= 4 ? 3 : hits === 3 ? 2 : 1,
+          );
+        }
+
+        if (isHit) {
           const strength: 1 | 2 | 3 =
             event.outcome === "CRIT" || event.lucky || event.impact === "HEAVY"
               ? 3
@@ -222,7 +270,7 @@ export function getUndergroundBoutFrame(
             strength >= 2 ? "hurt" : "hit",
             event.atMs,
             hitHoldMs[strength],
-            -hitKnockback[strength],
+            -hitKnockback[strength] - press * comboDriveBack,
           );
           effect(
             event,
@@ -269,6 +317,14 @@ export function getUndergroundBoutFrame(
         knockdowns[getOtherCorner(event.corner)] += 1;
         windups.RED = false;
         windups.BLUE = false;
+
+        // The count takes over from a combo counter soon after the fall.
+        for (const entry of effects) {
+          if (entry.kind === "combo") {
+            entry.until = Math.min(entry.until, event.atMs + 250);
+          }
+        }
+
         break;
       case "GET_UP":
         down = null;

@@ -13,10 +13,11 @@ import {
 // A BK Underground bout, simulated from a seed. The hidden stats and traits
 // decide it, and HP and stamina never leave this module: the bout comes back
 // as a public timeline of what a spectator could see (strikes and how they
-// land, knockdowns, stumbles, taunts, fouls) plus the result, so a screen can
-// replay it without ever learning a fighter's HP.
+// land, combos, knockdowns, stumbles, taunts, fouls) plus the result, so a
+// screen can replay it without ever learning a fighter's HP.
 
-export const undergroundEngineVersion = "underground-engine-v1";
+// v2 added combos and the uppercut and made knockdowns likelier to end a bout.
+export const undergroundEngineVersion = "underground-engine-v2";
 
 export const undergroundBoutRules = {
   rounds: 3,
@@ -36,6 +37,7 @@ export type UndergroundStrike =
   | "JAB"
   | "STRAIGHT"
   | "HOOK"
+  | "UPPERCUT"
   | "HAYMAKER"
   | "FLURRY"
   | "DIRTY";
@@ -80,6 +82,10 @@ export type UndergroundBoutEvent = EventTiming &
         counter: boolean;
         lucky: boolean;
         foul: UndergroundFoul | null;
+        // The strike's place in its combo: 1 for a single strike or a combo's
+        // first, then 2, 3, ... for each follow-up of the same combo. A flurry
+        // counts its hits the same way.
+        combo: number;
       }
     | { type: "INTERRUPTED"; corner: UndergroundCorner }
     | { type: "STAGGER"; corner: UndergroundCorner }
@@ -152,13 +158,18 @@ export type UndergroundBoutInput = {
   blue: UndergroundFighter;
 };
 
-type Move = UndergroundStrike | "TAUNT" | "REST";
+type Move = UndergroundStrike | "COMBO" | "TAUNT" | "REST";
 
 type Attack = {
   strike: UndergroundStrike;
   impactAt: number;
-  hitsLeft: number;
   counter: boolean;
+  // The strikes still to come in this combo or flurry, in order.
+  queue: UndergroundStrike[];
+  // This strike's place in the combo, from 1.
+  step: number;
+  // Strikes of this combo that landed in a row just before this one.
+  chain: number;
 };
 
 type RoundTally = {
@@ -224,6 +235,7 @@ const tuning = {
     JAB: 140,
     STRAIGHT: 220,
     HOOK: 320,
+    UPPERCUT: 300,
     HAYMAKER: 900,
     FLURRY: 200,
     DIRTY: 260,
@@ -232,17 +244,39 @@ const tuning = {
     JAB: 260,
     STRAIGHT: 360,
     HOOK: 460,
+    UPPERCUT: 460,
     HAYMAKER: 700,
     FLURRY: 420,
     DIRTY: 380,
   },
   flurryGapMs: 150,
+  // From one strike of a combo landing to the next: the wind-up of a punch
+  // thrown off the last one. Quick hands shave a little off.
+  comboGapMs: {
+    JAB: 160,
+    STRAIGHT: 190,
+    HOOK: 240,
+    UPPERCUT: 230,
+    HAYMAKER: 900,
+    FLURRY: 150,
+    DIRTY: 260,
+  },
+  // A combo goes on after a landed strike, and sometimes after a blocked one;
+  // a dodge, or a punch taken in return, ends it.
+  comboBlockedGoesOn: 0.5,
+  // After a landed strike the next one of the combo finds the guard open.
+  comboOpenDodge: 0.5,
+  comboOpenBlock: 0.55,
+  // Each strike landed in a row adds this much to the next one's damage.
+  comboDamagePerHit: 0.14,
+  comboDamageMaxHits: 3,
   gapSlowMs: 1_800,
   gapFastMs: 520,
   staminaCost: {
     JAB: 3.5,
     STRAIGHT: 5.6,
     HOOK: 7.8,
+    UPPERCUT: 7.4,
     HAYMAKER: 13.8,
     FLURRY: 4.7,
     DIRTY: 4.7,
@@ -251,6 +285,7 @@ const tuning = {
     JAB: 1.5,
     STRAIGHT: 2.9,
     HOOK: 4,
+    UPPERCUT: 4.2,
     HAYMAKER: 7.8,
     FLURRY: 1.25,
     DIRTY: 2.9,
@@ -262,6 +297,7 @@ const tuning = {
     JAB: -0.03,
     STRAIGHT: 0,
     HOOK: 0.02,
+    UPPERCUT: 0.04,
     HAYMAKER: 0.14,
     FLURRY: 0,
     DIRTY: -0.04,
@@ -273,6 +309,8 @@ const tuning = {
     JAB: 0.04,
     STRAIGHT: 0.02,
     HOOK: 0,
+    // It comes up through the middle of the guard.
+    UPPERCUT: -0.06,
     HAYMAKER: -0.04,
     FLURRY: 0.06,
     DIRTY: -0.08,
@@ -283,6 +321,7 @@ const tuning = {
     JAB: -0.03,
     STRAIGHT: 0.01,
     HOOK: 0.04,
+    UPPERCUT: 0.06,
     HAYMAKER: 0.12,
     FLURRY: -0.03,
     DIRTY: 0,
@@ -297,9 +336,13 @@ const tuning = {
   flashBase: 2.5,
   flashPerDamage: 0.068,
   flashCap: 0.85,
-  hardOutGetUpBase: 0.12,
-  flashGetUpBase: 0.5,
+  hardOutGetUpBase: 0.07,
+  flashGetUpBase: 0.36,
+  // A flash knockdown is easier to beat with HP to spare: this much HP adds 1.
+  flashGetUpHpPer: 400,
   getUpPerToughness: 0.04,
+  // Each knockdown already taken makes the next count harder to beat.
+  getUpPerKnockdown: 0.15,
   getUpHpBase: 8,
   getUpHpPerToughness: 1.6,
   ironChinGetUpHp: 10,
@@ -544,12 +587,23 @@ function move(bout: Bout, side: Side, clock: number) {
     return;
   }
 
-  side.attack = {
-    strike: choice,
-    impactAt: clock + tuning.windupMs[choice],
-    hitsLeft: choice === "FLURRY" ? 3 + Math.floor(bout.random() * 3) : 1,
-    counter: false,
-  };
+  if (choice === "COMBO") {
+    const [first, ...rest] = chooseCombo(bout, side);
+
+    side.attack = startAttack(first, clock + tuning.windupMs[first], rest);
+    return;
+  }
+
+  side.attack = startAttack(
+    choice,
+    clock + tuning.windupMs[choice],
+    choice === "FLURRY"
+      ? Array.from(
+          { length: 2 + Math.floor(bout.random() * 3) },
+          (): UndergroundStrike => "FLURRY",
+        )
+      : [],
+  );
 
   if (choice !== "HAYMAKER") {
     return;
@@ -564,14 +618,46 @@ function move(bout: Bout, side: Side, clock: number) {
       : 0.04 + Math.max(0, effective(bout, other, "technique") - 6) * 0.02;
 
     if (bout.random() < readChance) {
-      other.attack = {
-        strike: "STRAIGHT",
-        impactAt: clock + 300,
-        hitsLeft: 1,
-        counter: true,
-      };
+      other.attack = startAttack("STRAIGHT", clock + 300, [], true);
     }
   }
+}
+
+function startAttack(
+  strike: UndergroundStrike,
+  impactAt: number,
+  queue: UndergroundStrike[],
+  counter = false,
+): Attack {
+  return { strike, impactAt, counter, queue, step: 1, chain: 0 };
+}
+
+// The strikes of a combo, in order. Every fighter throws the one-two; the
+// longer strings and the ones that end in a power punch suit the hidden stats.
+function chooseCombo(
+  bout: Bout,
+  side: Side,
+): [UndergroundStrike, ...UndergroundStrike[]] {
+  const power = effective(bout, side, "power");
+  const speed = effective(bout, side, "speed");
+  const technique = effective(bout, side, "technique");
+
+  return pickUndergroundWeighted<[UndergroundStrike, ...UndergroundStrike[]]>(
+    bout.random,
+    [
+      [["JAB", "STRAIGHT"], 2.4],
+      [["JAB", "HOOK"], 1],
+      [["STRAIGHT", "HOOK"], 0.5 + power * 0.08],
+      [["HOOK", "UPPERCUT"], 0.2 + power * 0.12],
+      [["JAB", "JAB", "STRAIGHT"], 0.6 + speed * 0.12],
+      [["JAB", "STRAIGHT", "HOOK"], 0.8 + technique * 0.16],
+      [["JAB", "STRAIGHT", "UPPERCUT"], 0.4 + (power + technique) * 0.06],
+      [
+        ["JAB", "STRAIGHT", "HOOK", "UPPERCUT"],
+        Math.max(0, technique + speed - 10) * 0.2,
+      ],
+    ],
+  );
 }
 
 function chooseMove(bout: Bout, side: Side, other: Side, clock: number): Move {
@@ -595,6 +681,14 @@ function chooseMove(bout: Bout, side: Side, other: Side, clock: number): Move {
         (ratio < 0.3 ? 0.4 : 1),
     ],
     ["FLURRY", ratio > 0.35 ? (0.4 + speed * 0.14) * (otherHurt ? 2 : 1) : 0],
+    [
+      "COMBO",
+      ratio > 0.3
+        ? (0.5 + technique * 0.25 + speed * 0.1) *
+          (otherHurt ? 1.7 : 1) *
+          (rocked ? 0.5 : 1)
+        : 0,
+    ],
     ["DIRTY", side.traits.has("DIRTY") ? 1.1 : 0],
     [
       "TAUNT",
@@ -612,7 +706,7 @@ function chooseMove(bout: Bout, side: Side, other: Side, clock: number): Move {
 function land(bout: Bout, side: Side, clock: number) {
   const other = opponentOf(bout, side);
   const attack = side.attack as Attack;
-  const { strike } = attack;
+  const { strike, step, chain } = attack;
   const tally = tallyOf(bout, side);
 
   regenerate(side, clock);
@@ -626,7 +720,10 @@ function land(bout: Bout, side: Side, clock: number) {
   const lucky =
     landed &&
     side.traits.has("LUCKY_PUNCH") &&
-    (strike === "STRAIGHT" || strike === "HOOK" || strike === "HAYMAKER") &&
+    (strike === "STRAIGHT" ||
+      strike === "HOOK" ||
+      strike === "UPPERCUT" ||
+      strike === "HAYMAKER") &&
     bout.random() <
       tuning.luckyChance +
         (side.hp < 50 ? tuning.luckyHurtBonus : 0) +
@@ -658,16 +755,36 @@ function land(bout: Bout, side: Side, clock: number) {
     counter: attack.counter,
     lucky,
     foul,
+    combo: step,
   });
 
   if (foul) {
     callFoul(bout, side, clock);
   }
 
-  // The attacker's next move; a knockdown below resets both fighters.
-  if (strike === "FLURRY" && attack.hitsLeft > 1) {
-    attack.hitsLeft -= 1;
-    attack.impactAt = clock + tuning.flurryGapMs;
+  // The attacker's next move; a knockdown below resets both fighters. A
+  // flurry throws all its hits; a combo goes on while its strikes land.
+  const next = attack.queue[0];
+  const goesOn =
+    next !== undefined &&
+    (strike === "FLURRY" ||
+      landed ||
+      (outcome === "BLOCKED" && bout.random() < tuning.comboBlockedGoesOn));
+
+  if (goesOn) {
+    attack.queue = attack.queue.slice(1);
+    attack.strike = next;
+    attack.step = step + 1;
+    attack.chain = landed ? chain + 1 : 0;
+    attack.counter = false;
+    attack.impactAt =
+      clock +
+      (strike === "FLURRY" ? tuning.flurryGapMs : comboGap(bout, side, next));
+
+    // A fighter caught clean by a combo cannot answer until it is over.
+    if (landed && strike !== "FLURRY" && !other.attack) {
+      other.nextMoveAt = Math.max(other.nextMoveAt, attack.impactAt + 60);
+    }
   } else {
     side.attack = null;
     side.nextMoveAt = Math.round(
@@ -711,13 +828,19 @@ function land(bout: Bout, side: Side, clock: number) {
     other.nextMoveAt = Math.round(clock + 450 + bout.random() * 300);
   }
 
+  // A punch taken in return ends a combo after the strike already on its way;
+  // a flurry pushes through.
+  if (landed && other.attack && other.attack.strike !== "FLURRY") {
+    other.attack.queue = [];
+  }
+
   if (landed && strike === "DIRTY" && !other.attack) {
     other.nextMoveAt = Math.max(other.nextMoveAt, clock + 500);
   }
 
   if (
     landed &&
-    checkKnockdown(bout, side, other, damage, crit, strike, lucky, clock)
+    checkKnockdown(bout, side, other, damage, crit, strike, chain, lucky, clock)
   ) {
     return;
   }
@@ -770,6 +893,11 @@ function rollOutcome(
   if (other.attack) {
     dodge *= 0.45;
     block *= 0.35;
+  }
+
+  if (attack.chain > 0 && strike !== "FLURRY") {
+    dodge *= tuning.comboOpenDodge;
+    block *= tuning.comboOpenBlock;
   }
 
   if (clock < other.guardDownUntil) {
@@ -864,6 +992,13 @@ function rollDamage(
     damage *= 1.2;
   }
 
+  if (attack.chain > 0 && attack.strike !== "FLURRY") {
+    damage *=
+      1 +
+      tuning.comboDamagePerHit *
+        Math.min(attack.chain, tuning.comboDamageMaxHits);
+  }
+
   if (side.enraged) {
     damage *= 1.25;
   }
@@ -889,13 +1024,14 @@ function checkKnockdown(
   damage: number,
   crit: boolean,
   strike: UndergroundStrike,
+  chain: number,
   lucky: boolean,
   clock: number,
 ) {
   const hardOut = other.hp <= 0;
 
   if (!hardOut) {
-    if (!crit && strike !== "HAYMAKER") {
+    if (!crit && strike !== "HAYMAKER" && !isComboFinisher(strike, chain)) {
       return false;
     }
 
@@ -947,11 +1083,12 @@ function knockDown(
   let getUp =
     (hardOut
       ? tuning.hardOutGetUpBase
-      : tuning.flashGetUpBase + Math.max(0, other.hp) / 300) +
+      : tuning.flashGetUpBase +
+        Math.max(0, other.hp) / tuning.flashGetUpHpPer) +
     toughness * tuning.getUpPerToughness +
     (other.traits.has("IRON_CHIN") ? 0.22 : 0) -
     (other.traits.has("GLASS_JAW") ? 0.12 : 0) -
-    (other.knockdowns - 1) * 0.11;
+    (other.knockdowns - 1) * tuning.getUpPerKnockdown;
 
   if (lucky) {
     getUp *= 0.35;
@@ -1029,12 +1166,12 @@ function maybeCounter(
     : Math.max(0, 0.08 + (technique - 5) * 0.015);
 
   if (bout.random() < chance) {
-    side.attack = {
-      strike: bout.random() < 0.5 ? "JAB" : "STRAIGHT",
-      impactAt: clock + 170,
-      hitsLeft: 1,
-      counter: true,
-    };
+    side.attack = startAttack(
+      bout.random() < 0.5 ? "JAB" : "STRAIGHT",
+      clock + 170,
+      [],
+      true,
+    );
   }
 }
 
@@ -1215,6 +1352,21 @@ function performance(side: Side) {
   const ratio = clamp(side.stamina / side.maxStamina, 0, 1);
 
   return ratio >= 0.5 ? 1 : 0.68 + 0.64 * ratio;
+}
+
+// A power punch at the end of a run of landed strikes can drop a fighter
+// without being a critical: an uppercut after one, a hook or straight after two.
+function isComboFinisher(strike: UndergroundStrike, chain: number) {
+  return (
+    (strike === "UPPERCUT" && chain >= 1) ||
+    ((strike === "HOOK" || strike === "STRAIGHT") && chain >= 2)
+  );
+}
+
+function comboGap(bout: Bout, side: Side, strike: UndergroundStrike) {
+  return Math.round(
+    tuning.comboGapMs[strike] * (1.15 - effective(bout, side, "speed") * 0.03),
+  );
 }
 
 function gapAfter(bout: Bout, side: Side) {

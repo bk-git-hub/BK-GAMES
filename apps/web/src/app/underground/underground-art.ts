@@ -1260,6 +1260,7 @@ export type UndergroundPose =
   | "jab"
   | "straight"
   | "hook"
+  | "uppercut"
   | "windup"
   | "haymaker"
   | "flurry"
@@ -1328,6 +1329,7 @@ const POSES: Record<UndergroundPose, PoseSpec> = {
   jab: { lead: { e: [64, -18], w: [126, -42] }, rear: guardRear, lean: 8, rearFront: true, face: "effort", ghosts: "lead" },
   straight: { lead: { e: [36, 40], w: [58, 4] }, rear: { e: [74, -12], w: [146, -36] }, lean: 13, rearFront: true, face: "effort", ghosts: "rear" },
   hook: { lead: { e: [72, -34], w: [118, -4] }, rear: guardRear, lean: 11, rot: 2, rearFront: true, face: "effort" },
+  uppercut: { lead: { e: [26, 36], w: [36, -36] }, rear: { e: [76, 56], w: [126, -12] }, lean: 14, dy: -6, rearFront: true, face: "effort", ghosts: "rear" },
   windup: { lead: { e: [34, 44], w: [62, 14] }, rear: { e: [-46, 6], w: [-80, -46] }, lean: -12, rearFront: false, face: "effort" },
   haymaker: { lead: { e: [24, 52], w: [44, 30] }, rear: { e: [84, -30], w: [168, -50] }, lean: 20, rearFront: true, face: "effort", ghosts: "rear" },
   flurry: { lead: { e: [64, -8], w: [124, -28] }, rear: { e: [62, 2], w: [120, -18] }, lean: 9, rearFront: true, face: "effort", ghosts: "both" },

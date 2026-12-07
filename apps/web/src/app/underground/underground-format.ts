@@ -36,6 +36,7 @@ export const undergroundStrikeNames: Record<UndergroundStrike, string> = {
   JAB: "잽",
   STRAIGHT: "스트레이트",
   HOOK: "훅",
+  UPPERCUT: "어퍼컷",
   HAYMAKER: "헤이메이커",
   FLURRY: "연타",
   DIRTY: "반칙 공격",

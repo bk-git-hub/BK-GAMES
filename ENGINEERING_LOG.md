@@ -383,6 +383,23 @@ Lesson:
 
 - Keep the timing a replay depends on with the race, not in a screen constant: then a new option, or a new default, never misreads the races already stored.
 
+### BK Underground Fight Nights (2026-12-07)
+
+Problem:
+
+- A second game was wanted where reading the competitors pays off: an underground fight league whose fighters hide their stats and traits, where upsets happen, and where the odds follow only what a spectator can see.
+
+Correction:
+
+- `packages/game-engine/src/underground` holds 40 fictional fighters with hidden stats and traits (some fight nothing like they look), a seeded bout simulation that hands out only a public timeline of strikes, knockdowns, and stumbles, never HP, and an Elo league with matchmaking, records, and odds with no house margin.
+- `packages/shared/src/underground-local.ts` runs five bouts a night on the device. One slip picks one to five winners and pays the product of their odds only if every pick wins. The night settles when it starts, the screen replays every bout from the seed and holds each result back until it happens on screen, and the device keeps the latest 30 nights, every bout replayable.
+- `/underground` has the fight card and slip, a live arena with a ring switcher and Korean commentary, the results, the 40-fighter roster, and the history. The flags come from flag-icons (MIT). The lobby lists it beside BK Derby, and the service worker caches it and the flags.
+- The design and the backlog (highlight reels of 20 seconds or less) are in `docs/22_BK_UNDERGROUND_DESIGN.md`.
+
+Lesson:
+
+- Odds priced from Elo ratings on the ratings' own scale came out overconfident: records carry luck, so favourites were too short and underdogs too long, and backing every underdog returned about 106% of the stakes over 100,000 simulated bouts. Reading the rating gap on a wider scale brought both sides to about 100%. Check a "no house margin" price against simulated play, not just against its formula.
+
 ## Current Public Status
 
 Ready to show as portfolio material:
@@ -394,6 +411,7 @@ Ready to show as portfolio material:
 - Horse racing backend and APIs (dormant server version)
 - On-device BK Derby as an installable, offline PWA
 - On-device blackjack and baccarat with the server's rules, table screens, and pacing, sharing one device wallet (hidden from players since 2026-12-07)
+- On-device BK Underground fight nights with hidden fighter stats, record-based odds, and replays from the seed
 
 Still worth improving:
 

@@ -3,9 +3,11 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import {
+  RACING_LOCAL_COUNTDOWN_MS,
   RacingLocalError,
   claimRacingLocalDailyReward,
   createRacingLocalState,
+  getRacingLocalConfig,
   getRacingLocalDailyReward,
   getRacingLocalDate,
   getRacingLocalStateResponse,
@@ -13,6 +15,7 @@ import {
   listRacingLocalRaces,
   parseRacingLocalState,
   startRacingLocalRace,
+  type RacingLocalCountdown,
   type RacingLocalState,
 } from "./racing-local.js";
 import { buildRacingSimulationFinal } from "./racing-simulation.js";
@@ -31,7 +34,11 @@ function nextSeed() {
 function start(
   state: RacingLocalState,
   tickets: RacingSoloTicketRequest[],
-  options: { commandId?: string; nowMs?: number } = {},
+  options: {
+    commandId?: string;
+    nowMs?: number;
+    countdown?: RacingLocalCountdown;
+  } = {},
 ) {
   raceCounter += 1;
 
@@ -42,6 +49,7 @@ function start(
       nowMs: options.nowMs ?? startMs,
       createSeed: nextSeed,
       createRaceId: () => `race-${raceCounter}`,
+      countdown: options.countdown,
     },
   );
 }
@@ -169,11 +177,63 @@ test("a settled race replays from its seed with the same finish", () => {
   const lastFinishMs = Math.max(...replay.map((entry) => entry.finishedAtMs));
 
   // A ten-second countdown, which the race screen's soundtrack is timed to.
+  assert.equal(race.simulation.prestartMs, RACING_LOCAL_COUNTDOWN_MS.standard);
   assert.equal(race.bettingClosesAt, new Date(startMs).toISOString());
   assert.equal(race.startedAt, new Date(startMs + 10_000).toISOString());
   assert.equal(
     race.finishedAt,
     new Date(startMs + 10_000 + Math.ceil(lastFinishMs)).toISOString(),
+  );
+});
+
+test("a quick start counts three seconds down, and the race keeps it", () => {
+  const tickets = [
+    { betType: "WIN" as const, entryNumbers: [5], amount: "100" },
+  ];
+  const { state, response } = start(withBalance("1000"), tickets, {
+    commandId: "quick-start",
+    countdown: "quick",
+  });
+  const { race } = response;
+  const standard = getRacingLocalConfig().simulation;
+
+  assert.equal(RACING_LOCAL_COUNTDOWN_MS.quick, 3_000);
+  // Only the countdown changes; the race runs on the standard clock.
+  assert.deepEqual(race.simulation, { ...standard, prestartMs: 3_000 });
+  assert.equal(standard.prestartMs, RACING_LOCAL_COUNTDOWN_MS.standard);
+  assert.equal(race.bettingClosesAt, new Date(startMs).toISOString());
+  assert.equal(race.startedAt, new Date(startMs + 3_000).toISOString());
+
+  const replay = buildRacingSimulationFinal({
+    seed: race.seed ?? "",
+    distanceM: race.distanceM,
+    runDurationMs: race.simulation.runDurationMs,
+    tickIntervalMs: race.simulation.tickIntervalMs,
+    entries: race.entries.map((entry) => ({
+      raceEntryId: entry.raceEntryId,
+      number: entry.number,
+    })),
+  });
+  const lastFinishMs = Math.max(...replay.map((entry) => entry.finishedAtMs));
+
+  assert.equal(
+    race.finishedAt,
+    new Date(startMs + 3_000 + Math.ceil(lastFinishMs)).toISOString(),
+  );
+
+  // A retried start returns the stored race, whatever countdown it asks for.
+  const again = start(state, tickets, { commandId: "quick-start" });
+
+  assert.equal(again.response.replayed, true);
+  assert.equal(again.response.race.simulation.prestartMs, 3_000);
+  assert.equal(again.response.race.startedAt, race.startedAt);
+
+  // And the stored race reads back with its countdown.
+  const stored = JSON.parse(JSON.stringify(state)) as RacingLocalState;
+
+  assert.equal(
+    parseRacingLocalState(stored)?.races[0]?.race.simulation.prestartMs,
+    3_000,
   );
 });
 

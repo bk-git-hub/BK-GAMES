@@ -1372,6 +1372,84 @@
   margin: 0;
 }
 
+.countdownToggle {
+  align-items: center;
+  background: rgb(255 255 255 / 5%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 6px;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 5px 5px 5px 9px;
+}
+
+.countdownToggle > span {
+  color: #9fb6aa;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.countdownToggle > div {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(2, auto);
+}
+
+.countdownToggle button {
+  align-items: baseline;
+  background: rgb(255 255 255 / 7%);
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 5px;
+  color: #dbe6df;
+  cursor: pointer;
+  display: flex;
+  font-family: inherit;
+  gap: 5px;
+  justify-content: center;
+  letter-spacing: 0;
+  min-height: 30px;
+  min-width: 82px;
+  padding: 0 10px;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.countdownToggle button strong {
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 28px;
+}
+
+.countdownToggle button span {
+  color: #9fb6aa;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 28px;
+}
+
+.countdownToggle button:hover {
+  border-color: rgb(255 244 196 / 36%);
+}
+
+.countdownToggle button:focus-visible {
+  outline: 2px solid #fff4c4;
+  outline-offset: 2px;
+}
+
+.countdownToggle .countdownOptionActive {
+  background: rgb(255 244 196 / 18%);
+  border-color: rgb(255 244 196 / 46%);
+  color: #fff4c4;
+}
+
+.countdownToggle .countdownOptionActive span {
+  color: #fff4c4;
+}
+
 .raceStartButton {
   align-items: center;
   background: linear-gradient(180deg, #ffe066, #f5b81f);

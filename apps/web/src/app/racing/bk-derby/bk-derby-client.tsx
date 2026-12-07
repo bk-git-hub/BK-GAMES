@@ -14,8 +14,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronRight, Home, X } from "lucide-react";
 import {
+  RACING_LOCAL_COUNTDOWN_MS,
   RacingLocalError,
   getRacingLocalDate,
+  type RacingLocalCountdown,
 } from "@bk-games/shared/src/racing-local";
 import type {
   RacingSoloConfig,
@@ -61,6 +63,11 @@ import {
   type SoloRaceTick,
   type SoloSlipTicket,
 } from "./solo-race";
+import {
+  saveCountdownPreference,
+  useCountdownPreference,
+} from "./countdown-preference";
+import { primeStartBeeps, scheduleStartBeeps } from "./start-beeps";
 import styles from "./page.module.css";
 
 type AssetHorse = {
@@ -200,6 +207,8 @@ type DerbyRaceView = {
 };
 
 type DerbyTrackView = {
+  // How long the race's countdown runs; null while the lineup waits.
+  countdownMs: number | null;
   phase: DerbyTrackPhase;
   race: DerbyRaceView;
   // On this browser's clock; null while the lineup waits.
@@ -231,15 +240,15 @@ const activeClockMs = 100;
 const idleClockMs = 1_000;
 const raceHistoryLimit = 8;
 const betHistoryLimit = 20;
-// The countdown from the start button to the gates opening; the on-device
-// engine's prestartMs (packages/shared/src/racing-local.ts) matches it.
-const startCountdownWindowMs = 10_000;
+// How long START stays on the track once the gates open.
 const startCountdownHoldMs = 1_400;
-// The soundtrack's intro runs 14 seconds before the race theme. The whole
-// track plays at 1.4x, so the intro fills the countdown, the theme lands on
-// the start, and the race keeps the same tempo.
+// The soundtrack's intro runs 14 seconds before the race theme. Over the
+// standard countdown it plays at 1.4x, so the theme lands on the start. The
+// quick countdown has start beeps instead, and the soundtrack comes in at the
+// theme. Either way the race plays at 1.2x.
 const raceBgmLeadMs = 14_000;
-const raceBgmRate = raceBgmLeadMs / startCountdownWindowMs;
+const raceBgmIntroRate = raceBgmLeadMs / RACING_LOCAL_COUNTDOWN_MS.standard;
+const raceBgmRaceRate = 1.2;
 const raceBgmSyncDriftSeconds = 0.7;
 const raceBgmVolume = 0.58;
 const raceBgmSrc = "/racing/audio/william-tell-overture-remix.mp3";
@@ -265,6 +274,22 @@ const startLaneTops = [
 const defaultRacingBetType: RacingBetType = "WIN";
 const estimatedRacingPayoutRate = 0.9;
 const quickStakeAmounts = [100, 500, 1_000, 5_000] as const;
+const countdownOptions: {
+  countdown: RacingLocalCountdown;
+  detail: string;
+  label: string;
+}[] = [
+  {
+    countdown: "standard",
+    detail: "기본",
+    label: `${RACING_LOCAL_COUNTDOWN_MS.standard / 1_000}초`,
+  },
+  {
+    countdown: "quick",
+    detail: "빠른 출발",
+    label: `${RACING_LOCAL_COUNTDOWN_MS.quick / 1_000}초`,
+  },
+];
 const idleRaceHistory: RaceHistoryViewState = {
   errorMessage: null,
   races: [],
@@ -424,6 +449,7 @@ export function BkDerbyClient() {
   const [betAmount, setBetAmount] = useState("100");
   const [betFeedback, setBetFeedback] = useState<BetFeedback | null>(null);
   const [slip, setSlip] = useState<SoloSlipTicket[]>([]);
+  const countdown = useCountdownPreference();
   const bgmRef = useRef<HTMLAudioElement | null>(null);
   const bgmRaceIdRef = useRef<string | null>(null);
   const bgmTargetSecondsRef = useRef<number | null>(null);
@@ -590,6 +616,13 @@ export function BkDerbyClient() {
     clockMs,
     shouldRaceBgmPlay,
   );
+  const raceBgmRate = getRaceBgmRate(trackView, clockMs);
+  // Kept through the run, so the last beep is not cut as the gates open.
+  const startBeepsAtMs =
+    isQuickCountdown(trackView) &&
+    (trackView.phase === "LOCKING_BETS" || trackView.phase === "RUNNING")
+      ? trackView.startMs
+      : null;
   const bgmButtonLabel = isBgmPlaying
     ? "BGM playing"
     : isBgmBlocked
@@ -613,11 +646,8 @@ export function BkDerbyClient() {
       return;
     }
 
-    // Faster, at the track's own pitch. The default rate survives a reload of
-    // the media, which resets playbackRate to it.
+    // Faster, at the track's own pitch.
     audio.preservesPitch = true;
-    audio.defaultPlaybackRate = raceBgmRate;
-    audio.playbackRate = raceBgmRate;
 
     const handlePlay = () => {
       setIsBgmPlaying(true);
@@ -636,6 +666,27 @@ export function BkDerbyClient() {
       audio.removeEventListener("ended", handlePause);
     };
   }, []);
+
+  useEffect(() => {
+    const audio = bgmRef.current;
+
+    if (!audio) {
+      return;
+    }
+
+    // The default rate survives a reload of the media, which resets
+    // playbackRate to it.
+    audio.defaultPlaybackRate = raceBgmRate;
+    audio.playbackRate = raceBgmRate;
+  }, [raceBgmRate]);
+
+  useEffect(() => {
+    if (startBeepsAtMs === null) {
+      return;
+    }
+
+    return scheduleStartBeeps(startBeepsAtMs);
+  }, [startBeepsAtMs]);
 
   useEffect(() => {
     const audio = bgmRef.current;
@@ -917,8 +968,12 @@ export function BkDerbyClient() {
 
     primeRaceBgm();
 
+    if (countdown === "quick") {
+      primeStartBeeps();
+    }
+
     if (!hasWallet || slip.length === 0) {
-      const outcome = solo.startPracticeRace();
+      const outcome = solo.startPracticeRace(countdown);
 
       if (outcome.ok) {
         setBetFeedback(null);
@@ -939,7 +994,7 @@ export function BkDerbyClient() {
       tone: "pending",
     });
 
-    const outcome = await solo.startPointsRace(slip);
+    const outcome = await solo.startPointsRace(slip, countdown);
 
     if (!outcome.ok) {
       showFeedback({
@@ -1194,6 +1249,7 @@ export function BkDerbyClient() {
                 dailyRewardAmount={solo.dailyReward?.amount ?? null}
                 amount={betAmount}
                 availableBetTypes={availableBetTypeConfigs}
+                countdown={countdown}
                 entries={bettingHorses}
                 feedback={visibleFeedback}
                 feedbackHint={feedbackHint}
@@ -1208,6 +1264,7 @@ export function BkDerbyClient() {
                 onAmountChange={handleBetAmountChange}
                 onClearSelections={handleClearSelections}
                 onClearSlip={handleClearSlip}
+                onCountdownChange={saveCountdownPreference}
                 onRemoveTicket={handleRemoveTicket}
                 onClaimDailyReward={() => {
                   void handleClaimDailyReward();
@@ -1305,6 +1362,7 @@ function RacingBettingPanel({
   canClaimDailyReward,
   dailyRewardAmount,
   availableBetTypes,
+  countdown,
   entries,
   feedback,
   feedbackHint,
@@ -1319,6 +1377,7 @@ function RacingBettingPanel({
   onAmountChange,
   onClearSelections,
   onClearSlip,
+  onCountdownChange,
   onRemoveTicket,
   onClaimDailyReward,
   onSelectBetType,
@@ -1341,6 +1400,7 @@ function RacingBettingPanel({
   canClaimDailyReward: boolean;
   dailyRewardAmount: string | null;
   availableBetTypes: RacingBetTypeConfig[];
+  countdown: RacingLocalCountdown;
   entries: BetHorseOption[];
   feedback: BetFeedback | null;
   feedbackHint: string;
@@ -1355,6 +1415,7 @@ function RacingBettingPanel({
   onAmountChange: (amount: string) => void;
   onClearSelections: () => void;
   onClearSlip: () => void;
+  onCountdownChange: (countdown: RacingLocalCountdown) => void;
   onRemoveTicket: (ticketId: string) => void;
   onClaimDailyReward: () => void;
   onSelectBetType: (betType: RacingBetType) => void;
@@ -1372,6 +1433,7 @@ function RacingBettingPanel({
   timerText: string;
   walletBalance: number | null;
 }) {
+  const countdownLabelId = useId();
   const activeConfig = getRacingBetTypeConfig(selectedBetType);
   const canEditSlip = hasWallet && !isStartPending;
   const amountValue = parsePointAmountText(amount);
@@ -1644,6 +1706,28 @@ function RacingBettingPanel({
           )}
         </section>
 
+      </div>
+
+      <div className={styles.countdownToggle}>
+        <span id={countdownLabelId}>Countdown</span>
+        <div aria-labelledby={countdownLabelId} role="group">
+          {countdownOptions.map((option) => (
+            <button
+              aria-pressed={option.countdown === countdown}
+              className={
+                option.countdown === countdown
+                  ? styles.countdownOptionActive
+                  : undefined
+              }
+              key={option.countdown}
+              onClick={() => onCountdownChange(option.countdown)}
+              type="button"
+            >
+              <strong>{option.label}</strong>{" "}
+              <span>{option.detail}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <button
@@ -2200,42 +2284,51 @@ function useSoloRacing() {
     setClockMs(nowMs);
   }, []);
 
-  const startPracticeRace = useCallback((): StartRaceOutcome => {
-    if (!config || horses.length === 0) {
-      return {
-        ok: false,
-        code: "RACING_UNAVAILABLE",
-        message: "경주 정보를 아직 불러오지 못했습니다.",
-      };
-    }
+  const startPracticeRace = useCallback(
+    (countdown: RacingLocalCountdown): StartRaceOutcome => {
+      if (!config || horses.length === 0) {
+        return {
+          ok: false,
+          code: "RACING_UNAVAILABLE",
+          message: "경주 정보를 아직 불러오지 못했습니다.",
+        };
+      }
 
-    const nowMs = Date.now();
-    const run = createPracticeRun({
-      createSeed: () => createRandomHex(32),
-      distanceM: config.raceDistanceM,
-      lineup: createLineupEntries(horses),
-      nowMs,
-      raceNo: nextPracticeNo,
-      simulation: config.simulation,
-    });
+      const nowMs = Date.now();
+      const run = createPracticeRun({
+        createSeed: () => createRandomHex(32),
+        distanceM: config.raceDistanceM,
+        lineup: createLineupEntries(horses),
+        nowMs,
+        raceNo: nextPracticeNo,
+        simulation: {
+          ...config.simulation,
+          prestartMs: RACING_LOCAL_COUNTDOWN_MS[countdown],
+        },
+      });
 
-    if (!run) {
-      return {
-        ok: false,
-        code: "UNKNOWN_ERROR",
-        message: "연습 경주를 준비하지 못했습니다. 다시 시도해 주세요.",
-      };
-    }
+      if (!run) {
+        return {
+          ok: false,
+          code: "UNKNOWN_ERROR",
+          message: "연습 경주를 준비하지 못했습니다. 다시 시도해 주세요.",
+        };
+      }
 
-    showRun(run, nowMs);
-    setPracticeRuns((current) => [...current, run].slice(-raceHistoryLimit));
-    setNextPracticeNo((current) => current + 1);
+      showRun(run, nowMs);
+      setPracticeRuns((current) => [...current, run].slice(-raceHistoryLimit));
+      setNextPracticeNo((current) => current + 1);
 
-    return { ok: true, kind: "practice" };
-  }, [config, horses, nextPracticeNo, showRun]);
+      return { ok: true, kind: "practice" };
+    },
+    [config, horses, nextPracticeNo, showRun],
+  );
 
   const startPointsRace = useCallback(
-    async (slip: SoloSlipTicket[]): Promise<StartRaceOutcome> => {
+    async (
+      slip: SoloSlipTicket[],
+      countdown: RacingLocalCountdown,
+    ): Promise<StartRaceOutcome> => {
       const fingerprint = getSlipFingerprint(slip);
       const pendingStart = pendingStartRef.current;
       // Retrying the same slip reuses its command id, so a start that already
@@ -2249,10 +2342,10 @@ function useSoloRacing() {
       setIsStartPending(true);
 
       try {
-        const response = await startLocalDerbyRace({
-          commandId,
-          tickets: toStartTicketRequests(slip),
-        });
+        const response = await startLocalDerbyRace(
+          { commandId, tickets: toStartTicketRequests(slip) },
+          { countdown },
+        );
         const receivedAtMs = Date.now();
 
         pendingStartRef.current = null;
@@ -2499,6 +2592,7 @@ function buildTrackView(input: {
 
   if (!run || !runPhase || runPhase === "DONE" || !input.visibleRunEntries) {
     return {
+      countdownMs: null,
       phase: "BETTING",
       race: {
         entries: input.lineup,
@@ -2511,6 +2605,7 @@ function buildTrackView(input: {
   }
 
   return {
+    countdownMs: run.timeline.startMs - run.timeline.countdownStartMs,
     phase:
       runPhase === "COUNTDOWN"
         ? "LOCKING_BETS"
@@ -3433,6 +3528,7 @@ function getStartCountdownOverlay(
 ): StartCountdownOverlay | null {
   if (
     view.startMs === null ||
+    view.countdownMs === null ||
     (view.phase !== "LOCKING_BETS" && view.phase !== "RUNNING")
   ) {
     return null;
@@ -3440,10 +3536,7 @@ function getStartCountdownOverlay(
 
   const remainingMs = view.startMs - nowMs;
 
-  if (
-    remainingMs > startCountdownWindowMs ||
-    remainingMs < -startCountdownHoldMs
-  ) {
+  if (remainingMs > view.countdownMs || remainingMs < -startCountdownHoldMs) {
     return null;
   }
 
@@ -3473,17 +3566,26 @@ function shouldPlayRaceBgm(view: DerbyTrackView, nowMs: number) {
     return true;
   }
 
-  if (view.phase !== "LOCKING_BETS") {
+  // The quick countdown has start beeps instead of the intro.
+  if (view.phase !== "LOCKING_BETS" || isQuickCountdown(view)) {
     return false;
   }
 
   const remainingMs = view.startMs - nowMs;
 
-  return remainingMs <= startCountdownWindowMs && remainingMs >= 0;
+  return remainingMs <= RACING_LOCAL_COUNTDOWN_MS.standard && remainingMs >= 0;
 }
 
-// Where the soundtrack should be: at raceBgmRate from the start of the
-// countdown, so the race theme always lands on the start.
+// A countdown shorter than the standard one, with start beeps.
+function isQuickCountdown(view: DerbyTrackView) {
+  return (
+    view.countdownMs !== null &&
+    view.countdownMs < RACING_LOCAL_COUNTDOWN_MS.standard
+  );
+}
+
+// Where the soundtrack should be: the race theme lands on the start, after
+// the intro at raceBgmIntroRate, and the race plays at raceBgmRaceRate.
 function getRaceBgmTargetSeconds(
   view: DerbyTrackView,
   nowMs: number,
@@ -3493,10 +3595,16 @@ function getRaceBgmTargetSeconds(
     return null;
   }
 
-  return Math.max(
-    0,
-    ((startCountdownWindowMs + nowMs - view.startMs) * raceBgmRate) / 1_000,
-  );
+  const sinceStartMs = nowMs - view.startMs;
+  const rate = sinceStartMs < 0 ? raceBgmIntroRate : raceBgmRaceRate;
+
+  return Math.max(0, (raceBgmLeadMs + sinceStartMs * rate) / 1_000);
+}
+
+function getRaceBgmRate(view: DerbyTrackView, nowMs: number) {
+  return view.startMs !== null && nowMs < view.startMs
+    ? raceBgmIntroRate
+    : raceBgmRaceRate;
 }
 
 function syncRaceBgmPlaybackTime(

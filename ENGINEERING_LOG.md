@@ -366,6 +366,23 @@ Lesson:
 
 - A page the service worker caches at install must answer 200: once a page redirects, every new install fails. Hiding a page means taking it out of `SHELL_PAGES` as well.
 
+### BK Derby Quick Start (2026-12-07)
+
+Problem:
+
+- The ten-second countdown carries the soundtrack's intro, but it also makes every race wait ten seconds, which a player starting race after race may not want.
+- The whole soundtrack played at 1.4x, the intro's pace, so the race theme ran faster than it needed to once the gates opened.
+
+Correction:
+
+- A Countdown toggle by the start button picks ten seconds or three. The choice is a setting for the browser, in its own storage key (`bk-games:bk-derby:countdown`), apart from the device document.
+- The on-device engine takes the countdown as a start option, not as part of the HTTP start request, and each race stores the `prestartMs` it was started with. The race screen reads the countdown from the race, so a reload mid-countdown, a retried start, and races from before the toggle all replay the way they started.
+- The quick countdown sounds start beeps made with Web Audio, three short low ones and a long high one as the gates open, and the soundtrack comes in at its race theme. Over the ten-second countdown the intro still plays at 1.4x so the theme lands on the start; from the start the soundtrack plays at 1.2x.
+
+Lesson:
+
+- Keep the timing a replay depends on with the race, not in a screen constant: then a new option, or a new default, never misreads the races already stored.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

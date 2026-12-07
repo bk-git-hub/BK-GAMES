@@ -96,7 +96,7 @@ migration은 꺼져 있는 블랙잭/바카라 서버 버전의 테이블도 함
 ```text
 1. / shows "Player points" and the daily reward; claiming adds 1,000 points
 2. /racing/bk-derby shows the lineup; an empty slip runs a practice race
-3. a start with tickets counts down for 10 seconds, runs the race, and adds the payout to the balance only after the last horse finishes
+3. a start with tickets counts down for 10 seconds (3 seconds with start beeps when the Countdown toggle is on 3초), runs the race, and adds the payout to the balance only after the last horse finishes
 4. reloading mid-race resumes the replay without showing the result early
 5. /manifest.webmanifest loads, and the browser offers to install the app (Chrome: Install app button or menu; iPhone Safari: Share → Add to Home Screen)
 6. after the first visit, turning the network off and reopening /racing/bk-derby still opens the game and runs a race

@@ -20,7 +20,7 @@ BK Games is a portfolio-scale full-stack project focused on deterministic game l
 - Installable PWA that plays offline
 - Idempotent, all-or-nothing commands with integer payout math
 
-The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, add tickets to the slip, press start, watch the ten-second countdown and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
+The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, add tickets to the slip, press start, watch the countdown (ten seconds, or three with the quick start) and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
 
 The repository also keeps the earlier server versions of these games: Better Auth accounts, a PostgreSQL wallet and ledger, Next.js route handlers for BK Derby, and the NestJS real-time server for blackjack and baccarat. They still build, but the app does not use them; see [Dormant Server Features](#dormant-server-features).
 
@@ -65,7 +65,8 @@ None of these pages needs an account.
 
 - Six fictional horses, and race numbers that count up on the device.
 - A daily reward of 1,000 points per Korea-time day, shared by every game and claimed on the lobby, the race screen, or either card table.
-- No schedule and no ticket window. The player starts each race: a ten-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result. The soundtrack plays at 1.4x from the countdown on, so its 14-second intro fills the countdown and its race theme lands on the start.
+- No schedule and no ticket window. The player starts each race: a ten-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result. The soundtrack's 14-second intro plays at 1.4x over the countdown, so its race theme lands on the start, and the race plays at 1.2x.
+- A quick start for players who would rather not wait: the Countdown toggle by the start button picks three seconds instead of ten. The quick countdown sounds start beeps, three short low ones and a long high one as the gates open, and the soundtrack comes in at its race theme. The toggle is a setting for the browser (`bk-games:bk-derby:countdown`), and each race stores the countdown it ran with.
 - Up to ten tickets per race, of the seven types below. Each ticket stakes 100 to 6,000 points, and the slip's total must fit the balance. A slip that breaks a rule is refused whole.
 - Fixed multipliers. Each multiplier is the inverse of the ticket's chance in an evenly matched field, times a 90% payout rate. It is stored on the ticket as an integer numerator and denominator, and payouts use integer math.
 - Practice races, which cost nothing and are not recorded.
@@ -168,7 +169,7 @@ A start, step by step:
 2. **Tickets.** `startRacingLocalRace` checks the request shape, returns the earlier race if this `commandId` already started one (and refuses the id if the tickets differ), then checks the slip's total against the balance and each ticket's stake limits, in the same order as the server. A slip that breaks a rule changes nothing.
 3. **Seed.** Only after the tickets are fixed does the engine draw a random seed (`crypto.getRandomValues`). It runs `packages/shared/src/racing-simulation.ts` and keeps the first seed whose race finishes inside 50 seconds, drawing at most eight. If none does, the race is cancelled and every stake is refunded.
 4. **Settlement.** The engine debits the stakes, marks each ticket won or lost with the rules in `packages/shared/src/racing-tickets.ts`, credits the payouts, and records the race. The store writes this new state once, so a start happens completely or not at all. The race's `finishedAt` is the moment its last horse crosses the line on screen.
-5. **Replay.** The race screen rebuilds the same simulation timeline from the seed and plays it on a 100 ms clock: the ten-second countdown, then the race.
+5. **Replay.** The race screen rebuilds the same simulation timeline from the seed and plays it on a 100 ms clock: the countdown the race was started with, ten seconds or three, then the race.
 6. **Result.** The screen holds the result back until the race finishes on screen. The balance it shows leaves out the pending payout, the race's tickets stay pending, and race history leaves the race out until its `finishedAt`. A reload mid-race resumes the replay instead of showing the result.
 
 Practice races use the same simulation with a seed drawn in the browser. They touch no points and are not recorded.

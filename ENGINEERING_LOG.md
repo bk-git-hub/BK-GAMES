@@ -333,6 +333,22 @@ Lesson:
 - A realtime table's timers exist to coordinate players. Alone, the same rules can run straight to the next decision, and replaying the server's own updates on its schedule keeps the feel of the table with no clock anywhere but the screen.
 - `.vercelignore` decides which workspace packages the deployed app can import. When a package the app ships gains a dependency, check that the upload still keeps it.
 
+### BK Derby Countdown And Result Board On Phones (2026-12-07)
+
+Problem:
+
+- The soundtrack is timed to start 14 seconds before the gates open, which the server table covered with its betting countdown. The single-player start counted down only five seconds, so every race cut the first nine seconds of the intro.
+- On a phone the result board covered almost half of the track as soon as the winner crossed, hiding the race for second and third that place tickets depend on, and it stayed over the gate until the next race started.
+
+Correction:
+
+- The on-device countdown is now ten seconds, shown on the track, and the 14-second intro plays at 1.4x over it with its pitch kept. The race theme still lands on the start, and the race plays at normal speed.
+- On a phone the board waits until the last horse is in, and the status bar shows the first three finishers meanwhile. On every screen the board now belongs to the race on screen: it stays through the result and is gone before the next race.
+
+Lesson:
+
+- A solo flow inherits timings that a shared schedule used to hide, like a soundtrack lead that ran under the betting countdown. Walking every phase at phone size catches what a desktop check misses.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

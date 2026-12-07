@@ -168,11 +168,12 @@ test("a settled race replays from its seed with the same finish", () => {
 
   const lastFinishMs = Math.max(...replay.map((entry) => entry.finishedAtMs));
 
+  // A ten-second countdown, which the race screen's soundtrack is timed to.
   assert.equal(race.bettingClosesAt, new Date(startMs).toISOString());
-  assert.equal(race.startedAt, new Date(startMs + 5_000).toISOString());
+  assert.equal(race.startedAt, new Date(startMs + 10_000).toISOString());
   assert.equal(
     race.finishedAt,
-    new Date(startMs + 5_000 + Math.ceil(lastFinishMs)).toISOString(),
+    new Date(startMs + 10_000 + Math.ceil(lastFinishMs)).toISOString(),
   );
 });
 

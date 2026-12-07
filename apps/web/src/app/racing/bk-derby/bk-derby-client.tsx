@@ -207,7 +207,6 @@ type DerbyTrackView = {
 
 type SoloRuns = {
   current: SoloRaceRun | null;
-  previous: SoloRaceRun | null;
 };
 
 type SoloPointsRuns = {
@@ -231,9 +230,14 @@ const activeClockMs = 100;
 const idleClockMs = 1_000;
 const raceHistoryLimit = 8;
 const betHistoryLimit = 20;
-const startCountdownWindowMs = 5_000;
+// The countdown from the start button to the gates opening; the on-device
+// engine's prestartMs (packages/shared/src/racing-local.ts) matches it.
+const startCountdownWindowMs = 10_000;
 const startCountdownHoldMs = 1_400;
+// The soundtrack's intro runs 14 seconds before the race theme. It plays
+// faster over the countdown so the theme still lands on the start.
 const raceBgmLeadMs = 14_000;
+const raceBgmIntroRate = raceBgmLeadMs / startCountdownWindowMs;
 const raceBgmSyncDriftSeconds = 0.7;
 const raceBgmVolume = 0.58;
 const raceBgmSrc = "/racing/audio/william-tell-overture-remix.mp3";
@@ -454,25 +458,12 @@ export function BkDerbyClient() {
         : null,
     [clockMs, run, runPhase],
   );
-  const currentResultBoard = useMemo(
+  // The board fills in as horses cross the line and stays through the result;
+  // it is gone once the race leaves the screen, so it never covers the gate.
+  const visibleResultBoard = useMemo(
     () => buildRaceResultBoard(trackView, finishMarks),
     [finishMarks, trackView],
   );
-  const runResultBoard = useMemo(
-    () => (run ? buildFinishedRunBoard(run) : null),
-    [run],
-  );
-  const previousRunResultBoard = useMemo(
-    () => (runs.previous ? buildFinishedRunBoard(runs.previous) : null),
-    [runs.previous],
-  );
-  const visibleResultBoard =
-    currentResultBoard ??
-    (trackView.phase === "BETTING"
-      ? runResultBoard
-      : trackView.phase === "LOCKING_BETS"
-        ? previousRunResultBoard
-        : null);
   const displayHorses = useMemo(
     () => buildDisplayHorses(trackView, displayTick, clockMs, finishMarks),
     [clockMs, displayTick, finishMarks, trackView],
@@ -513,7 +504,10 @@ export function BkDerbyClient() {
     .filter((entryNumber) => lineupNumbers.has(entryNumber))
     .slice(0, activeBetTypeConfig.requiredSelections);
   const statusLabel = getStatusLabel(trackView);
-  const statusDetail = getStatusDetail(trackView, displayTick);
+  const statusDetail =
+    (trackView.phase === "RUNNING"
+      ? getFinishOrderText(visibleResultBoard)
+      : null) ?? getStatusDetail(trackView, displayTick);
   const trackNotice =
     run && !run.frames && runPhase !== "DONE"
       ? "이 화면의 재생이 정산 결과와 달라 결과만 표시합니다. 새로고침하면 최신 화면으로 볼 수 있습니다."
@@ -594,6 +588,7 @@ export function BkDerbyClient() {
     clockMs,
     shouldRaceBgmPlay,
   );
+  const raceBgmPlaybackRate = getRaceBgmPlaybackRate(trackView, clockMs);
   const bgmButtonLabel = isBgmPlaying
     ? "BGM playing"
     : isBgmBlocked
@@ -610,12 +605,24 @@ export function BkDerbyClient() {
     bgmShouldPlayRef.current = shouldRaceBgmPlay;
   }, [shouldRaceBgmPlay]);
 
+  // Before the effect that starts playback, so the intro starts at its rate.
+  useEffect(() => {
+    const audio = bgmRef.current;
+
+    if (audio) {
+      audio.playbackRate = raceBgmPlaybackRate;
+    }
+  }, [raceBgmPlaybackRate]);
+
   useEffect(() => {
     const audio = bgmRef.current;
 
     if (!audio) {
       return;
     }
+
+    // Keep the faster intro at its own pitch.
+    audio.preservesPitch = true;
 
     const handlePlay = () => {
       setIsBgmPlaying(true);
@@ -1138,7 +1145,11 @@ export function BkDerbyClient() {
 
                 {visibleResultBoard ? (
                   <aside
-                    className={styles.resultBoard}
+                    className={`${styles.resultBoard} ${
+                      visibleResultBoard.isComplete
+                        ? ""
+                        : styles.resultBoardLive
+                    }`}
                     aria-label="Race result"
                   >
                     <div className={styles.resultHeader}>
@@ -1940,7 +1951,7 @@ function useSoloRacing() {
   );
   const [nextRaceNo, setNextRaceNo] = useState(1);
   const [nextPracticeNo, setNextPracticeNo] = useState(1);
-  const [runs, setRuns] = useState<SoloRuns>({ current: null, previous: null });
+  const [runs, setRuns] = useState<SoloRuns>({ current: null });
   const [practiceRuns, setPracticeRuns] = useState<SoloRaceRun[]>([]);
   const [pointsRuns, setPointsRuns] = useState<SoloPointsRuns>({
     last: null,
@@ -1988,7 +1999,7 @@ function useSoloRacing() {
         return;
       }
 
-      const nextRuns = { current: run, previous: null };
+      const nextRuns = { current: run };
 
       runsRef.current = nextRuns;
       setRuns(nextRuns);
@@ -2066,7 +2077,7 @@ function useSoloRacing() {
   }, [isClockFast]);
 
   const showRun = useCallback((run: SoloRaceRun, nowMs: number) => {
-    const nextRuns = { current: run, previous: runsRef.current.current };
+    const nextRuns = { current: run };
 
     runsRef.current = nextRuns;
     setRuns(nextRuns);
@@ -3097,24 +3108,6 @@ function buildRaceResultBoard(
   };
 }
 
-// The result of a race that already finished, for the board that stays up
-// until the next race leaves the gate.
-function buildFinishedRunBoard(run: SoloRaceRun) {
-  return buildRaceResultBoard(
-    {
-      phase: "SETTLED",
-      race: {
-        entries: run.entries,
-        isPractice: run.kind === "practice",
-        raceId: run.raceId,
-        raceNo: run.raceNo,
-      },
-      startMs: run.timeline.startMs,
-    },
-    [],
-  );
-}
-
 function getRaceProgressPercent(progress: number) {
   return clamp(progress, 0, 1) * 100;
 }
@@ -3254,6 +3247,22 @@ function getStatusDetail(view: DerbyTrackView, latestTick: SoloRaceTick | null) 
   return getRaceLabel(view.race);
 }
 
+// The first three across the line while the others still run, for the status
+// bar. A phone has only this until the last horse is in: its board would
+// cover the finish.
+function getFinishOrderText(board: RaceResultBoard | null) {
+  const finished =
+    board?.entries.filter((entry) => entry.rank !== null).slice(0, 3) ?? [];
+
+  if (finished.length === 0) {
+    return null;
+  }
+
+  return finished
+    .map((entry) => `${formatKoreanRank(entry.rank)} ${entry.number}번`)
+    .join(" · ");
+}
+
 function formatLiveElapsedMs(elapsedMs: number) {
   return (Math.floor(elapsedMs / 100) / 10).toFixed(1);
 }
@@ -3354,11 +3363,12 @@ function shouldPlayRaceBgm(view: DerbyTrackView, nowMs: number) {
 
   const remainingMs = view.startMs - nowMs;
 
-  return remainingMs <= raceBgmLeadMs && remainingMs >= 0;
+  return remainingMs <= startCountdownWindowMs && remainingMs >= 0;
 }
 
-// The soundtrack runs raceBgmLeadMs ahead of the gates opening, so the same
-// moment of the music always lands on the start.
+// Where the soundtrack should be. The whole intro plays over the countdown at
+// raceBgmIntroRate, so the race theme always lands on the start, and the race
+// runs at normal speed from there.
 function getRaceBgmTargetSeconds(
   view: DerbyTrackView,
   nowMs: number,
@@ -3368,7 +3378,20 @@ function getRaceBgmTargetSeconds(
     return null;
   }
 
-  return Math.max(0, (raceBgmLeadMs + nowMs - view.startMs) / 1_000);
+  const sinceStartMs = nowMs - view.startMs;
+
+  if (sinceStartMs < 0) {
+    return Math.max(
+      0,
+      ((startCountdownWindowMs + sinceStartMs) * raceBgmIntroRate) / 1_000,
+    );
+  }
+
+  return (raceBgmLeadMs + sinceStartMs) / 1_000;
+}
+
+function getRaceBgmPlaybackRate(view: DerbyTrackView, nowMs: number) {
+  return view.startMs !== null && nowMs < view.startMs ? raceBgmIntroRate : 1;
 }
 
 function syncRaceBgmPlaybackTime(

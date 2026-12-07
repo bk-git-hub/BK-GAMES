@@ -67,7 +67,9 @@ const localConfig: RacingSoloConfig = {
     "TRIFECTA",
   ],
   simulation: {
-    prestartMs: 5_000,
+    // The race screen counts these ten seconds down and plays the
+    // soundtrack's intro over them, so its race theme lands on the start.
+    prestartMs: 10_000,
     runDurationMs: 50_000,
     tickIntervalMs: 100,
     roundEndDelayMs: 10_000,

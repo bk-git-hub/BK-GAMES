@@ -2772,6 +2772,12 @@
     right: 10px;
   }
 
+  /* The board covers half of a phone's track, so it waits until the last
+     horse is in; the status bar shows the order meanwhile. */
+  .resultBoardLive {
+    display: none;
+  }
+
   .resultBoard ol {
     gap: 5px;
     grid-template-columns: repeat(2, minmax(0, 1fr));

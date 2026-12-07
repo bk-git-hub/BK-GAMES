@@ -63,7 +63,7 @@ None of these pages needs an account.
 
 - Six fictional horses, and race numbers that count up on the device.
 - A daily reward of 1,000 points per Korea-time day, shared by every game and claimed on the lobby, the race screen, or either card table.
-- No schedule and no ticket window. The player starts each race: a five-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result.
+- No schedule and no ticket window. The player starts each race: a ten-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result. The soundtrack's 14-second intro plays at 1.4x over the countdown, so its race theme lands on the start.
 - Up to ten tickets per race, of the seven types below. Each ticket stakes 100 to 6,000 points, and the slip's total must fit the balance. A slip that breaks a rule is refused whole.
 - Fixed multipliers. Each multiplier is the inverse of the ticket's chance in an evenly matched field, times a 90% payout rate. It is stored on the ticket as an integer numerator and denominator, and payouts use integer math.
 - Practice races, which cost nothing and are not recorded.
@@ -166,7 +166,7 @@ A start, step by step:
 2. **Tickets.** `startRacingLocalRace` checks the request shape, returns the earlier race if this `commandId` already started one (and refuses the id if the tickets differ), then checks the slip's total against the balance and each ticket's stake limits, in the same order as the server. A slip that breaks a rule changes nothing.
 3. **Seed.** Only after the tickets are fixed does the engine draw a random seed (`crypto.getRandomValues`). It runs `packages/shared/src/racing-simulation.ts` and keeps the first seed whose race finishes inside 50 seconds, drawing at most eight. If none does, the race is cancelled and every stake is refunded.
 4. **Settlement.** The engine debits the stakes, marks each ticket won or lost with the rules in `packages/shared/src/racing-tickets.ts`, credits the payouts, and records the race. The store writes this new state once, so a start happens completely or not at all. The race's `finishedAt` is the moment its last horse crosses the line on screen.
-5. **Replay.** The race screen rebuilds the same simulation timeline from the seed and plays it on a 100 ms clock: the five-second countdown, then the race.
+5. **Replay.** The race screen rebuilds the same simulation timeline from the seed and plays it on a 100 ms clock: the ten-second countdown, then the race.
 6. **Result.** The screen holds the result back until the race finishes on screen. The balance it shows leaves out the pending payout, the race's tickets stay pending, and race history leaves the race out until its `finishedAt`. A reload mid-race resumes the replay instead of showing the result.
 
 Practice races use the same simulation with a seed drawn in the browser. They touch no points and are not recorded.

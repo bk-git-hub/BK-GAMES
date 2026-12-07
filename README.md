@@ -2,6 +2,8 @@
 
 BK Games is a set of single-player games played with free points: BK Derby horse racing, BK Underground fight nights, blackjack, and baccarat. There is no sign-up: the player opens the app, claims the day's free points, and plays. Every game runs on the device, and all four share one wallet there. BK Derby locks in the tickets, draws the race seed only afterwards, decides the finish order with a deterministic simulation, settles every ticket, and replays the same simulation as the race animation. BK Underground does the same for five bouts a night between fighters whose stats stay hidden, priced from their public records alone. Blackjack and baccarat deal from a shoe shuffled on the device, with the rules, pacing, and table screens of the earlier real-time server. The app installs as a PWA and plays offline.
 
+Blackjack and baccarat are hidden from players for now: the lobby lists only BK Derby and BK Underground, `/blackjack` and `/baccarat` redirect to it, and the offline cache leaves them out. Their tables, engines, and tests stay in the repository.
+
 Points are free and have no cash value. There is no way to deposit, withdraw, exchange, or transfer them.
 
 The repository and its workspace packages are named `bk-games` (`@bk-games/db`, `@bk-games/shared`, `@bk-games/game-engine`).
@@ -18,7 +20,7 @@ BK Games is a portfolio-scale full-stack project focused on deterministic game l
 - Installable PWA that plays offline
 - Idempotent, all-or-nothing commands with integer payout math
 
-The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, add tickets to the slip, press start, watch the five-second countdown and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. In BK Underground, pick winners in one to five of the night's bouts on one slip, start the night, and watch the five bouts at once; the slip pays the product of its odds only if every pick wins. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
+The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, add tickets to the slip, press start, watch the countdown (ten seconds, or three with the quick start) and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. In BK Underground, pick winners in one to five of the night's bouts on one slip, start the night, and watch the five bouts at once; the slip pays the product of its odds only if every pick wins. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
 
 The repository also keeps the earlier server versions of these games: Better Auth accounts, a PostgreSQL wallet and ledger, Next.js route handlers for BK Derby, and the NestJS real-time server for blackjack and baccarat. They still build, but the app does not use them; see [Dormant Server Features](#dormant-server-features).
 
@@ -34,11 +36,11 @@ Screenshots are local development snapshots.
 
 | Route | Purpose |
 |---|---|
-| `/` | Lobby: the device's points and daily reward, the four games, and an install button or install steps |
+| `/` | Lobby: the device's points and daily reward, the listed games, and an install button or install steps |
 | `/racing/bk-derby` | BK Derby screen: track, daily reward, ticket slip and start button, race history, horse records, and ticket history |
 | `/underground` | BK Underground: the night's five bouts and the slip, the live arena with a ring switcher and commentary, the results, the 40-fighter roster, and replays of the last 30 nights |
-| `/blackjack` | Blackjack table: seven seats, chips, Deal, player actions, the dealer's turn, result review, and the table's event feed |
-| `/baccarat` | Baccarat table: Player, Banker, and Tie bets, card-by-card reveals, the roads, and recent rounds |
+| `/blackjack` | Hidden for now: redirects to `/` (`apps/web/next.config.ts`). Blackjack table: seven seats, chips, Deal, player actions, the dealer's turn, result review, and the table's event feed |
+| `/baccarat` | Hidden for now: redirects to `/`. Baccarat table: Player, Banker, and Tie bets, card-by-card reveals, the roads, and recent rounds |
 | `/lobby` | Legacy redirect to `/` |
 | `/auth` | Redirects to `/`; sign-in is hidden |
 
@@ -65,11 +67,12 @@ None of these pages needs an account.
 
 - Six fictional horses, and race numbers that count up on the device.
 - A daily reward of 1,000 points per Korea-time day, shared by every game and claimed on the lobby, the race screen, or either card table.
-- No schedule and no ticket window. The player starts each race: a ten-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result. The soundtrack's 14-second intro plays at 1.4x over the countdown, so its race theme lands on the start.
+- No schedule and no ticket window. The player starts each race: a ten-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result. The soundtrack's 14-second intro plays at 1.4x over the countdown, so its race theme lands on the start, and the race plays at 1.2x.
+- A quick start for players who would rather not wait: the Countdown toggle by the start button picks three seconds instead of ten. The quick countdown sounds start beeps, three short low ones and a long high one as the gates open, and the soundtrack comes in at its race theme. The toggle is a setting for the browser (`bk-games:bk-derby:countdown`), and each race stores the countdown it ran with.
 - Up to ten tickets per race, of the seven types below. Each ticket stakes 100 to 6,000 points, and the slip's total must fit the balance. A slip that breaks a rule is refused whole.
 - Fixed multipliers. Each multiplier is the inverse of the ticket's chance in an evenly matched field, times a 90% payout rate. It is stored on the ticket as an integer numerator and denominator, and payouts use integer math.
 - Practice races, which cost nothing and are not recorded.
-- Recent race history, per-horse records, and ticket history on the race screen; the device keeps the latest 50 races.
+- Recent race history, per-horse records, and ticket history on the race screen; the device keeps the latest 50 races. Tapping a past race shows its finish again: each horse's time and its gap to the horse just ahead.
 - No spoilers: the payout, the ticket results, and the race's place in history appear only once the race finishes on screen, including after a reload mid-race.
 
 | Ticket | Picks | Wins when | Multiplier with six horses |
@@ -188,7 +191,7 @@ A start, step by step:
 2. **Tickets.** `startRacingLocalRace` checks the request shape, returns the earlier race if this `commandId` already started one (and refuses the id if the tickets differ), then checks the slip's total against the balance and each ticket's stake limits, in the same order as the server. A slip that breaks a rule changes nothing.
 3. **Seed.** Only after the tickets are fixed does the engine draw a random seed (`crypto.getRandomValues`). It runs `packages/shared/src/racing-simulation.ts` and keeps the first seed whose race finishes inside 50 seconds, drawing at most eight. If none does, the race is cancelled and every stake is refunded.
 4. **Settlement.** The engine debits the stakes, marks each ticket won or lost with the rules in `packages/shared/src/racing-tickets.ts`, credits the payouts, and records the race. The store writes this new state once, so a start happens completely or not at all. The race's `finishedAt` is the moment its last horse crosses the line on screen.
-5. **Replay.** The race screen rebuilds the same simulation timeline from the seed and plays it on a 100 ms clock: the ten-second countdown, then the race.
+5. **Replay.** The race screen rebuilds the same simulation timeline from the seed and plays it on a 100 ms clock: the countdown the race was started with, ten seconds or three, then the race.
 6. **Result.** The screen holds the result back until the race finishes on screen. The balance it shows leaves out the pending payout, the race's tickets stay pending, and race history leaves the race out until its `finishedAt`. A reload mid-race resumes the replay instead of showing the result.
 
 Practice races use the same simulation with a seed drawn in the browser. They touch no points and are not recorded.
@@ -240,9 +243,9 @@ The server wallet and ledger in `packages/db` keep their stricter rules (one dat
 
 The app is an installable PWA. `apps/web/src/app/manifest.ts` describes it, and `apps/web/public/sw.js` caches it:
 
-- The lobby, BK Derby, BK Underground, blackjack, and baccarat pages are cached at install together with every `/_next` file they reference, plus the racing art and audio, the 52 card faces, and the fighters' flags. A page is stored only once its files are cached, so a cached page always opens offline.
+- The lobby, BK Derby, and BK Underground pages are cached at install together with every `/_next` file they reference, plus the racing art and audio and the fighters' flags. A page is stored only once its files are cached, so a cached page always opens offline. An install-time page must answer 200, so the hidden card tables, which redirect, and their card faces are left out.
 - Page loads try the network first and fall back to the cache after three seconds or on failure. An uncached page redirects to the lobby offline.
-- The app registers the worker as `/sw.js?v=<build>`, with a version that changes on every build, so each deploy installs a fresh cache. Racing art, audio, card faces, and flags live in a separate cache and are revalidated with conditional requests rather than downloaded again.
+- The app registers the worker as `/sw.js?v=<build>`, with a version that changes on every build, so each deploy installs a fresh cache. Racing art, audio, and flags live in a separate cache and are revalidated with conditional requests rather than downloaded again.
 - Audio byte ranges are served from the cached file, which Safari needs to play the race music offline.
 - The lobby shows an Install app button where the browser offers an install prompt, and the Share-menu steps on iPhone Safari.
 

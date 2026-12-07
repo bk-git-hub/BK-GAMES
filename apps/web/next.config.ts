@@ -11,8 +11,15 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
   // BK Derby needs no account: points live on the device, so sign-in is
   // hidden. The auth routes stay in place for the dormant server features.
+  // Blackjack and baccarat are hidden for now: the lobby leaves them out and
+  // their tables send players back to it. Their code stays in place, and
+  // public/sw.js leaves their pages out of the offline cache.
   async redirects() {
-    return [{ source: "/auth", destination: "/", permanent: false }];
+    return [
+      { source: "/auth", destination: "/", permanent: false },
+      { source: "/blackjack", destination: "/", permanent: false },
+      { source: "/baccarat", destination: "/", permanent: false },
+    ];
   },
 };
 

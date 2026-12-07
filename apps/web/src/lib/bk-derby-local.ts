@@ -7,6 +7,7 @@ import {
   listRacingLocalBets,
   listRacingLocalRaces,
   startRacingLocalRace,
+  type RacingLocalCountdown,
 } from "@bk-games/shared/src/racing-local";
 import type {
   RacingSoloBetsResponse,
@@ -51,9 +52,11 @@ export async function claimLocalDerbyDailyReward() {
 }
 
 // Throws a RacingLocalError carrying the HTTP API's error code when the slip
-// is refused.
+// is refused. The countdown is the standard ten seconds unless the player
+// picked the quick one.
 export async function startLocalDerbyRace(
   request: RacingSoloStartRequest,
+  options: { countdown?: RacingLocalCountdown } = {},
 ): Promise<RacingSoloStartResponse> {
   return updateDeviceState((device) => {
     const racing = getDeviceRacingState(device);
@@ -61,6 +64,7 @@ export async function startLocalDerbyRace(
       nowMs: Date.now(),
       createSeed: () => createRandomHex(32),
       createRaceId: () => `local-${createRandomHex(16)}`,
+      countdown: options.countdown,
     });
 
     return {

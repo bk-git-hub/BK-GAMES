@@ -342,12 +342,46 @@ Problem:
 
 Correction:
 
-- The on-device countdown is now ten seconds, shown on the track, and the 14-second intro plays at 1.4x over it with its pitch kept. The race theme still lands on the start, and the race plays at normal speed.
+- The on-device countdown is now ten seconds, shown on the track, and the soundtrack plays at 1.4x with its pitch kept: the 14-second intro fills the countdown, the race theme still lands on the start, and the race keeps the same tempo.
 - On a phone the board waits until the last horse is in, and the status bar shows the first three finishers meanwhile. On every screen the board now belongs to the race on screen: it stays through the result and is gone before the next race.
 
 Lesson:
 
 - A solo flow inherits timings that a shared schedule used to hide, like a soundtrack lead that ran under the betting countdown. Walking every phase at phone size catches what a desktop check misses.
+
+### Blackjack And Baccarat Hidden (2026-12-07)
+
+Problem:
+
+- Played on the device, blackjack and baccarat held attention less than BK Derby, yet the lobby billed all three games equally.
+
+Correction:
+
+- The lobby lists only BK Derby: the two tables are marked `hidden` in `apps/web/src/app/_home/game-list.tsx`, and the lobby's loading skeleton draws one card.
+- `apps/web/next.config.ts` redirects `/blackjack` and `/baccarat` to the lobby, as it does `/auth`.
+- `apps/web/public/sw.js` no longer caches their pages or the 52 card faces at install.
+- The tables, their engines and tests, and the dormant server versions stay in the code. A blackjack bet left down, or a hand left waiting on a decision, stays on the device until the table returns; baccarat settles each round inside its command, so it holds no points.
+
+Lesson:
+
+- A page the service worker caches at install must answer 200: once a page redirects, every new install fails. Hiding a page means taking it out of `SHELL_PAGES` as well.
+
+### BK Derby Quick Start (2026-12-07)
+
+Problem:
+
+- The ten-second countdown carries the soundtrack's intro, but it also makes every race wait ten seconds, which a player starting race after race may not want.
+- The whole soundtrack played at 1.4x, the intro's pace, so the race theme ran faster than it needed to once the gates opened.
+
+Correction:
+
+- A Countdown toggle by the start button picks ten seconds or three. The choice is a setting for the browser, in its own storage key (`bk-games:bk-derby:countdown`), apart from the device document.
+- The on-device engine takes the countdown as a start option, not as part of the HTTP start request, and each race stores the `prestartMs` it was started with. The race screen reads the countdown from the race, so a reload mid-countdown, a retried start, and races from before the toggle all replay the way they started.
+- The quick countdown sounds start beeps made with Web Audio, three short low ones and a long high one as the gates open, and the soundtrack comes in at its race theme. Over the ten-second countdown the intro still plays at 1.4x so the theme lands on the start; from the start the soundtrack plays at 1.2x.
+
+Lesson:
+
+- Keep the timing a replay depends on with the race, not in a screen constant: then a new option, or a new default, never misreads the races already stored.
 
 ## Current Public Status
 
@@ -359,7 +393,7 @@ Ready to show as portfolio material:
 - Wallet ledger documentation
 - Horse racing backend and APIs (dormant server version)
 - On-device BK Derby as an installable, offline PWA
-- On-device blackjack and baccarat with the server's rules, table screens, and pacing, sharing one device wallet
+- On-device blackjack and baccarat with the server's rules, table screens, and pacing, sharing one device wallet (hidden from players since 2026-12-07)
 
 Still worth improving:
 

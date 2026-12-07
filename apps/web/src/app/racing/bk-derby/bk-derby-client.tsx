@@ -4,6 +4,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -11,10 +12,12 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Home } from "lucide-react";
+import { ArrowLeft, ChevronRight, Home, X } from "lucide-react";
 import {
+  RACING_LOCAL_COUNTDOWN_MS,
   RacingLocalError,
   getRacingLocalDate,
+  type RacingLocalCountdown,
 } from "@bk-games/shared/src/racing-local";
 import type {
   RacingSoloConfig,
@@ -60,6 +63,11 @@ import {
   type SoloRaceTick,
   type SoloSlipTicket,
 } from "./solo-race";
+import {
+  saveCountdownPreference,
+  useCountdownPreference,
+} from "./countdown-preference";
+import { primeStartBeeps, scheduleStartBeeps } from "./start-beeps";
 import styles from "./page.module.css";
 
 type AssetHorse = {
@@ -199,6 +207,8 @@ type DerbyRaceView = {
 };
 
 type DerbyTrackView = {
+  // How long the race's countdown runs; null while the lineup waits.
+  countdownMs: number | null;
   phase: DerbyTrackPhase;
   race: DerbyRaceView;
   // On this browser's clock; null while the lineup waits.
@@ -230,14 +240,15 @@ const activeClockMs = 100;
 const idleClockMs = 1_000;
 const raceHistoryLimit = 8;
 const betHistoryLimit = 20;
-// The countdown from the start button to the gates opening; the on-device
-// engine's prestartMs (packages/shared/src/racing-local.ts) matches it.
-const startCountdownWindowMs = 10_000;
+// How long START stays on the track once the gates open.
 const startCountdownHoldMs = 1_400;
-// The soundtrack's intro runs 14 seconds before the race theme. It plays
-// faster over the countdown so the theme still lands on the start.
+// The soundtrack's intro runs 14 seconds before the race theme. Over the
+// standard countdown it plays at 1.4x, so the theme lands on the start. The
+// quick countdown has start beeps instead, and the soundtrack comes in at the
+// theme. Either way the race plays at 1.2x.
 const raceBgmLeadMs = 14_000;
-const raceBgmIntroRate = raceBgmLeadMs / startCountdownWindowMs;
+const raceBgmIntroRate = raceBgmLeadMs / RACING_LOCAL_COUNTDOWN_MS.standard;
+const raceBgmRaceRate = 1.2;
 const raceBgmSyncDriftSeconds = 0.7;
 const raceBgmVolume = 0.58;
 const raceBgmSrc = "/racing/audio/william-tell-overture-remix.mp3";
@@ -263,6 +274,22 @@ const startLaneTops = [
 const defaultRacingBetType: RacingBetType = "WIN";
 const estimatedRacingPayoutRate = 0.9;
 const quickStakeAmounts = [100, 500, 1_000, 5_000] as const;
+const countdownOptions: {
+  countdown: RacingLocalCountdown;
+  detail: string;
+  label: string;
+}[] = [
+  {
+    countdown: "standard",
+    detail: "기본",
+    label: `${RACING_LOCAL_COUNTDOWN_MS.standard / 1_000}초`,
+  },
+  {
+    countdown: "quick",
+    detail: "빠른 출발",
+    label: `${RACING_LOCAL_COUNTDOWN_MS.quick / 1_000}초`,
+  },
+];
 const idleRaceHistory: RaceHistoryViewState = {
   errorMessage: null,
   races: [],
@@ -422,6 +449,7 @@ export function BkDerbyClient() {
   const [betAmount, setBetAmount] = useState("100");
   const [betFeedback, setBetFeedback] = useState<BetFeedback | null>(null);
   const [slip, setSlip] = useState<SoloSlipTicket[]>([]);
+  const countdown = useCountdownPreference();
   const bgmRef = useRef<HTMLAudioElement | null>(null);
   const bgmRaceIdRef = useRef<string | null>(null);
   const bgmTargetSecondsRef = useRef<number | null>(null);
@@ -588,7 +616,13 @@ export function BkDerbyClient() {
     clockMs,
     shouldRaceBgmPlay,
   );
-  const raceBgmPlaybackRate = getRaceBgmPlaybackRate(trackView, clockMs);
+  const raceBgmRate = getRaceBgmRate(trackView, clockMs);
+  // Kept through the run, so the last beep is not cut as the gates open.
+  const startBeepsAtMs =
+    isQuickCountdown(trackView) &&
+    (trackView.phase === "LOCKING_BETS" || trackView.phase === "RUNNING")
+      ? trackView.startMs
+      : null;
   const bgmButtonLabel = isBgmPlaying
     ? "BGM playing"
     : isBgmBlocked
@@ -605,15 +639,6 @@ export function BkDerbyClient() {
     bgmShouldPlayRef.current = shouldRaceBgmPlay;
   }, [shouldRaceBgmPlay]);
 
-  // Before the effect that starts playback, so the intro starts at its rate.
-  useEffect(() => {
-    const audio = bgmRef.current;
-
-    if (audio) {
-      audio.playbackRate = raceBgmPlaybackRate;
-    }
-  }, [raceBgmPlaybackRate]);
-
   useEffect(() => {
     const audio = bgmRef.current;
 
@@ -621,7 +646,7 @@ export function BkDerbyClient() {
       return;
     }
 
-    // Keep the faster intro at its own pitch.
+    // Faster, at the track's own pitch.
     audio.preservesPitch = true;
 
     const handlePlay = () => {
@@ -641,6 +666,27 @@ export function BkDerbyClient() {
       audio.removeEventListener("ended", handlePause);
     };
   }, []);
+
+  useEffect(() => {
+    const audio = bgmRef.current;
+
+    if (!audio) {
+      return;
+    }
+
+    // The default rate survives a reload of the media, which resets
+    // playbackRate to it.
+    audio.defaultPlaybackRate = raceBgmRate;
+    audio.playbackRate = raceBgmRate;
+  }, [raceBgmRate]);
+
+  useEffect(() => {
+    if (startBeepsAtMs === null) {
+      return;
+    }
+
+    return scheduleStartBeeps(startBeepsAtMs);
+  }, [startBeepsAtMs]);
 
   useEffect(() => {
     const audio = bgmRef.current;
@@ -922,8 +968,12 @@ export function BkDerbyClient() {
 
     primeRaceBgm();
 
+    if (countdown === "quick") {
+      primeStartBeeps();
+    }
+
     if (!hasWallet || slip.length === 0) {
-      const outcome = solo.startPracticeRace();
+      const outcome = solo.startPracticeRace(countdown);
 
       if (outcome.ok) {
         setBetFeedback(null);
@@ -944,7 +994,7 @@ export function BkDerbyClient() {
       tone: "pending",
     });
 
-    const outcome = await solo.startPointsRace(slip);
+    const outcome = await solo.startPointsRace(slip, countdown);
 
     if (!outcome.ok) {
       showFeedback({
@@ -1199,6 +1249,7 @@ export function BkDerbyClient() {
                 dailyRewardAmount={solo.dailyReward?.amount ?? null}
                 amount={betAmount}
                 availableBetTypes={availableBetTypeConfigs}
+                countdown={countdown}
                 entries={bettingHorses}
                 feedback={visibleFeedback}
                 feedbackHint={feedbackHint}
@@ -1213,6 +1264,7 @@ export function BkDerbyClient() {
                 onAmountChange={handleBetAmountChange}
                 onClearSelections={handleClearSelections}
                 onClearSlip={handleClearSlip}
+                onCountdownChange={saveCountdownPreference}
                 onRemoveTicket={handleRemoveTicket}
                 onClaimDailyReward={() => {
                   void handleClaimDailyReward();
@@ -1310,6 +1362,7 @@ function RacingBettingPanel({
   canClaimDailyReward,
   dailyRewardAmount,
   availableBetTypes,
+  countdown,
   entries,
   feedback,
   feedbackHint,
@@ -1324,6 +1377,7 @@ function RacingBettingPanel({
   onAmountChange,
   onClearSelections,
   onClearSlip,
+  onCountdownChange,
   onRemoveTicket,
   onClaimDailyReward,
   onSelectBetType,
@@ -1346,6 +1400,7 @@ function RacingBettingPanel({
   canClaimDailyReward: boolean;
   dailyRewardAmount: string | null;
   availableBetTypes: RacingBetTypeConfig[];
+  countdown: RacingLocalCountdown;
   entries: BetHorseOption[];
   feedback: BetFeedback | null;
   feedbackHint: string;
@@ -1360,6 +1415,7 @@ function RacingBettingPanel({
   onAmountChange: (amount: string) => void;
   onClearSelections: () => void;
   onClearSlip: () => void;
+  onCountdownChange: (countdown: RacingLocalCountdown) => void;
   onRemoveTicket: (ticketId: string) => void;
   onClaimDailyReward: () => void;
   onSelectBetType: (betType: RacingBetType) => void;
@@ -1377,6 +1433,7 @@ function RacingBettingPanel({
   timerText: string;
   walletBalance: number | null;
 }) {
+  const countdownLabelId = useId();
   const activeConfig = getRacingBetTypeConfig(selectedBetType);
   const canEditSlip = hasWallet && !isStartPending;
   const amountValue = parsePointAmountText(amount);
@@ -1651,6 +1708,28 @@ function RacingBettingPanel({
 
       </div>
 
+      <div className={styles.countdownToggle}>
+        <span id={countdownLabelId}>Countdown</span>
+        <div aria-labelledby={countdownLabelId} role="group">
+          {countdownOptions.map((option) => (
+            <button
+              aria-pressed={option.countdown === countdown}
+              className={
+                option.countdown === countdown
+                  ? styles.countdownOptionActive
+                  : undefined
+              }
+              key={option.countdown}
+              onClick={() => onCountdownChange(option.countdown)}
+              type="button"
+            >
+              <strong>{option.label}</strong>{" "}
+              <span>{option.detail}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       <button
         className={`${styles.raceStartButton} ${
           slip.length === 0 ? styles.raceStartButtonPractice : ""
@@ -1883,6 +1962,10 @@ function RaceHistoryList({
   history: RaceHistoryViewState;
   title: string;
 }) {
+  const [selectedRaceId, setSelectedRaceId] = useState<string | null>(null);
+  const selectedRace =
+    history.races.find((race) => race.raceId === selectedRaceId) ?? null;
+
   return (
     <section className={styles.raceHistoryList} aria-label="Race history">
       <div className={styles.raceHistoryHeader}>
@@ -1905,24 +1988,38 @@ function RaceHistoryList({
             });
 
             return (
-              <li className={styles.raceHistoryItem} key={race.raceId}>
-                <span className={styles.raceHistoryRaceNo}>{raceLabel}</span>
-                <div
-                  className={styles.raceHistoryResultChips}
-                  aria-label={`${raceLabel} result order`}
+              <li key={race.raceId}>
+                <button
+                  aria-haspopup="dialog"
+                  aria-label={`${raceLabel} 결과 자세히 보기: ${orderedEntries
+                    .map(
+                      (entry) =>
+                        `${formatKoreanRank(entry.finalRank)} ${entry.number}번`,
+                    )
+                    .join(", ")}`}
+                  className={styles.raceHistoryItem}
+                  onClick={() => setSelectedRaceId(race.raceId)}
+                  type="button"
                 >
-                  {orderedEntries.map((entry) => (
-                    <span
-                      className={`${styles.raceHistoryHorseChip} ${
-                        styles[getHistoryHorseColor(entry.number)]
-                      }`}
-                      key={entry.raceEntryId}
-                      title={`${formatKoreanRank(entry.finalRank)} ${entry.number}번`}
-                    >
-                      {entry.number}
-                    </span>
-                  ))}
-                </div>
+                  <span className={styles.raceHistoryRaceNo}>{raceLabel}</span>
+                  <span className={styles.raceHistoryResultChips}>
+                    {orderedEntries.map((entry) => (
+                      <span
+                        className={`${styles.raceHistoryHorseChip} ${
+                          styles[getHistoryHorseColor(entry.number)]
+                        }`}
+                        key={entry.raceEntryId}
+                        title={`${formatKoreanRank(entry.finalRank)} ${entry.number}번`}
+                      >
+                        {entry.number}
+                      </span>
+                    ))}
+                  </span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={styles.raceHistoryOpen}
+                  />
+                </button>
               </li>
             );
           })}
@@ -1934,7 +2031,110 @@ function RaceHistoryList({
             : (history.errorMessage ?? emptyText)}
         </p>
       )}
+
+      <RaceDetailDialog
+        onClose={() => setSelectedRaceId(null)}
+        race={selectedRace}
+      />
     </section>
+  );
+}
+
+// One past race's finish: each horse's time and how far it was behind the
+// horse just ahead. Opened from the race history; Escape, the close button,
+// and a click outside the panel close it.
+function RaceDetailDialog({
+  onClose,
+  race,
+}: {
+  onClose: () => void;
+  race: RacingSettledRaceSnapshot | null;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+
+    if (!dialog) {
+      return;
+    }
+
+    if (race && !dialog.open) {
+      dialog.showModal();
+    } else if (!race && dialog.open) {
+      dialog.close();
+    }
+  }, [race]);
+
+  const rows = race ? buildRaceDetailRows(race) : [];
+
+  return (
+    <dialog
+      aria-labelledby={titleId}
+      className={styles.raceDetailDialog}
+      onClick={(event) => {
+        // The panel fills the dialog, so a click on the dialog itself landed
+        // on the backdrop.
+        if (event.target === event.currentTarget) {
+          event.currentTarget.close();
+        }
+      }}
+      onClose={onClose}
+      ref={dialogRef}
+    >
+      {race ? (
+        <div className={styles.raceDetailPanel}>
+          <div className={styles.raceDetailHeader}>
+            <div>
+              <span>Race result</span>
+              <strong id={titleId}>
+                {getRaceLabel({
+                  isPractice: isPracticeRaceId(race.raceId),
+                  raceNo: race.raceNo,
+                })}
+              </strong>
+              {race.startedAt ? (
+                <small>출발 {formatTicketTime(race.startedAt)}</small>
+              ) : null}
+            </div>
+            <button
+              aria-label="닫기"
+              className={styles.raceDetailClose}
+              onClick={() => dialogRef.current?.close()}
+              type="button"
+            >
+              <X aria-hidden="true" />
+            </button>
+          </div>
+
+          <div aria-hidden="true" className={styles.raceDetailColumns}>
+            <span>순위</span>
+            <span>말</span>
+            <span>기록</span>
+            <span>차이</span>
+          </div>
+          <ol className={styles.raceDetailRows}>
+            {rows.map((row) => (
+              <li key={row.raceEntryId}>
+                <HorseRecordRankBadge rank={row.rank} />
+                <span className={styles.raceDetailHorse}>
+                  <span className={`${styles.badge} ${styles[row.color]}`}>
+                    {row.number}
+                  </span>
+                  <span>{row.name}</span>
+                </span>
+                <span>{row.timeLabel}</span>
+                <span className={styles.raceDetailGap}>{row.gapLabel}</span>
+              </li>
+            ))}
+          </ol>
+          <p className={styles.raceDetailNote}>
+            차이는 바로 앞에 들어온 말과의 간격입니다.
+          </p>
+        </div>
+      ) : null}
+    </dialog>
   );
 }
 
@@ -2084,42 +2284,51 @@ function useSoloRacing() {
     setClockMs(nowMs);
   }, []);
 
-  const startPracticeRace = useCallback((): StartRaceOutcome => {
-    if (!config || horses.length === 0) {
-      return {
-        ok: false,
-        code: "RACING_UNAVAILABLE",
-        message: "경주 정보를 아직 불러오지 못했습니다.",
-      };
-    }
+  const startPracticeRace = useCallback(
+    (countdown: RacingLocalCountdown): StartRaceOutcome => {
+      if (!config || horses.length === 0) {
+        return {
+          ok: false,
+          code: "RACING_UNAVAILABLE",
+          message: "경주 정보를 아직 불러오지 못했습니다.",
+        };
+      }
 
-    const nowMs = Date.now();
-    const run = createPracticeRun({
-      createSeed: () => createRandomHex(32),
-      distanceM: config.raceDistanceM,
-      lineup: createLineupEntries(horses),
-      nowMs,
-      raceNo: nextPracticeNo,
-      simulation: config.simulation,
-    });
+      const nowMs = Date.now();
+      const run = createPracticeRun({
+        createSeed: () => createRandomHex(32),
+        distanceM: config.raceDistanceM,
+        lineup: createLineupEntries(horses),
+        nowMs,
+        raceNo: nextPracticeNo,
+        simulation: {
+          ...config.simulation,
+          prestartMs: RACING_LOCAL_COUNTDOWN_MS[countdown],
+        },
+      });
 
-    if (!run) {
-      return {
-        ok: false,
-        code: "UNKNOWN_ERROR",
-        message: "연습 경주를 준비하지 못했습니다. 다시 시도해 주세요.",
-      };
-    }
+      if (!run) {
+        return {
+          ok: false,
+          code: "UNKNOWN_ERROR",
+          message: "연습 경주를 준비하지 못했습니다. 다시 시도해 주세요.",
+        };
+      }
 
-    showRun(run, nowMs);
-    setPracticeRuns((current) => [...current, run].slice(-raceHistoryLimit));
-    setNextPracticeNo((current) => current + 1);
+      showRun(run, nowMs);
+      setPracticeRuns((current) => [...current, run].slice(-raceHistoryLimit));
+      setNextPracticeNo((current) => current + 1);
 
-    return { ok: true, kind: "practice" };
-  }, [config, horses, nextPracticeNo, showRun]);
+      return { ok: true, kind: "practice" };
+    },
+    [config, horses, nextPracticeNo, showRun],
+  );
 
   const startPointsRace = useCallback(
-    async (slip: SoloSlipTicket[]): Promise<StartRaceOutcome> => {
+    async (
+      slip: SoloSlipTicket[],
+      countdown: RacingLocalCountdown,
+    ): Promise<StartRaceOutcome> => {
       const fingerprint = getSlipFingerprint(slip);
       const pendingStart = pendingStartRef.current;
       // Retrying the same slip reuses its command id, so a start that already
@@ -2133,10 +2342,10 @@ function useSoloRacing() {
       setIsStartPending(true);
 
       try {
-        const response = await startLocalDerbyRace({
-          commandId,
-          tickets: toStartTicketRequests(slip),
-        });
+        const response = await startLocalDerbyRace(
+          { commandId, tickets: toStartTicketRequests(slip) },
+          { countdown },
+        );
         const receivedAtMs = Date.now();
 
         pendingStartRef.current = null;
@@ -2383,6 +2592,7 @@ function buildTrackView(input: {
 
   if (!run || !runPhase || runPhase === "DONE" || !input.visibleRunEntries) {
     return {
+      countdownMs: null,
       phase: "BETTING",
       race: {
         entries: input.lineup,
@@ -2395,6 +2605,7 @@ function buildTrackView(input: {
   }
 
   return {
+    countdownMs: run.timeline.startMs - run.timeline.countdownStartMs,
     phase:
       runPhase === "COUNTDOWN"
         ? "LOCKING_BETS"
@@ -3317,6 +3528,7 @@ function getStartCountdownOverlay(
 ): StartCountdownOverlay | null {
   if (
     view.startMs === null ||
+    view.countdownMs === null ||
     (view.phase !== "LOCKING_BETS" && view.phase !== "RUNNING")
   ) {
     return null;
@@ -3324,10 +3536,7 @@ function getStartCountdownOverlay(
 
   const remainingMs = view.startMs - nowMs;
 
-  if (
-    remainingMs > startCountdownWindowMs ||
-    remainingMs < -startCountdownHoldMs
-  ) {
+  if (remainingMs > view.countdownMs || remainingMs < -startCountdownHoldMs) {
     return null;
   }
 
@@ -3357,18 +3566,26 @@ function shouldPlayRaceBgm(view: DerbyTrackView, nowMs: number) {
     return true;
   }
 
-  if (view.phase !== "LOCKING_BETS") {
+  // The quick countdown has start beeps instead of the intro.
+  if (view.phase !== "LOCKING_BETS" || isQuickCountdown(view)) {
     return false;
   }
 
   const remainingMs = view.startMs - nowMs;
 
-  return remainingMs <= startCountdownWindowMs && remainingMs >= 0;
+  return remainingMs <= RACING_LOCAL_COUNTDOWN_MS.standard && remainingMs >= 0;
 }
 
-// Where the soundtrack should be. The whole intro plays over the countdown at
-// raceBgmIntroRate, so the race theme always lands on the start, and the race
-// runs at normal speed from there.
+// A countdown shorter than the standard one, with start beeps.
+function isQuickCountdown(view: DerbyTrackView) {
+  return (
+    view.countdownMs !== null &&
+    view.countdownMs < RACING_LOCAL_COUNTDOWN_MS.standard
+  );
+}
+
+// Where the soundtrack should be: the race theme lands on the start, after
+// the intro at raceBgmIntroRate, and the race plays at raceBgmRaceRate.
 function getRaceBgmTargetSeconds(
   view: DerbyTrackView,
   nowMs: number,
@@ -3379,19 +3596,15 @@ function getRaceBgmTargetSeconds(
   }
 
   const sinceStartMs = nowMs - view.startMs;
+  const rate = sinceStartMs < 0 ? raceBgmIntroRate : raceBgmRaceRate;
 
-  if (sinceStartMs < 0) {
-    return Math.max(
-      0,
-      ((startCountdownWindowMs + sinceStartMs) * raceBgmIntroRate) / 1_000,
-    );
-  }
-
-  return (raceBgmLeadMs + sinceStartMs) / 1_000;
+  return Math.max(0, (raceBgmLeadMs + sinceStartMs * rate) / 1_000);
 }
 
-function getRaceBgmPlaybackRate(view: DerbyTrackView, nowMs: number) {
-  return view.startMs !== null && nowMs < view.startMs ? raceBgmIntroRate : 1;
+function getRaceBgmRate(view: DerbyTrackView, nowMs: number) {
+  return view.startMs !== null && nowMs < view.startMs
+    ? raceBgmIntroRate
+    : raceBgmRaceRate;
 }
 
 function syncRaceBgmPlaybackTime(
@@ -3477,7 +3690,55 @@ function formatFinishTime(finishedAtMs: number | null) {
     return "--.--s";
   }
 
-  return `${(finishedAtMs / 1000).toFixed(2)}s`;
+  return formatCentiseconds(toCentiseconds(finishedAtMs));
+}
+
+type RaceDetailRow = {
+  color: AssetHorse["color"];
+  gapLabel: string;
+  name: string;
+  number: number;
+  raceEntryId: string;
+  rank: number;
+  timeLabel: string;
+};
+
+// The finish order with each horse's time and its gap to the horse just
+// ahead. Gaps are taken between the rounded times, so they always match the
+// times shown beside them.
+function buildRaceDetailRows(race: RacingSettledRaceSnapshot): RaceDetailRow[] {
+  const ordered = [...race.entries].sort(
+    (left, right) =>
+      left.finalRank - right.finalRank ||
+      left.finishedAtMs - right.finishedAtMs,
+  );
+
+  return ordered.map((entry, index) => {
+    const previous = ordered[index - 1];
+    const centiseconds = toCentiseconds(entry.finishedAtMs);
+
+    return {
+      color: getHistoryHorseColor(entry.number),
+      gapLabel: previous
+        ? `+${formatCentiseconds(
+            centiseconds - toCentiseconds(previous.finishedAtMs),
+          )}`
+        : "—",
+      name: entry.name,
+      number: entry.number,
+      raceEntryId: entry.raceEntryId,
+      rank: entry.finalRank,
+      timeLabel: formatCentiseconds(centiseconds),
+    };
+  });
+}
+
+function toCentiseconds(ms: number) {
+  return Math.round(ms / 10);
+}
+
+function formatCentiseconds(centiseconds: number) {
+  return `${(centiseconds / 100).toFixed(2)}s`;
 }
 
 function clamp(value: number, min: number, max: number) {

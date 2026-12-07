@@ -2,7 +2,7 @@
 
 이 문서는 BK Games 배포 직전에 확인할 값을 정리한다.
 
-배포 대상은 BK Derby, BK Underground, 블랙잭, 바카라 네 게임이다. 네 게임 모두 가입 없는 싱글플레이이며 기기(브라우저) 안에서 정산하고, 지갑 하나를 함께 쓰며, 설치형 PWA로 오프라인에서도 돈다. 그래서 **환경변수도 DB도 없이 Vercel 정적 배포 하나로 충분하다.** DB 클라이언트와 Better Auth는 처음 쓸 때 만들어지므로 `DATABASE_URL`, `BETTER_AUTH_SECRET`이 없어도 빌드된다. 모든 배포(미리보기 포함)가 그대로 네 게임을 서빙한다.
+배포 대상은 BK Derby, BK Underground, 블랙잭, 바카라 네 게임이다. 네 게임 모두 가입 없는 싱글플레이이며 기기(브라우저) 안에서 정산하고, 지갑 하나를 함께 쓰며, 설치형 PWA로 오프라인에서도 돈다. 그래서 **환경변수도 DB도 없이 Vercel 정적 배포 하나로 충분하다.** DB 클라이언트와 Better Auth는 처음 쓸 때 만들어지므로 `DATABASE_URL`, `BETTER_AUTH_SECRET`이 없어도 빌드된다. 모든 배포(미리보기 포함)가 같은 게임을 서빙한다. 지금은 블랙잭과 바카라를 숨겨 두어서 플레이어에게는 BK Derby와 BK Underground만 보인다(`/blackjack`, `/baccarat`은 로비로 리다이렉트).
 
 아래 1~4절의 환경변수, function region, DB 초기화는 휴면 서버 기능(Better Auth 계정, 서버 지갑, `/api/racing/solo` route handler)을 다시 켤 때만 필요하다. 블랙잭/바카라의 서버 버전은 기본값으로 꺼져 있으며, 켤 때만 game-server를 배포한다(5절). 기기 버전은 game-server 없이 돈다.
 
@@ -96,17 +96,15 @@ migration은 꺼져 있는 블랙잭/바카라 서버 버전의 테이블도 함
 ```text
 1. / shows "Player points" and the daily reward; claiming adds 1,000 points
 2. /racing/bk-derby shows the lineup; an empty slip runs a practice race
-3. a start with tickets counts down for 10 seconds, runs the race, and adds the payout to the balance only after the last horse finishes
+3. a start with tickets counts down for 10 seconds (3 seconds with start beeps when the Countdown toggle is on 3초), runs the race, and adds the payout to the balance only after the last horse finishes
 4. reloading mid-race resumes the replay without showing the result early
 5. /manifest.webmanifest loads, and the browser offers to install the app (Chrome: Install app button or menu; iPhone Safari: Share → Add to Home Screen)
 6. after the first visit, turning the network off and reopening /racing/bk-derby still opens the game and runs a race
-7. / lists BK Derby, BK Underground, Blackjack, and Baccarat; the balance on / is the same on every game screen
-8. /blackjack: take a seat, place a bet, press Deal; the cards come out one by one and the result review appears after the dealer plays
-9. /baccarat: placing a Player bet reveals the cards one by one and settles the bet; Deal without bet plays a round with no bet
-10. offline, /blackjack and /baccarat still open and play, and the blackjack cards show their faces
-11. /underground: pick a winner in one or more bouts and start the night; each result, the slip's outcome, and the payout appear only as the bouts finish on screen, and the skip button shows every result at once
-12. offline, /underground still opens and plays a night, with a flag beside every fighter's name
-13. /auth redirects to /, and /api/admin/blackjack/tables/main/pause returns 404 (the card games' server side stays off)
+7. / lists only BK Derby and BK Underground while blackjack and baccarat are hidden; the balance on / matches the race screen and the BK Underground screen
+8. /blackjack and /baccarat redirect to /, online and offline
+9. /underground: pick a winner in one or more bouts and start the night; each result, the slip's outcome, and the payout appear only as the bouts finish on screen, and the skip button shows every result at once
+10. offline, /underground still opens and plays a night, with a flag beside every fighter's name
+11. /auth redirects to /, and /api/admin/blackjack/tables/main/pause returns 404 (the card games' server side stays off)
 ```
 
 휴면 서버 기능을 켰다면 추가로 `/api/racing/solo`가 게스트에게 `viewer: null`을 돌려주고, 로그인한 사용자에게도 user id나 email을 담지 않는지 확인한다.

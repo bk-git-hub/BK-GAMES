@@ -7,6 +7,7 @@ import type {
   RacingSoloConfig,
   RacingSoloErrorCode,
   RacingSoloRaceSnapshot,
+  RacingSoloSimulationConfig,
   RacingSoloStartResponse,
   RacingSoloStateResponse,
   RacingSoloTicketSnapshot,
@@ -51,6 +52,16 @@ export const RACING_LOCAL_STATE_VERSION = 1;
 export const RACING_LOCAL_DAILY_REWARD_AMOUNT = "1000";
 export const RACING_LOCAL_PLAYER_NAME = "Player";
 
+// The countdown between pressing start and the gates opening. The race screen
+// plays the soundtrack's intro over the standard ten seconds, so its race
+// theme lands on the start, and sounds start beeps over the quick three.
+export const RACING_LOCAL_COUNTDOWN_MS = {
+  standard: 10_000,
+  quick: 3_000,
+} as const;
+
+export type RacingLocalCountdown = keyof typeof RACING_LOCAL_COUNTDOWN_MS;
+
 const localConfig: RacingSoloConfig = {
   fieldSize: RACING_STABLE_HORSES.length,
   raceDistanceM: 1_200,
@@ -67,9 +78,9 @@ const localConfig: RacingSoloConfig = {
     "TRIFECTA",
   ],
   simulation: {
-    // The race screen counts these ten seconds down and plays the
-    // soundtrack's intro over them, so its race theme lands on the start.
-    prestartMs: 10_000,
+    // A start uses the quick countdown only when asked to, and each race
+    // stores the countdown it was started with.
+    prestartMs: RACING_LOCAL_COUNTDOWN_MS.standard,
     runDurationMs: 50_000,
     tickIntervalMs: 100,
     roundEndDelayMs: 10_000,
@@ -120,6 +131,9 @@ export type RacingLocalStartOptions = {
   createSeed: () => string;
   // A unique id for the new race.
   createRaceId: () => string;
+  // The countdown to the gates opening; standard when left out. It only times
+  // the race, so a retried start returns the stored race with its own.
+  countdown?: RacingLocalCountdown;
 };
 
 export class RacingLocalError extends Error {
@@ -306,9 +320,28 @@ export function startRacingLocalRace(
     }),
   );
   const draw = drawRaceResult(entries, options.createSeed);
+  const simulation: RacingSoloSimulationConfig = {
+    ...localConfig.simulation,
+    prestartMs: getCountdownMs(options.countdown),
+  };
   const race = draw
-    ? buildSettledRace({ raceId, raceNo, lockedAt, entries, tickets, draw })
-    : buildCancelledRace({ raceId, raceNo, lockedAt, entries, tickets });
+    ? buildSettledRace({
+        raceId,
+        raceNo,
+        lockedAt,
+        simulation,
+        entries,
+        tickets,
+        draw,
+      })
+    : buildCancelledRace({
+        raceId,
+        raceNo,
+        lockedAt,
+        simulation,
+        entries,
+        tickets,
+      });
   const totalPayout = draw
     ? race.tickets.reduce(
         (total, ticket) => total + BigInt(ticket.payoutAmount),
@@ -572,15 +605,22 @@ function drawRaceResult(
   return null;
 }
 
+function getCountdownMs(countdown: RacingLocalCountdown | undefined) {
+  return countdown === "quick"
+    ? RACING_LOCAL_COUNTDOWN_MS.quick
+    : RACING_LOCAL_COUNTDOWN_MS.standard;
+}
+
 function buildSettledRace(input: {
   raceId: string;
   raceNo: number;
   lockedAt: string;
+  simulation: RacingSoloSimulationConfig;
   entries: RacingRaceEntrySnapshot[];
   tickets: NormalizedTicket[];
   draw: { seed: string; final: RacingSimulationFinalEntry[] };
 }): RacingSoloRaceSnapshot {
-  const { simulation } = localConfig;
+  const { simulation } = input;
   const lockedAtMs = Date.parse(input.lockedAt);
   const startedAtMs = lockedAtMs + simulation.prestartMs;
   const finalByEntryId = new Map(
@@ -656,6 +696,7 @@ function buildCancelledRace(input: {
   raceId: string;
   raceNo: number;
   lockedAt: string;
+  simulation: RacingSoloSimulationConfig;
   entries: RacingRaceEntrySnapshot[];
   tickets: NormalizedTicket[];
 }): RacingSoloRaceSnapshot {
@@ -665,7 +706,7 @@ function buildCancelledRace(input: {
     status: "CANCELLED",
     seed: null,
     distanceM: localConfig.raceDistanceM,
-    simulation: { ...localConfig.simulation },
+    simulation: { ...input.simulation },
     bettingClosesAt: input.lockedAt,
     startedAt: null,
     finishedAt: null,

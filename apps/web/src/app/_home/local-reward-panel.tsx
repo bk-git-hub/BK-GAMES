@@ -93,9 +93,9 @@ export function LocalRewardPanel() {
               </h2>
             </div>
             <p className="mt-2 max-w-3xl text-sm leading-6 font-bold text-[#d8ecff]">
-              No account needed. Your points, race tickets, and table seats
-              are saved in this browser on this device. Clearing site data
-              resets them.
+              No account needed. Your points, race tickets, and fight slips are
+              saved in this browser on this device. Clearing site data resets
+              them.
             </p>
           </div>
 
@@ -121,8 +121,8 @@ export function LocalRewardPanel() {
             {wallet ? `${formatPoints(wallet.balance)} pts` : "—"}
           </p>
           <p className="mt-3 text-sm leading-6 font-bold text-[#d8ecff]">
-            One balance for BK Derby, Blackjack, and Baccarat. Practice races
-            are always free.
+            BK Derby tickets and BK Underground slips use this balance. Practice
+            races are always free.
           </p>
         </div>
 

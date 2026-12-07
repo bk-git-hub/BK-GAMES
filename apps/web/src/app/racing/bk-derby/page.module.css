@@ -2044,7 +2044,7 @@
   color: #1f1007;
 }
 
-/* The paid tipsters, under the ticket window. Each grade has its color. */
+/* The paid tipsters, under the ticket window. */
 .tipsterPanel {
   background:
     linear-gradient(180deg, rgb(9 18 19 / 94%), rgb(5 11 12 / 96%)),
@@ -2080,7 +2080,6 @@
     rgb(255 255 255 / 3%)
   );
   border: 1px solid rgb(255 255 255 / 10%);
-  border-left: 3px solid var(--tipster-color);
   border-radius: 6px;
   display: grid;
   gap: 6px;
@@ -2088,31 +2087,12 @@
   padding: 7px 8px 8px;
 }
 
-.tipsterGold {
-  --tipster-color: #f6be37;
-}
-
-.tipsterSilver {
-  --tipster-color: #c9d3d9;
-}
-
-.tipsterBronze {
-  --tipster-color: #d98a4e;
-}
-
-/* Each tipster's profile: their picture with the grade's medal, then who
-   they are. */
+/* Each tipster's profile: their picture, then who they are. */
 .tipsterProfile {
   align-items: center;
   display: grid;
   gap: 11px;
   grid-template-columns: 52px minmax(0, 1fr);
-}
-
-.tipsterPortrait {
-  height: 52px;
-  position: relative;
-  width: 52px;
 }
 
 .tipsterAvatar,
@@ -2131,28 +2111,10 @@
 
 .tipsterAvatar {
   box-shadow:
-    0 0 0 2px var(--tipster-color),
+    0 0 0 2px rgb(255 244 196 / 72%),
     0 6px 14px rgb(0 0 0 / 34%);
-  height: 100%;
-  width: 100%;
-}
-
-.tipsterGrade {
-  align-items: center;
-  background: var(--tipster-color);
-  border: 2px solid #0c1719;
-  border-radius: 50%;
-  bottom: -4px;
-  color: #111827;
-  display: inline-flex;
-  font-size: 10px;
-  font-weight: 900;
-  height: 21px;
-  justify-content: center;
-  line-height: 1;
-  position: absolute;
-  right: -5px;
-  width: 21px;
+  height: 52px;
+  width: 52px;
 }
 
 .tipsterIdentity {
@@ -2227,7 +2189,7 @@
 }
 
 .tipsterRates span {
-  color: var(--tipster-color);
+  color: #fff4c4;
   font-size: 11px;
   font-weight: 900;
   line-height: 1.1;
@@ -2258,14 +2220,14 @@
 }
 
 .tipsterBuyButton {
-  background: var(--tipster-color);
-  border: 1px solid var(--tipster-color);
-  color: #111827;
+  background: #fff4c4;
+  border: 1px solid rgb(255 244 196 / 78%);
+  color: #14201c;
 }
 
 .tipsterBuyButton:hover:not(:disabled) {
-  background: #fff4c4;
-  border-color: #fff4c4;
+  background: #fffbe6;
+  border-color: #fffbe6;
 }
 
 .tipsterApplyButton {
@@ -2350,7 +2312,7 @@
 }
 
 .tipsterMiniAvatar {
-  box-shadow: 0 0 0 1.5px var(--tipster-color, rgb(255 255 255 / 30%));
+  box-shadow: 0 0 0 1.5px rgb(255 244 196 / 60%);
   flex: none;
   height: 20px;
   width: 20px;

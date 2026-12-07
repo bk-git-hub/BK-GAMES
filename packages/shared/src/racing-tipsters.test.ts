@@ -20,19 +20,18 @@ import {
   scoreRacingTipsters,
 } from "./racing-tipsters.js";
 
-test("three tipsters, from the dear gold grade down to bronze", () => {
+test("three tipsters, from the dearest down", () => {
   assert.deepEqual(
     RACING_TIPSTERS.map((tipster) => [
       tipster.id,
-      tipster.grade,
       tipster.price,
       tipster.winRate,
       tipster.placeRate,
     ]),
     [
-      ["granny", "GOLD", "3000", 60, 75],
-      ["excel", "SILVER", "1000", 40, 58],
-      ["dream", "BRONZE", "200", 20, 36],
+      ["granny", "3000", 60, 75],
+      ["excel", "1000", 40, 58],
+      ["dream", "200", 20, 36],
     ],
   );
   assert.equal(getRacingTipster("excel"), RACING_TIPSTERS[1]);
@@ -105,7 +104,7 @@ test("a pick's tickets win by the ticket rules", () => {
   assert.equal(dream?.races, 0);
 });
 
-test("each grade hits about as often as it promises", () => {
+test("each tipster hits about as often as they promise", () => {
   const races = 2_000;
   const wins = new Map<string, number>();
   const places = new Map<string, number>();
@@ -160,7 +159,7 @@ test("each grade hits about as often as it promises", () => {
     );
   }
 
-  // Silver beats backing the favorite; bronze does not.
+  // The manager beats backing the favorite; the regular does not.
   const favoriteRate = (100 * favoriteWins) / races;
 
   assert.ok((RACING_TIPSTERS[1]?.winRate ?? 0) > favoriteRate + 5);

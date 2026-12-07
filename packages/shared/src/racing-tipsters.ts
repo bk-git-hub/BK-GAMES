@@ -18,33 +18,34 @@ import type { RacingBetType } from "./socket-events.js";
 // first, second and third, so a player can build any ticket from it.
 //
 // Each tipster reads the race's own result, which is drawn before any pick is
-// sold, as well as their grade allows: their pick for first is the true
-// winner with the chance their grade gives, and otherwise their own read of
+// sold, as well as their skill allows: their pick for first is the true
+// winner with the chance their skill gives, and otherwise their own read of
 // the card, which is also their pick for second and third.
 //
-// - Face-reading Granny (gold) reads each horse's day and form from its face,
-//   which nobody else can see. Her first pick wins about 60% of races and
-//   finishes in the first two (a place ticket) about 75% of the time.
-// - Excel Manager Oh (silver) reads the records by distance: about 40% and
-//   58%, where the crowd's favorite manages 27% and 49%.
-// - The Dream Master (bronze) picks what he dreamt: about 20% and 36%, worse
-//   than backing the favorite, though his winners pay well.
+// - The All-in Gentleman, the dearest, reads each horse's day and form in the
+//   paddock, which nobody else can see. His first pick wins about 60% of
+//   races and finishes in the first two (a place ticket) about 75% of the
+//   time.
+// - Excel Manager Oh reads the records by distance: about 40% and 58%, where
+//   the crowd's favorite manages 27% and 49%.
+// - The Racetrack Regular, the cheapest, picks what he dreamt: about 20% and
+//   36%, worse than backing the favorite, though his winners pay well.
 //
 // A tip depends only on the card, the records before the race, the race's
 // seed and its result, so a race always gets the same tips.
 
+// Stored with every pick a device buys, so an id stays when the tipster
+// behind it changes: "granny" is the All-in Gentleman and "dream" the
+// Racetrack Regular.
 export type RacingTipsterId = "granny" | "excel" | "dream";
-
-export type RacingTipsterGrade = "GOLD" | "SILVER" | "BRONZE";
 
 export type RacingTipster = {
   id: RacingTipsterId;
   name: string;
-  grade: RacingTipsterGrade;
   // A pick for one race, in points.
   price: string;
   // How often, in percent, the pick for first wins, and finishes in the
-  // first two: the grade's long-run rates, measured over many races.
+  // first two: the tipster's long-run rates, measured over many races.
   winRate: number;
   placeRate: number;
   motto: string;
@@ -91,19 +92,17 @@ export const RACING_TIP_BET_TYPES: readonly RacingBetType[] = [
 export const RACING_TIPSTERS: readonly RacingTipster[] = [
   {
     id: "granny",
-    name: "관상 할매",
-    grade: "GOLD",
+    name: "올인 신사",
     price: "3000",
     winRate: 60,
     placeRate: 75,
-    motto: "말 관상만 오십 년이여. 우승마는 얼굴에 다 써 있어.",
-    realName: "금복순",
-    profile: "81세 · 경마장 앞 국밥집 50년째",
+    motto: "언제든 끊을 수 있습니다. 이번 경주만 보고요.",
+    realName: "전재산",
+    profile: "49세 · 남은 건 양복 한 벌",
   },
   {
     id: "excel",
     name: "엑셀 오과장",
-    grade: "SILVER",
     price: "1000",
     winRate: 40,
     placeRate: 58,
@@ -113,14 +112,13 @@ export const RACING_TIPSTERS: readonly RacingTipster[] = [
   },
   {
     id: "dream",
-    name: "개꿈 도사",
-    grade: "BRONZE",
+    name: "경마장 죽돌이",
     price: "200",
     winRate: 20,
     placeRate: 36,
     motto: "꿈은 크게, 마권은 삼쌍승.",
-    realName: "백일몽",
-    profile: "자칭 300세 · 낮잠으로 득도",
+    realName: "한방만",
+    profile: "58세 · 20년째 본전 찾는 중",
   },
 ];
 
@@ -143,29 +141,29 @@ const bandLabels = ["단거리", "중거리", "장거리"] as const;
 // The manager trusts a distance band's average as much as this many races of
 // the horse's career, so a band he has seen little of leans on the career.
 const excelBandPriorStarts = 3;
-// Granny calls a horse a long shot when the crowd gives it less than this
-// chance, about 10x odds.
+// The gentleman calls a horse a long shot when the crowd gives it less than
+// this chance, about 10x odds.
 const longShotMarketChance = 0.09;
 
-const grannyLines = {
+const gentlemanLines = {
   form: [
-    "{a}번 눈빛 좀 봐. 요새 뭘 먹어도 먹은 눈이여.",
-    "{a}번이 요즘 물이 올랐어. 할미 눈은 못 속여.",
-    "{a}번 걸음걸이가 지난번이랑 딴판이여. 올라오는 말이여.",
+    "{a}번, 요즘 걸음이 다릅니다. 올라오는 말은 냄새부터 다르죠.",
+    "{a}번 상승세입니다. 오르는 건 타야죠. 제 빚도 오르는 중이고요.",
+    "요즘 {a}번 물이 올랐습니다. 저도 한때는 그랬습니다.",
   ],
   day: [
-    "{a}번 털에 기름이 좔좔 흐르는구먼. 아침밥 두 그릇 먹었어.",
-    "{a}번 콧구멍이 오늘 유난히 커. 숨 잘 쉬어지는 날이여.",
-    "{a}번 귀가 쫑긋해. 저건 뛰고 싶어 환장한 귀여.",
+    "패독에서 {a}번을 봤습니다. 털에 윤기가 흐르더군요. 제 구두처럼.",
+    "{a}번 오늘 눈빛이 살아 있습니다. 저는 사흘째 못 잤습니다만.",
+    "{a}번 발걸음이 가볍습니다. 제 지갑처럼요.",
   ],
   longShot: [
-    "배당? 그런 거 몰라. 얼굴 보면 {a}번이여.",
-    "다들 {a}번 무시하는디, 할미는 저 얼굴이 맘에 들어.",
+    "다들 {a}번을 버렸군요. 버림받은 눈빛, 제가 잘 압니다.",
+    "배당판이 {a}번을 무시하네요. 큰돈은 늘 거기서 나옵니다.",
   ],
   plain: [
-    "이 할미가 말 얼굴만 오십 년을 봤어. {a}번이여.",
-    "다들 얼굴이 시원찮은디 그나마 {a}번이 낫구먼.",
-    "{a}번이 할미 보고 윙크했어. 아마도.",
+    "{a}번. 이 양복 걸고 말씀드립니다. 마지막 남은 양복입니다.",
+    "이번에 {a}번만 맞히면 진짜 끊습니다. 진짜로요.",
+    "잃은 적은 없습니다. 아직 못 땄을 뿐이죠. {a}번입니다.",
   ],
 } as const;
 
@@ -186,6 +184,8 @@ const dreamLines = [
   "점심에 짬뽕 곱빼기 먹었다. 곱빼기는 곧 삼쌍승. 번호는 느낌이다. {a}-{b}-{c}.",
   "꿈에서 {a}번이 나한테 돈을 빌려 갔다. 갚으러 1등으로 올 거다. {a}-{b}-{c}.",
   "꿈에 조상님이 숫자 세 개를 불러 주셨다. {a}, {b}, {c}. 근데 좀 졸린 목소리였다.",
+  "이 경마장에서만 20년 죽쳤다. 감으로 간다. {a}-{b}-{c}.",
+  "이번에 {a}-{b}-{c} 터지면 딱 본전이다. 본전 찾으면 끊는다.",
 ] as const;
 
 const tipsterReads: Record<RacingTipsterId, TipsterRead> = {
@@ -215,12 +215,12 @@ const tipsterReads: Record<RacingTipsterId, TipsterRead> = {
         )[index] ?? 0;
       const lines =
         marketChance < longShotMarketChance
-          ? grannyLines.longShot
+          ? gentlemanLines.longShot
           : (entry?.formTrend ?? 0) >= 1.5
-            ? grannyLines.form
+            ? gentlemanLines.form
             : (entry?.condition ?? 0) >= 1
-              ? grannyLines.day
-              : grannyLines.plain;
+              ? gentlemanLines.day
+              : gentlemanLines.plain;
 
       return fillLine(pickLine(lines, random), { a: String(first) });
     },

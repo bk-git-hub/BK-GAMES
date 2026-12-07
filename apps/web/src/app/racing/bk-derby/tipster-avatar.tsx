@@ -7,190 +7,182 @@ import type { RacingTipsterId } from "@bk-games/shared/src/racing-tipsters";
 // Each face fills a 100 by 100 square; the frame's class crops it to a circle.
 // Shapes use flat colors, with no ids, so a face can show twice on a page.
 const faces: Record<RacingTipsterId, ReactElement> = {
+  // The All-in Gentleman.
   granny: (
     <>
-      {/* A gold sunburst behind the house's best. */}
-      <rect width="100" height="100" fill="#f2b630" />
+      {/* A spotlit lounge in wine red. */}
+      <rect width="100" height="100" fill="#43162d" />
+      <circle cx="50" cy="44" r="38" fill="#5c1f3d" />
       <path
-        d="M50 46 L50.0 -49.0 L74.6 -45.8 Z M50 46 L97.5 -36.3 L117.2 -21.2 Z M50 46 L132.3 -1.5 L141.8 21.4 Z M50 46 L145.0 46.0 L141.8 70.6 Z M50 46 L132.3 93.5 L117.2 113.2 Z M50 46 L97.5 128.3 L74.6 137.8 Z M50 46 L50.0 141.0 L25.4 137.8 Z M50 46 L2.5 128.3 L-17.2 113.2 Z M50 46 L-32.3 93.5 L-41.8 70.6 Z M50 46 L-45.0 46.0 L-41.8 21.4 Z M50 46 L-32.3 -1.5 L-17.2 -21.2 Z M50 46 L2.5 -36.3 L25.4 -45.8 Z"
-        fill="#ffd45e"
-      />
-      <circle cx="50" cy="46" r="34" fill="#ffe28a" opacity="0.55" />
-      <path
-        d="M13 21 l1.3 3 l3 1.3 l-3 1.3 l-1.3 3 l-1.3 -3 l-3 -1.3 l3 -1.3 Z"
-        fill="#fffbe6"
+        d="M17 27 l1.3 3 l3 1.3 l-3 1.3 l-1.3 3 l-1.3 -3 l-3 -1.3 l3 -1.3 Z"
+        fill="#f6d27a"
       />
       <path
-        d="M87 27 l1 2.3 l2.3 1 l-2.3 1 l-1 2.3 l-1 -2.3 l-2.3 -1 l2.3 -1 Z"
-        fill="#fffbe6"
-      />
-      {/* A purple hanbok with a white collar and a red ribbon. */}
-      <path
-        d="M8 100 C10 86 26 79 50 79 C74 79 90 86 92 100 Z"
-        fill="#7b3fa0"
+        d="M84 20 l1 2.3 l2.3 1 l-2.3 1 l-1 2.3 l-1 -2.3 l-2.3 -1 l2.3 -1 Z"
+        fill="#f6d27a"
       />
       <path
-        d="M37 80 L50 95 L63 80"
-        stroke="#fffdf4"
-        strokeWidth="5"
-        fill="none"
-        strokeLinejoin="round"
+        d="M87 57 l0.9 2 l2 0.9 l-2 0.9 l-0.9 2 l-0.9 -2 l-2 -0.9 l2 -0.9 Z"
+        fill="#f6d27a"
       />
+      {/* A navy suit, a white shirt and a red tie with a gold clip. */}
       <path
-        d="M53 93 Q60 94 63 101"
-        stroke="#d9363e"
-        strokeWidth="4"
-        fill="none"
+        d="M8 100 C10 84 26 77 50 77 C74 77 90 84 92 100 Z"
+        fill="#26365f"
+      />
+      <path d="M39 78 L50 99 L61 78 Z" fill="#fbfbf7" />
+      <path d="M46.5 78.5 H53.5 L52.4 82.8 H47.6 Z" fill="#a32535" />
+      <path d="M47.6 82.6 H52.4 L55 95 L50 100 L45 95 Z" fill="#c8323f" />
+      <rect x="45.2" y="88" width="9.6" height="2" rx="0.6" fill="#f2c14e" />
+      <path d="M39 78 L50 99 L44.5 101 L31 82 Z" fill="#1b2747" />
+      <path d="M61 78 L50 99 L55.5 101 L69 82 Z" fill="#1b2747" />
+      {/* Betting tickets fanned in his breast pocket. */}
+      <g transform="rotate(-22 71 93)">
+        <rect x="68" y="83" width="6" height="9.5" rx="0.8" fill="#fff4d6" />
+        <path d="M69 86 H73" stroke="#d33b4c" strokeWidth="1" />
+      </g>
+      <g transform="rotate(-3 71 93)">
+        <rect x="68" y="82.5" width="6" height="10" rx="0.8" fill="#fffaf0" />
+        <path d="M69 85.5 H73" stroke="#d33b4c" strokeWidth="1" />
+      </g>
+      <g transform="rotate(16 71 93)">
+        <rect x="68" y="83" width="6" height="9.5" rx="0.8" fill="#fff4d6" />
+        <path d="M69 86 H73" stroke="#d33b4c" strokeWidth="1" />
+      </g>
+      <path
+        d="M65.5 93 L76.5 91.6"
+        stroke="#16203d"
+        strokeWidth="1.8"
         strokeLinecap="round"
       />
+      {/* Neck, ears and head. */}
+      <rect x="43.5" y="64" width="13" height="15" fill="#e8bb95" />
+      <ellipse cx="28.5" cy="49" rx="3.6" ry="5.6" fill="#efc7a5" />
+      <ellipse cx="71.5" cy="49" rx="3.6" ry="5.6" fill="#efc7a5" />
+      <ellipse cx="50" cy="47" rx="21.5" ry="25" fill="#f4d3b3" />
+      {/* Slicked-back hair with a pomade shine. */}
       <path
-        d="M53 93 Q58 99 55 102"
-        stroke="#d9363e"
-        strokeWidth="3"
-        fill="none"
-        strokeLinecap="round"
+        d="M28.5 45 C27 25 37 16 50 16 C63 16 73 25 71.5 45 C70.5 37 68.5 32.5 64 30 C56 27.5 44 27.5 36 30 C31.5 32.5 29.5 37 28.5 45 Z"
+        fill="#191b22"
       />
-      {/* Neck. */}
-      <rect x="43" y="66" width="14" height="15" fill="#e8b089" />
-      {/* A gray bun held by a jade hairpin. */}
-      <circle cx="50" cy="17" r="11" fill="#c7c8d0" />
       <path
-        d="M42 12 Q50 8 58 12"
-        stroke="#a8a9b3"
-        strokeWidth="1.5"
-        fill="none"
-      />
-      <rect
-        x="28"
-        y="15"
-        width="44"
-        height="4"
-        rx="2"
-        fill="#f5c542"
-        stroke="#9a6a00"
-        strokeWidth="0.8"
-      />
-      <circle
-        cx="29.5"
-        cy="17"
-        r="3.6"
-        fill="#2fa36b"
-        stroke="#16603d"
-        strokeWidth="0.8"
-      />
-      {/* Ears. */}
-      <ellipse cx="25.5" cy="50" rx="4" ry="6" fill="#f1c39b" />
-      <ellipse cx="74.5" cy="50" rx="4" ry="6" fill="#f1c39b" />
-      {/* Head. */}
-      <ellipse cx="50" cy="48" rx="25" ry="27" fill="#f6cfa6" />
-      {/* Hair. */}
-      <path
-        d="M25 47 C23 27 36 20 50 20 C64 20 77 27 75 47 C71 35 61 30 50 31 C39 30 29 35 25 47 Z"
-        fill="#d6d7de"
-      />
-      <path d="M50 21 L50 31" stroke="#a8a9b3" strokeWidth="1.4" />
-      {/* Fifty years of reading faces. */}
-      <path
-        d="M41 35.5 Q50 33.5 59 35.5"
-        stroke="#dcaa80"
+        d="M38 28.5 Q40 21 47 17.6 M46 27.8 Q48 21 55 17.4 M54 27.8 Q57 21.5 63.5 19.6"
+        stroke="#343947"
         strokeWidth="1.1"
         fill="none"
         strokeLinecap="round"
       />
       <path
-        d="M29 47 l-3 -1.5 M29 49.5 l-3.4 0.3"
-        stroke="#d9a37a"
-        strokeWidth="1"
-        strokeLinecap="round"
-      />
-      {/* Left eye: a sly squint. */}
-      <path
-        d="M32.5 41 Q38 38 43.5 40.5"
-        stroke="#9e9fa8"
-        strokeWidth="2.2"
-        fill="none"
-        strokeLinecap="round"
-      />
-      <path
-        d="M33 48 Q38 44.5 43 48"
-        stroke="#3b2a20"
-        strokeWidth="2.6"
-        fill="none"
-        strokeLinecap="round"
-      />
-      {/* Rosy cheeks. */}
-      <circle cx="35" cy="56" r="5" fill="#f28b82" opacity="0.45" />
-      <circle cx="66" cy="58" r="4.5" fill="#f28b82" opacity="0.4" />
-      {/* Nose. */}
-      <path
-        d="M50 49 Q46.5 55 50.5 57"
-        stroke="#d48f63"
+        d="M33.5 30 Q35 22.5 42 19"
+        stroke="#7c8597"
         strokeWidth="2"
         fill="none"
         strokeLinecap="round"
       />
-      {/* A grin with one gold tooth. */}
-      <path d="M35 60 Q50 78 65 60 Z" fill="#6e2424" />
-      <ellipse cx="50" cy="69.5" rx="7" ry="2.8" fill="#e56b6b" />
-      <rect x="41" y="60" width="4.3" height="4.8" rx="0.8" fill="#fffdf4" />
-      <rect x="45.6" y="60" width="4.3" height="4.8" rx="0.8" fill="#fffdf4" />
-      <rect
-        x="50.2"
-        y="60"
-        width="4.3"
-        height="4.8"
-        rx="0.8"
-        fill="#ffd23f"
-        stroke="#b07a00"
-        strokeWidth="0.5"
-      />
-      <rect x="54.8" y="60" width="4.3" height="4.8" rx="0.8" fill="#fffdf4" />
-      <circle cx="51.4" cy="61.4" r="0.7" fill="#fffbe0" />
-      {/* Right eye, huge behind the magnifying glass she reads faces with. */}
+      {/* Brows, one raised. */}
       <path
-        d="M71 56 L83 71"
-        stroke="#5b3a1a"
-        strokeWidth="5.5"
-        strokeLinecap="round"
-      />
-      <circle cx="62" cy="45" r="12" fill="#d8f2ff" fillOpacity="0.55" />
-      <path
-        d="M54 33.5 Q61 29.5 68.5 32.5"
-        stroke="#9e9fa8"
+        d="M34.5 38.8 Q39.5 37.3 45 38.8"
+        stroke="#191b22"
         strokeWidth="2.4"
         fill="none"
         strokeLinecap="round"
       />
-      <ellipse
-        cx="62"
-        cy="45.5"
-        rx="7"
-        ry="7.5"
-        fill="#ffffff"
-        stroke="#3b2a20"
-        strokeWidth="1"
-      />
-      <circle cx="63" cy="46.5" r="4.2" fill="#4a2f1d" />
-      <circle cx="63.4" cy="46.9" r="2.1" fill="#140c07" />
-      <circle cx="61.4" cy="44.6" r="1.4" fill="#ffffff" />
-      <circle
-        cx="62"
-        cy="45"
-        r="12"
-        fill="none"
-        stroke="#5b3a1a"
-        strokeWidth="3.6"
-      />
       <path
-        d="M54.5 40 Q56.5 35.5 61 34.5"
-        stroke="#ffffff"
-        strokeWidth="1.6"
+        d="M55 37 Q60.5 32.5 66 35.5"
+        stroke="#191b22"
+        strokeWidth="2.4"
         fill="none"
         strokeLinecap="round"
-        opacity="0.9"
+      />
+      {/* Wide bloodshot eyes with pinpoint pupils, over the bags of many late nights. */}
+      <ellipse cx="40" cy="44.6" rx="4" ry="3.3" fill="#ffffff" />
+      <path
+        d="M36.4 44.8 L38.3 45.3 M43.6 44 L42 45.1 M37.2 46.6 L38.7 46"
+        stroke="#e46a6a"
+        strokeWidth="0.6"
+        strokeLinecap="round"
+      />
+      <circle cx="40.4" cy="44.8" r="1.25" fill="#1d1712" />
+      <path
+        d="M35.7 43.6 Q40 40.5 44.4 43.3"
+        stroke="#191b22"
+        strokeWidth="1.9"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <ellipse cx="60" cy="44" rx="4" ry="3.6" fill="#ffffff" />
+      <path
+        d="M56.4 44.2 L58.3 44.8 M63.6 43.4 L62 44.6 M62.8 46.4 L61.4 45.6"
+        stroke="#e46a6a"
+        strokeWidth="0.6"
+        strokeLinecap="round"
+      />
+      <circle cx="60.4" cy="44.2" r="1.25" fill="#1d1712" />
+      <path
+        d="M55.7 42.7 Q60 39.4 64.4 42.4"
+        stroke="#191b22"
+        strokeWidth="1.9"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        d="M35.8 49.2 Q40 51.6 44.3 49.2"
+        stroke="#a4708d"
+        strokeWidth="1.4"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        d="M36.9 51.9 Q40 53.4 43.2 51.9"
+        stroke="#c491a9"
+        strokeWidth="1"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        d="M55.7 49.2 Q60 51.6 64.3 49.2"
+        stroke="#a4708d"
+        strokeWidth="1.4"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        d="M56.8 51.9 Q60 53.4 63.1 51.9"
+        stroke="#c491a9"
+        strokeWidth="1"
+        fill="none"
+        strokeLinecap="round"
+      />
+      {/* Nose and a grin a little too wide. */}
+      <path
+        d="M50 46.5 L48.2 54.5 L51.5 55"
+        stroke="#d39a74"
+        strokeWidth="1.8"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M40 58.2 Q50 61.4 60.8 57.2 Q57.6 66.6 50 66.6 Q42.6 66.6 40 58.2 Z"
+        fill="#fffdf7"
+        stroke="#6e2b22"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M41.4 60.7 Q50 63.4 59.6 59.7"
+        stroke="#d6c4b2"
+        strokeWidth="0.8"
+        fill="none"
+      />
+      <path
+        d="M45.5 60.4 V65.2 M50 61.3 V66 M54.6 60.8 V65.4"
+        stroke="#e3d5c6"
+        strokeWidth="0.7"
       />
     </>
   ),
+  // Excel Manager Oh.
   excel: (
     <>
       {/* A spreadsheet, with one cell selected. */}
@@ -363,145 +355,176 @@ const faces: Record<RacingTipsterId, ReactElement> = {
       />
     </>
   ),
+  // The Racetrack Regular.
   dream: (
     <>
-      {/* The night sky. */}
-      <rect width="100" height="100" fill="#251f52" />
-      <circle cx="50" cy="118" r="66" fill="#3b2f7c" />
-      {/* Stars. */}
+      {/* The racetrack: sky, turf and the white rail. */}
+      <rect width="100" height="100" fill="#a9d9f0" />
+      <rect y="60" width="100" height="40" fill="#78b86a" />
+      <rect y="55" width="100" height="4" fill="#ffffff" />
+      <rect y="66" width="100" height="3" fill="#ffffff" />
       <path
-        d="M12 14 l1.2 2.8 l2.8 1.2 l-2.8 1.2 l-1.2 2.8 l-1.2 -2.8 l-2.8 -1.2 l2.8 -1.2 Z"
-        fill="#fff4b8"
-      />
-      <circle cx="30" cy="8" r="1.1" fill="#ffffff" />
-      <circle cx="7" cy="40" r="1" fill="#ffffff" />
-      <path
-        d="M90 60 l1 2.2 l2.2 1 l-2.2 1 l-1 2.2 l-1 -2.2 l-2.2 -1 l2.2 -1 Z"
-        fill="#fff4b8"
-      />
-      <circle cx="12" cy="72" r="1.2" fill="#ffffff" />
-      <circle cx="94" cy="82" r="1" fill="#ffffff" />
-      {/* Zzz. */}
-      <path
-        d="M74 31 H81 L74 38.5 H81"
-        stroke="#ffe08a"
+        d="M9 55 V82 M25 55 V82 M75 55 V82 M91 55 V82"
+        stroke="#ffffff"
         strokeWidth="2.4"
+      />
+      {/* Losing tickets, torn up, in the wind. */}
+      <path
+        d="M11 23 L20 21 L21.3 27 L19.6 26.4 L18.3 28.1 L16.6 27.2 L15 28.7 L13.4 27.6 L12.2 28.8 Z"
+        fill="#fff8e1"
+      />
+      <path d="M12.4 24.8 L19.6 23.3" stroke="#e05a4f" strokeWidth="0.9" />
+      <path
+        d="M80 14 L88 16 L86.8 21.4 L85.3 20.4 L83.8 21.8 L82.4 20.6 L80.8 21.6 L79.3 20 Z"
+        fill="#fff8e1"
+      />
+      <path d="M81.2 16.2 L87.1 17.7" stroke="#e05a4f" strokeWidth="0.9" />
+      <path
+        d="M86 33 L92 33.6 L91.6 38 L90.2 37.2 L89 38.3 L87.6 37.4 L86.2 38.1 Z"
+        fill="#fff8e1"
+      />
+      {/* A khaki jumper with a zip. */}
+      <path
+        d="M8 100 C10 85 26 78 50 78 C74 78 90 85 92 100 Z"
+        fill="#8f8257"
+      />
+      <path
+        d="M36 79 L44 87.5 L50 80.5 L56 87.5 L64 79 Q50 75.5 36 79 Z"
+        fill="#6f6442"
+      />
+      <path d="M50 81 V100" stroke="#5c5236" strokeWidth="1.4" />
+      {/* His racing form, marked in red. */}
+      <g transform="translate(4 -2) rotate(-12 24 91)">
+        <rect
+          x="10"
+          y="80"
+          width="27"
+          height="23"
+          fill="#f3efe2"
+          stroke="#c9c2ac"
+          strokeWidth="0.6"
+        />
+        <path d="M13 83.5 H30" stroke="#3b3b3b" strokeWidth="2.2" />
+        <path
+          d="M13 87.5 H34 M13 91 H31 M13 94.5 H34 M13 98 H29"
+          stroke="#8a8a8a"
+          strokeWidth="1.1"
+        />
+        <ellipse
+          cx="25"
+          cy="92.2"
+          rx="6.2"
+          ry="3.4"
+          fill="none"
+          stroke="#e53935"
+          strokeWidth="1.5"
+        />
+      </g>
+      {/* The red pen behind his ear. */}
+      <path
+        d="M80.5 31 L73.8 60"
+        stroke="#e53935"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M80.5 31 L79.4 35.8"
+        stroke="#a61f1f"
+        strokeWidth="3.3"
+        strokeLinecap="round"
+      />
+      {/* Neck, ears, a tanned head and stubble. */}
+      <rect x="43" y="65" width="14" height="15" fill="#d9a37c" />
+      <ellipse cx="26.5" cy="51" rx="4" ry="6" fill="#e2ad86" />
+      <ellipse cx="73.5" cy="51" rx="4" ry="6" fill="#e2ad86" />
+      <ellipse cx="50" cy="50" rx="23" ry="24.5" fill="#ebb991" />
+      <path
+        d="M28 52 Q29.5 72.5 50 74.6 Q70.5 72.5 72 52 Q66 60.5 58 59 Q50 57.5 42 59 Q34 60.5 28 52 Z"
+        fill="#5f5a63"
+        opacity="0.28"
+      />
+      {/* A faded red cap with a lucky horseshoe. */}
+      <path
+        d="M26.5 43 C25.5 23 37 14 50.5 14 C64 14 75.5 23 74 43 Z"
+        fill="#c9503f"
+      />
+      <path
+        d="M34 21 Q38 30 37.5 42.5 M67 21 Q63 30 63.5 42.5"
+        stroke="#ad3f31"
+        strokeWidth="1"
+        fill="none"
+      />
+      <circle cx="50.5" cy="14.6" r="2.2" fill="#ad3f31" />
+      <rect x="44" y="25" width="13" height="10" rx="2" fill="#fff4dc" />
+      <path
+        d="M46.6 26.8 L47.3 30.4 Q47.6 33.6 50.5 33.6 Q53.4 33.6 53.7 30.4 L54.4 26.8"
+        stroke="#b98a2c"
+        strokeWidth="2.3"
         fill="none"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
+      <circle cx="47.6" cy="29.6" r="0.45" fill="#fff4dc" />
+      <circle cx="53.4" cy="29.6" r="0.45" fill="#fff4dc" />
+      <circle cx="48.9" cy="32.6" r="0.45" fill="#fff4dc" />
+      <circle cx="52.1" cy="32.6" r="0.45" fill="#fff4dc" />
       <path
-        d="M83.5 19 H88.5 L83.5 24.5 H88.5"
-        stroke="#ffe08a"
+        d="M23 43.5 Q50 34 77.5 43.5 Q76.8 48.6 74 48 Q50 41.2 26 48 Q23.4 48.6 23 43.5 Z"
+        fill="#a33a2d"
+      />
+      {/* Brows raised in hope over sleepy eyes. */}
+      <path
+        d="M34.5 48.6 Q39 46.2 43.5 47.6"
+        stroke="#4a3b30"
         strokeWidth="2"
         fill="none"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
       <path
-        d="M90.5 9 H94 L90.5 13 H94"
-        stroke="#ffe08a"
-        strokeWidth="1.6"
+        d="M56.5 47.6 Q61 46.2 65.5 48.6"
+        stroke="#4a3b30"
+        strokeWidth="2"
         fill="none"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
-      {/* A cotton robe. */}
+      <circle cx="39.5" cy="53.3" r="1.6" fill="#2b2018" />
+      <circle cx="60.5" cy="53.3" r="1.6" fill="#2b2018" />
       <path
-        d="M8 100 C10 86 26 79 50 79 C74 79 90 86 92 100 Z"
-        fill="#ece6d2"
-      />
-      <path d="M37 80 L53 101" stroke="#5a4636" strokeWidth="4.5" />
-      <path d="M63 80 L49 97" stroke="#5a4636" strokeWidth="4.5" />
-      {/* Neck, ears and head. */}
-      <rect x="43" y="66" width="14" height="14" fill="#e3b28d" />
-      <ellipse cx="27" cy="52" rx="4" ry="6" fill="#edc199" />
-      <ellipse cx="73" cy="52" rx="4" ry="6" fill="#edc199" />
-      <ellipse cx="50" cy="51" rx="23" ry="24" fill="#f2c9a2" />
-      {/* A nightcap drooping to a pompom. */}
-      <path d="M74 39 Q70 9 44 10 Q20 12 13 44 Q21 33 30 37 Z" fill="#6f5bd6" />
-      <path
-        d="M30 37 Q22 34 15.5 41"
-        stroke="#8f7ff0"
-        strokeWidth="3"
+        d="M35.5 52.4 Q39.5 50.4 43.5 52.4"
+        stroke="#2b2018"
+        strokeWidth="2.2"
         fill="none"
         strokeLinecap="round"
       />
       <path
-        d="M60 15 Q52 24 56 38 M44 11 Q37 22 41 38"
-        stroke="#8f7ff0"
-        strokeWidth="3"
-        fill="none"
-        strokeLinecap="round"
-      />
-      <circle cx="13" cy="46" r="5.5" fill="#fffdf5" />
-      <rect x="25" y="34" width="50" height="8.5" rx="4.2" fill="#fffdf5" />
-      {/* Long drooping brows over closed eyes. */}
-      <path
-        d="M44 44.5 Q37 43 32.5 52"
-        stroke="#ffffff"
-        strokeWidth="3.6"
+        d="M56.5 52.4 Q60.5 50.4 64.5 52.4"
+        stroke="#2b2018"
+        strokeWidth="2.2"
         fill="none"
         strokeLinecap="round"
       />
       <path
-        d="M56 44.5 Q63 43 67.5 52"
-        stroke="#ffffff"
-        strokeWidth="3.6"
+        d="M35.6 56.2 Q39.5 58.2 43.4 56.2"
+        stroke="#a7735a"
+        strokeWidth="1.3"
         fill="none"
         strokeLinecap="round"
       />
       <path
-        d="M36.5 51 Q40.5 54.5 44.5 51"
-        stroke="#3b2a20"
-        strokeWidth="2.3"
+        d="M56.6 56.2 Q60.5 58.2 64.4 56.2"
+        stroke="#a7735a"
+        strokeWidth="1.3"
         fill="none"
         strokeLinecap="round"
       />
+      {/* A drinker's nose and a gap-toothed grin with a toothpick. */}
+      <ellipse cx="50" cy="58" rx="3.6" ry="2.7" fill="#e0927a" />
+      <path d="M41 63 Q50 71 59 62.5 Z" fill="#6e2a22" />
+      <rect x="43.6" y="63" width="3.6" height="2.6" fill="#f6efd9" />
+      <rect x="51.2" y="62.8" width="3.6" height="2.6" fill="#f6efd9" />
       <path
-        d="M55.5 51 Q59.5 54.5 63.5 51"
-        stroke="#3b2a20"
-        strokeWidth="2.3"
-        fill="none"
-        strokeLinecap="round"
-      />
-      {/* A red nose. */}
-      <ellipse cx="50" cy="58" rx="4.3" ry="3.4" fill="#ea8a78" />
-      {/* A long white beard and mustache. */}
-      <path
-        d="M33 63 Q35 82 50 97 Q65 82 67 63 Q59 71 50 71 Q41 71 33 63 Z"
-        fill="#f8f8f6"
-        stroke="#d9d9d4"
-        strokeWidth="0.8"
-      />
-      <path
-        d="M44 85 Q47 89 50 85 M50 92 Q52 89 55 87"
-        stroke="#d9d9d4"
-        strokeWidth="1"
-        fill="none"
-        strokeLinecap="round"
-      />
-      <path
-        d="M50 61.5 Q41 58.5 32.5 65.5 Q42 67 50 63.5 Q58 67 67.5 65.5 Q59 58.5 50 61.5 Z"
-        fill="#ffffff"
-        stroke="#d9d9d4"
-        strokeWidth="0.8"
-      />
-      {/* A snot bubble: he is fast asleep. */}
-      <circle
-        cx="58.5"
-        cy="60"
-        r="7.5"
-        fill="#bfe6ff"
-        fillOpacity="0.75"
-        stroke="#7cc0ea"
-        strokeWidth="1"
-      />
-      <path
-        d="M55 56.5 Q57 54.6 59.5 54.8"
-        stroke="#ffffff"
-        strokeWidth="1.4"
-        fill="none"
+        d="M57.5 63.6 L67.5 60"
+        stroke="#e9d3a3"
+        strokeWidth="1.3"
         strokeLinecap="round"
       />
     </>

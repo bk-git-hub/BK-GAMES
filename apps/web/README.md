@@ -21,7 +21,7 @@ The lobby, the race screen, and both tables are static pages, and none of these 
 
 ## Device Store
 
-`src/lib/device-store.ts` keeps one `localStorage` document, `bk-games:device:v1`, for every game: the shared points and daily reward, BK Derby's races, and both card tables. Every change takes the Web Lock `bk-games:device`, re-reads the document, and writes it once, so two tabs never spend the same points and a bet is never saved apart from its points. Other tabs hear about changes through the `storage` event. The first read carries BK Derby's earlier document, `bk-games:bk-derby:v1`, over, and the first write removes it. The document's rules live in `packages/shared/src/device-local.ts`.
+`src/lib/device-store.ts` keeps one `localStorage` document, `bk-games:device:v1`, for every game: the shared points and daily reward, both card tables, and BK Derby's races, horse records, and the picks bought for the next race. Every change takes the Web Lock `bk-games:device`, re-reads the document, and writes it once, so two tabs never spend the same points and a bet is never saved apart from its points. Other tabs hear about changes through the `storage` event. The first read carries BK Derby's earlier document, `bk-games:bk-derby:v1`, over, and the first write removes it. The document's rules live in `packages/shared/src/device-local.ts`.
 
 The daily reward, 1,000 points per Korea-time day, is shared by every game and can be claimed on the lobby, the race screen, or either table (`src/lib/use-device-daily-reward.ts` on the tables).
 
@@ -30,15 +30,17 @@ The daily reward, 1,000 points per Korea-time day, is shared by every game and c
 `/racing/bk-derby` is single-player. The player fills a ticket slip and presses start, and the race runs on this page:
 
 - Daily reward button
+- The next race's card: each horse's odds, popularity, running style, last five finishes, and record
+- Tipsters: `buyLocalDerbyTip` in `src/lib/bk-derby-local.ts` buys a tipster's pick for the next race, and a bought pick can go on the slip as any ticket type
 - Ticket slip for the seven ticket types, up to ten tickets per race, with the stake limits from the on-device engine
 - Start button: `startLocalDerbyRace` in `src/lib/bk-derby-local.ts` places the tickets, settles the race, and returns its seed
 - Countdown toggle by the start button: ten seconds, or three for a quick start (`countdown-preference.ts` keeps the choice in `bk-games:bk-derby:countdown`)
-- Track that replays the shared deterministic simulation from that seed, after the race's countdown. Over ten seconds the soundtrack's intro plays at 1.4x, so its race theme lands on the start; over three, `start-beeps.ts` sounds start beeps with Web Audio and the soundtrack comes in at its race theme. The race plays at 1.2x
+- Track that replays the race from that seed and its stored finish times, after the race's countdown. Over ten seconds the soundtrack's intro plays at 1.4x, so its race theme lands on the start; over three, `start-beeps.ts` sounds start beeps with Web Audio and the soundtrack comes in at its race theme. The race plays at 1.2x
 - Result board that fills in as horses cross the line and stays through the result, then clears before the next race; on a phone it waits for the last horse, and the status bar shows the first three meanwhile
-- Race history, horse records, and ticket history from the device; tapping a past race opens its finish: each horse's time and its gap to the horse just ahead
+- Race history and ticket history from the device; tapping a past race opens its finish: each horse's time and its gap to the horse just ahead
 - Balance that holds back a payout until the race finishes on screen
 
-`src/lib/bk-derby-local.ts` runs the rules in `packages/shared/src/racing-local.ts`, which returns the same types and error codes as the server's HTTP contract, and saves the result through the device store. Practice races use a seed drawn in the browser and touch no points.
+`src/lib/bk-derby-local.ts` runs the rules in `packages/shared/src/racing-local.ts`, which returns the same types and error codes as the server's HTTP contract, and saves the result through the device store. Practice races run on the next race's card with a seed drawn in the browser and touch no points.
 
 The race model is in the [repository README](../../README.md#race-model).
 

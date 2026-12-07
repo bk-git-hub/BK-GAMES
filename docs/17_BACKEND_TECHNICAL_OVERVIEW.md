@@ -263,7 +263,7 @@ BK Derby의 HTTP contract는 `packages/shared/src/racing-solo.ts`에, 카드 게
 레이스 timing:
 
 ```text
-출발 버튼 → 카운트다운 10초 → 레이스 (거리에 따라 약 35~45초) → 결과 표시 10초
+출발 버튼 → 카운트다운 10초 (빠른 출발 3초) → 레이스 (거리에 따라 약 35~45초) → 결과 표시 10초
 replay tick interval: 100ms (브라우저)
 ```
 

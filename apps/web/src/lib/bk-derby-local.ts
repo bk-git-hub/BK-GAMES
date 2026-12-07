@@ -3,19 +3,20 @@ import {
   withDeviceRacingState,
 } from "@bk-games/shared/src/device-local";
 import {
+  buyRacingLocalTip,
   getRacingLocalStateResponse,
   listRacingLocalBets,
   listRacingLocalRaces,
   startRacingLocalRace,
+  type RacingLocalBetHistorySnapshot,
+  type RacingLocalBuyTipRequest,
+  type RacingLocalBuyTipResponse,
   type RacingLocalCountdown,
+  type RacingLocalStartRequest,
+  type RacingLocalStartResponse,
+  type RacingLocalStateResponse,
 } from "@bk-games/shared/src/racing-local";
-import type {
-  RacingSoloBetsResponse,
-  RacingSoloRacesResponse,
-  RacingSoloStartRequest,
-  RacingSoloStartResponse,
-  RacingSoloStateResponse,
-} from "@bk-games/shared/src/racing-solo";
+import type { RacingSoloRacesResponse } from "@bk-games/shared/src/racing-solo";
 
 import {
   claimDeviceDailyReward,
@@ -35,7 +36,7 @@ import {
 
 export type LocalDerbyDailyReward = DeviceDailyReward;
 
-export function loadLocalDerbyState(): RacingSoloStateResponse {
+export function loadLocalDerbyState(): RacingLocalStateResponse {
   return getRacingLocalStateResponse(readRacingState(), Date.now());
 }
 
@@ -51,13 +52,13 @@ export async function claimLocalDerbyDailyReward() {
   return claimDeviceDailyReward();
 }
 
-// Throws a RacingLocalError carrying the HTTP API's error code when the slip
-// is refused. The countdown is the standard ten seconds unless the player
-// picked the quick one.
+// Throws a RacingLocalError carrying the HTTP API's error code, or
+// RACE_CARD_CHANGED, when the slip is refused. The countdown is the standard
+// ten seconds unless the player picked the quick one.
 export async function startLocalDerbyRace(
-  request: RacingSoloStartRequest,
+  request: RacingLocalStartRequest,
   options: { countdown?: RacingLocalCountdown } = {},
-): Promise<RacingSoloStartResponse> {
+): Promise<RacingLocalStartResponse> {
   return updateDeviceState((device) => {
     const racing = getDeviceRacingState(device);
     const result = startRacingLocalRace(racing, request, {
@@ -77,11 +78,36 @@ export async function startLocalDerbyRace(
   });
 }
 
+// Buys a tipster's pick for the next race; buying it again charges nothing.
+// Throws a RacingLocalError carrying the HTTP API's error code, or
+// RACE_CARD_CHANGED, when the purchase is refused.
+export async function buyLocalDerbyTip(
+  request: RacingLocalBuyTipRequest,
+): Promise<RacingLocalBuyTipResponse> {
+  return updateDeviceState((device) => {
+    const racing = getDeviceRacingState(device);
+    const result = buyRacingLocalTip(racing, request, {
+      nowMs: Date.now(),
+      createSeed: () => createRandomHex(32),
+    });
+
+    return {
+      state:
+        result.state === racing
+          ? device
+          : withDeviceRacingState(device, result.state),
+      result: result.response,
+    };
+  });
+}
+
 export function listLocalDerbyRaces(limit: number): RacingSoloRacesResponse {
   return { races: listRacingLocalRaces(readRacingState(), Date.now(), limit) };
 }
 
-export function listLocalDerbyBets(limit: number): RacingSoloBetsResponse {
+export function listLocalDerbyBets(limit: number): {
+  bets: RacingLocalBetHistorySnapshot[];
+} {
   return { bets: listRacingLocalBets(readRacingState(), limit) };
 }
 

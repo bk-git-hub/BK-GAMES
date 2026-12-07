@@ -17,13 +17,21 @@ import {
   withDeviceRacingState,
   type DeviceLocalState,
 } from "./device-local.js";
+import { getRacingPreseasonRecords } from "./racing-form.js";
 import {
+  buyRacingLocalTip,
   createRacingLocalState,
   startRacingLocalRace,
   type RacingLocalState,
 } from "./racing-local.js";
 
 const nowMs = Date.parse("2026-12-05T03:00:00.000Z");
+const newRacing = {
+  nextRaceNo: 1,
+  races: [],
+  records: getRacingPreseasonRecords(),
+  nextRace: null,
+};
 
 function roundTrip(state: DeviceLocalState) {
   return parseDeviceLocalState(JSON.parse(JSON.stringify(state)) as unknown);
@@ -34,6 +42,7 @@ function racingWithHistory(): RacingLocalState {
     { ...createRacingLocalState(), balance: "5000" },
     {
       commandId: "derby-1",
+      raceNo: 1,
       tickets: [{ betType: "WIN", entryNumbers: [1], amount: "100" }],
     },
     {
@@ -51,7 +60,7 @@ test("a new device starts with no points and empty tables", () => {
 
   assert.equal(device.balance, "0");
   assert.equal(device.lastDailyRewardDate, null);
-  assert.deepEqual(device.racing, { nextRaceNo: 1, races: [] });
+  assert.deepEqual(device.racing, newRacing);
   assert.equal(device.blackjack.phase, "WAITING");
   assert.equal(device.baccarat.nextRoundNo, 1);
   assert.deepEqual(roundTrip(device), device);
@@ -66,6 +75,30 @@ test("BK Derby's points, reward date and races carry over", () => {
   assert.equal(device.racing.races.length, 1);
   assert.deepEqual(getDeviceRacingState(device), racing);
   assert.deepEqual(roundTrip(device), device);
+});
+
+test("the horses' records and a bought pick carry over", () => {
+  const racing = racingWithHistory();
+  const bought = buyRacingLocalTip(
+    racing,
+    { commandId: "pick-1", raceNo: 2, tipsterId: "excel" },
+    { nowMs, createSeed: () => "b".repeat(64) },
+  ).state;
+  const device = withDeviceRacingState(migrateRacingLocalState(racing), bought);
+
+  assert.equal(device.balance, bought.balance);
+  assert.deepEqual(device.racing.records, racing.records);
+  assert.equal(device.racing.nextRace?.seed, "b".repeat(64));
+  assert.deepEqual(getDeviceRacingState(device), bought);
+  assert.deepEqual(roundTrip(device), device);
+
+  // A document from before records rebuilds them from the races it kept.
+  const stored = JSON.parse(JSON.stringify(device)) as DeviceLocalState;
+  const { records: _records, nextRace: _nextRace, ...before } = stored.racing;
+  const rebuilt = parseDeviceLocalState({ ...stored, racing: before });
+
+  assert.deepEqual(rebuilt?.racing.records, racing.records);
+  assert.equal(rebuilt?.racing.nextRace, null);
 });
 
 test("racing changes write back without touching the tables", () => {
@@ -170,7 +203,7 @@ test("a damaged table or race history starts over; the points stay", () => {
 
   assert.equal(brokenRacing?.balance, device.balance);
   assert.equal(brokenRacing?.lastDailyRewardDate, "2026-12-04");
-  assert.deepEqual(brokenRacing?.racing, { nextRaceNo: 1, races: [] });
+  assert.deepEqual(brokenRacing?.racing, newRacing);
 });
 
 test("an unreadable wallet does not read back", () => {

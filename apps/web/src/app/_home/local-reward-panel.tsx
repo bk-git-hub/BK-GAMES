@@ -33,7 +33,6 @@ type CouponStatus =
   | { kind: "idle" }
   | { kind: "redeeming" }
   | { kind: "redeemed"; amount: string }
-  | { kind: "already-redeemed" }
   | { kind: "unknown"; typedInKorean: boolean }
   | { kind: "error" };
 
@@ -115,8 +114,6 @@ export function LocalRewardPanel() {
       if (result.status === "REDEEMED") {
         setCouponCode("");
         setCoupon({ kind: "redeemed", amount: result.amount ?? "0" });
-      } else if (result.status === "ALREADY_REDEEMED") {
-        setCoupon({ kind: "already-redeemed" });
       } else {
         setCoupon({
           kind: "unknown",
@@ -245,7 +242,8 @@ export function LocalRewardPanel() {
                 </label>
               </div>
               <p className="mt-2 text-sm leading-6 font-bold text-[#d8ecff]">
-                Got a code? Each coupon adds its points once on this device.
+                Got a code? Redeem it as often as you like to refill your
+                points.
               </p>
             </div>
 
@@ -299,14 +297,6 @@ function CouponMessage({ status }: { status: CouponStatus }) {
       <p className="mt-4 rounded-[1rem] border border-[#8fc4e8] bg-[#d8ecff] px-4 py-3 text-sm leading-6 font-bold text-[#0b3b73]">
         Coupon redeemed: +{formatPoints(status.amount)} pts added to this
         device.
-      </p>
-    );
-  }
-
-  if (status.kind === "already-redeemed") {
-    return (
-      <p className="mt-4 rounded-[1rem] border border-white/15 bg-white/10 px-4 py-3 text-sm leading-6 font-bold text-[#d8ecff]">
-        This coupon was already redeemed on this device.
       </p>
     );
   }

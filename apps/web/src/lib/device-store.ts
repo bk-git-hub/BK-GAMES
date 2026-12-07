@@ -109,7 +109,8 @@ export async function claimDeviceDailyReward() {
   });
 }
 
-// Adds a coupon's points once per device, shared by every game.
+// Adds a coupon's points to the balance every game shares, every time it is
+// redeemed.
 export async function redeemDeviceCoupon(code: string) {
   return updateDeviceState((state) => {
     const result = redeemDeviceLocalCoupon(state, code);

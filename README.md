@@ -18,7 +18,7 @@ BK Games is a portfolio-scale full-stack project focused on deterministic game l
 - Installable PWA that plays offline
 - Idempotent, all-or-nothing commands with integer payout math
 
-The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, add tickets to the slip, press start, watch the five-second countdown and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
+The core loop is simple: open the app, claim the daily free points, and pick a game. In BK Derby, add tickets to the slip, press start, watch the ten-second countdown and the race, and see the tickets settle as the last horse crosses the line; practice races need no points. At the blackjack table, take a seat, bet, press Deal, and play the hand against the dealer. At the baccarat table, bet on Player, Banker, or Tie and watch the cards turn one by one.
 
 The repository also keeps the earlier server versions of these games: Better Auth accounts, a PostgreSQL wallet and ledger, Next.js route handlers for BK Derby, and the NestJS real-time server for blackjack and baccarat. They still build, but the app does not use them; see [Dormant Server Features](#dormant-server-features).
 

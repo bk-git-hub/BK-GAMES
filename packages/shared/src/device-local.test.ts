@@ -165,7 +165,7 @@ test("a BK Underground night spends the shared points and reads back", () => {
     {
       commandId: "night-1",
       fightNo: 1,
-      bet: { corner: "BLUE", amount: "1000" },
+      slip: { amount: "1000", picks: [{ boutNo: 1, corner: "BLUE" }] },
     },
     { nowMs, createSeed: () => "b".repeat(32) },
   );
@@ -174,7 +174,7 @@ test("a BK Underground night spends the shared points and reads back", () => {
     balance: played.balance,
     underground: played.underground,
   };
-  const won = played.response.fight.bet?.status === "WON";
+  const won = played.response.fight.slip?.status === "WON";
 
   assert.equal(updated.balance, won ? "4000" : "2000");
   assert.equal(updated.underground.fights.length, 1);

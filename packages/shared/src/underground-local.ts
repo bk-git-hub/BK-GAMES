@@ -6,6 +6,7 @@ import {
   getUndergroundFighter,
   getUndergroundMatchupOdds,
   getUndergroundPayout,
+  getUndergroundSlipOdds,
   isUndergroundOdds,
   simulateUndergroundBout,
   undergroundBoutRules,
@@ -25,32 +26,35 @@ import {
 } from "@bk-games/game-engine";
 
 // BK Underground on one device, with no account and no server. The league
-// (every fighter's record and rating), the fights and the bets live in the
-// device document beside the points every game shares. A fight night is one
-// main bout to bet on and side bouts that run at the same time and only move
-// the records. Starting a night checks the bet the way a server would, draws
-// a random seed only once the bet is fixed, simulates every bout and settles
-// at once; the screen then replays the main bout from its seed, and the views
-// below hold the night's results back until the replay is over.
+// (every fighter's record and rating), the fight nights and the slips live in
+// the device document beside the points every game shares. A fight night is
+// five bouts at the same time, the first of them the main event; a slip picks
+// a winner in one to all five of them and pays the product of their odds only
+// if every pick wins. Starting a night checks the slip the way a server
+// would, draws a random seed only once the slip is fixed, simulates every
+// bout and settles at once; the screen then replays the bouts from the seed,
+// and the views below hold the night's results back until the replay is over
+// (or the player cuts it short).
 //
 // The device owns these points: anyone can edit browser storage, so they are
 // play money for one player and never move anywhere else.
 
 export const UNDERGROUND_LOCAL_STATE_VERSION = 1;
-export const UNDERGROUND_LOCAL_SIDE_BOUT_COUNT = 3;
+export const UNDERGROUND_LOCAL_BOUT_COUNT = 5;
 
 export const undergroundLocalRules = {
   minBet: "100",
   maxBet: "6000",
-  // The walk-out between the bet and the opening bell.
+  maxPicks: UNDERGROUND_LOCAL_BOUT_COUNT,
+  // The walk-out between the slip and the opening bell.
   prestartMs: 8_000,
-  // How long the result stays up after the main bout ends.
-  resultMs: 8_000,
+  // How long the results stay up after the last bout ends.
+  resultMs: 10_000,
 } as const;
 
 const keptFightCount = 30;
-const defaultBoutListLimit = 12;
-const defaultBetListLimit = 20;
+const defaultBoutListLimit = 15;
+const defaultSlipListLimit = 20;
 const maxListLimit = 50;
 const maxCommandIdLength = 128;
 const maxAmountDigits = 18;
@@ -64,24 +68,37 @@ export type UndergroundLocalMatchup = UndergroundMatchup & {
   streaks: { red: number; blue: number };
 };
 
-// A night open for bets.
+// A night open for slips. Bout 1 is the main event.
 export type UndergroundLocalFight = {
   fightNo: number;
-  main: UndergroundLocalMatchup;
-  side: UndergroundLocalMatchup[];
+  bouts: UndergroundLocalMatchup[];
 };
 
 export type UndergroundLocalBoutRecord = UndergroundLocalMatchup & {
   result: UndergroundBoutResult;
 };
 
-export type UndergroundLocalBet = {
-  betId: string;
+export type UndergroundLocalPickRequest = {
+  // The bout's place on the night, from 1.
+  boutNo: number;
   corner: UndergroundCorner;
+};
+
+export type UndergroundLocalPick = UndergroundLocalPickRequest & {
+  // The pick's odds when the slip was placed, in hundredths.
+  odds: number;
+  hit: boolean;
+};
+
+export type UndergroundLocalSlip = {
+  slipId: string;
   amount: string;
+  // In bout order.
+  picks: UndergroundLocalPick[];
+  // The combined odds in hundredths, rounded down for display.
   odds: number;
   status: "WON" | "LOST";
-  // Points paid back, stake included; "0" for a lost bet.
+  // Points paid back, stake included; "0" for a lost slip.
   payoutAmount: string;
 };
 
@@ -97,13 +114,12 @@ export type UndergroundLocalFightRecord = {
   lockedAt: string;
   // The opening bell of every bout of the night.
   startedAt: string;
-  // The main bout's end.
+  // The last bout's end.
   finishedAt: string;
-  // The result comes down and the next night opens.
+  // The results come down and the next night opens; earlier when skipped.
   endsAt: string;
-  main: UndergroundLocalBoutRecord;
-  side: UndergroundLocalBoutRecord[];
-  bet: UndergroundLocalBet | null;
+  bouts: UndergroundLocalBoutRecord[];
+  slip: UndergroundLocalSlip | null;
 };
 
 export type UndergroundLocalState = {
@@ -123,10 +139,10 @@ export type UndergroundLocalContext = {
 
 export type UndergroundLocalStartRequest = {
   commandId: string;
-  // The night the bet was made on; a night already played is refused.
+  // The night the slip was made on; a night already played is refused.
   fightNo: number;
   // Null to watch without betting.
-  bet: { corner: UndergroundCorner; amount: string } | null;
+  slip: { amount: string; picks: UndergroundLocalPickRequest[] } | null;
 };
 
 export type UndergroundLocalStartResponse = {
@@ -139,18 +155,20 @@ export type UndergroundLocalStartResponse = {
 
 export type UndergroundLocalStartOptions = {
   nowMs: number;
-  // A fresh random seed, called only after the bet is fixed.
+  // A fresh random seed, called only after the slip is fixed.
   createSeed: () => string;
 };
 
 export type UndergroundLocalView = {
   nowMs: number;
   walletBalance: string;
-  // The night on screen until its result comes down. Its bouts are already
-  // settled; the screen holds the result until the replay reaches it.
+  // The night on screen until its results come down. Its bouts and slip are
+  // already settled; the screen holds each result until the replay reaches it.
   liveFight: UndergroundLocalFightRecord | null;
-  // The night open for bets, once no night is on screen.
+  // The night open for slips, once no night is on screen.
   nextFight: UndergroundLocalFight | null;
+  // The latest night whose results have come down.
+  lastFight: UndergroundLocalFightRecord | null;
   // Records as the screen may show them: a night on screen has not happened yet.
   standings: UndergroundStanding[];
 };
@@ -158,7 +176,7 @@ export type UndergroundLocalView = {
 // One bout of a finished night, for the results list.
 export type UndergroundLocalBoutSummary = {
   fightNo: number;
-  main: boolean;
+  boutNo: number;
   red: string;
   blue: string;
   odds: UndergroundOdds;
@@ -171,11 +189,13 @@ export type UndergroundLocalBoutSummary = {
   upset: boolean;
 };
 
-export type UndergroundLocalBetSummary = UndergroundLocalBet & {
+export type UndergroundLocalSlipSummary = Omit<
+  UndergroundLocalSlip,
+  "picks"
+> & {
   fightNo: number;
-  red: string;
-  blue: string;
   settledAt: string;
+  picks: (UndergroundLocalPick & { red: string; blue: string })[];
 };
 
 export type UndergroundLocalFighterProfile = Pick<
@@ -201,7 +221,7 @@ export class UndergroundLocalError extends Error {
   }
 }
 
-type NormalizedBet = { corner: UndergroundCorner; amount: bigint };
+type NormalizedSlip = { amount: bigint; picks: UndergroundLocalPickRequest[] };
 
 export function createUndergroundLocalState(): UndergroundLocalState {
   const standings = createUndergroundStandings();
@@ -232,14 +252,17 @@ export function getUndergroundLocalView(
   nowMs: number,
 ): UndergroundLocalView {
   const { underground } = context;
-  const latest = underground.fights[underground.fights.length - 1] ?? null;
+  const { fights } = underground;
+  const latest = fights[fights.length - 1] ?? null;
   const liveFight = latest && isOnScreen(latest, nowMs) ? latest : null;
+  const lastFight = liveFight ? (fights[fights.length - 2] ?? null) : latest;
 
   return {
     nowMs,
     walletBalance: context.balance,
     liveFight: liveFight ? cloneFightRecord(liveFight) : null,
     nextFight: liveFight ? null : cloneFight(underground.nextFight),
+    lastFight: lastFight ? cloneFightRecord(lastFight) : null,
     standings: (liveFight
       ? standingsBefore(underground.standings, liveFight)
       : underground.standings
@@ -247,15 +270,15 @@ export function getUndergroundLocalView(
   };
 }
 
-// Places the bet (or none, to watch), plays every bout of the open night and
-// settles it in one step. Throws an UndergroundLocalError when the bet is
+// Places the slip (or none, to watch), plays every bout of the open night and
+// settles it in one step. Throws an UndergroundLocalError when the slip is
 // refused; a retried command returns the night it already played.
 export function startUndergroundLocalFight(
   context: UndergroundLocalContext,
   request: unknown,
   options: UndergroundLocalStartOptions,
 ): UndergroundLocalContext & { response: UndergroundLocalStartResponse } {
-  const { commandId, fightNo, bet, fingerprint } =
+  const { commandId, fightNo, slip, fingerprint } =
     normalizeStartRequest(request);
   const state = context.underground;
   const existing = state.fights.find(
@@ -266,7 +289,7 @@ export function startUndergroundLocalFight(
     if (existing.fingerprint !== fingerprint) {
       throw new UndergroundLocalError(
         "IDEMPOTENCY_CONFLICT",
-        `Command ${commandId} was reused with a different bet.`,
+        `Command ${commandId} was reused with a different slip.`,
       );
     }
 
@@ -287,31 +310,31 @@ export function startUndergroundLocalFight(
   if (fightNo !== fight.fightNo) {
     throw new UndergroundLocalError(
       "FIGHT_CLOSED",
-      `Fight ${fightNo} is not open for bets; fight ${fight.fightNo} is.`,
+      `Fight ${fightNo} is not open for slips; fight ${fight.fightNo} is.`,
     );
   }
 
   const balance = BigInt(context.balance);
 
-  if (bet) {
+  if (slip) {
     const minBet = BigInt(undergroundLocalRules.minBet);
     const maxBet = BigInt(undergroundLocalRules.maxBet);
 
-    if (bet.amount > balance) {
+    if (slip.amount > balance) {
       throw new UndergroundLocalError(
         "INSUFFICIENT_BALANCE",
-        `The bet is ${bet.amount.toString()} points, more than the wallet holds.`,
+        `The slip is ${slip.amount.toString()} points, more than the wallet holds.`,
       );
     }
 
-    if (bet.amount < minBet) {
+    if (slip.amount < minBet) {
       throw new UndergroundLocalError(
         "BET_TOO_LOW",
         `Bet amount must be at least ${minBet.toString()}.`,
       );
     }
 
-    if (bet.amount > maxBet) {
+    if (slip.amount > maxBet) {
       throw new UndergroundLocalError(
         "BET_TOO_HIGH",
         `Bet amount must not exceed ${maxBet.toString()}.`,
@@ -325,11 +348,10 @@ export function startUndergroundLocalFight(
     throw new Error("createSeed returned an empty seed.");
   }
 
-  const main = playBout(fight.main, getBoutSeed(seed, 0));
-  const side = fight.side.map((matchup, index) =>
+  const bouts = fight.bouts.map((matchup, index) =>
     playBout(matchup, getBoutSeed(seed, index + 1)),
   );
-  const standings = [main, ...side].reduce(
+  const standings = bouts.reduce(
     (current, bout) =>
       applyUndergroundBout(current, {
         fightNo,
@@ -340,9 +362,10 @@ export function startUndergroundLocalFight(
       }),
     state.standings,
   );
-  const settledBet = bet ? settleBet(fightNo, bet, main) : null;
+  const settledSlip = slip ? settleSlip(fightNo, slip, bouts) : null;
   const startedAtMs = options.nowMs + undergroundLocalRules.prestartMs;
-  const finishedAtMs = startedAtMs + main.result.atMs;
+  const finishedAtMs =
+    startedAtMs + Math.max(...bouts.map((bout) => bout.result.atMs));
   const record: UndergroundLocalFightRecord = {
     commandId,
     fingerprint,
@@ -355,15 +378,14 @@ export function startUndergroundLocalFight(
     endsAt: new Date(
       finishedAtMs + undergroundLocalRules.resultMs,
     ).toISOString(),
-    main,
-    side,
-    bet: settledBet,
+    bouts,
+    slip: settledSlip,
   };
   const nextFight = bookFight(standings, fightNo + 1, `${seed}:next`);
   const nextBalance =
     balance -
-    (bet?.amount ?? BigInt(0)) +
-    BigInt(settledBet?.payoutAmount ?? "0");
+    (slip?.amount ?? BigInt(0)) +
+    BigInt(settledSlip?.payoutAmount ?? "0");
 
   return {
     balance: nextBalance.toString(),
@@ -383,22 +405,103 @@ export function startUndergroundLocalFight(
   };
 }
 
-// The full timeline of one bout of a played night, for the screen to replay:
-// 0 is the main bout, 1 and up the side bouts. Null when this engine would
-// not play it the same way (another engine version wrote it), so the screen
-// shows the stored result instead.
+// Shows the results of the night on screen now, as if its last bout had
+// just ended. The night was settled when it started; this only cuts its replay
+// short. Returns the same state when that night is not being replayed.
+export function revealUndergroundLocalFight(
+  state: UndergroundLocalState,
+  fightNo: number,
+  nowMs: number,
+): UndergroundLocalState {
+  const latest = state.fights[state.fights.length - 1];
+
+  if (
+    !latest ||
+    latest.fightNo !== fightNo ||
+    nowMs >= getUndergroundLocalRevealAt(latest)
+  ) {
+    return state;
+  }
+
+  return withLatestEndsAt(state, nowMs + undergroundLocalRules.resultMs);
+}
+
+// Takes the results of the night on screen down now, so the next night opens.
+// Returns the same state while that night is still being replayed, or once
+// its results are down.
+export function closeUndergroundLocalFight(
+  state: UndergroundLocalState,
+  fightNo: number,
+  nowMs: number,
+): UndergroundLocalState {
+  const latest = state.fights[state.fights.length - 1];
+
+  if (
+    !latest ||
+    latest.fightNo !== fightNo ||
+    nowMs < getUndergroundLocalRevealAt(latest) ||
+    !isOnScreen(latest, nowMs)
+  ) {
+    return state;
+  }
+
+  return withLatestEndsAt(state, nowMs);
+}
+
+// When the night's results go up: the end of its last bout, or earlier when
+// the player cut the replay short.
+export function getUndergroundLocalRevealAt(
+  fight: UndergroundLocalFightRecord,
+): number {
+  return Math.min(
+    Date.parse(fight.finishedAt),
+    Date.parse(fight.endsAt) - undergroundLocalRules.resultMs,
+  );
+}
+
+// When the screen may show a slip's outcome: the end of the first bout it
+// missed, or of the last bout it picked once every pick has won; at the latest
+// when the night's results go up.
+export function getUndergroundLocalSlipDecidedAt(
+  fight: UndergroundLocalFightRecord,
+): number | null {
+  if (!fight.slip) {
+    return null;
+  }
+
+  const startedAtMs = Date.parse(fight.startedAt);
+  const ends = fight.slip.picks.map((pick) => ({
+    hit: pick.hit,
+    atMs: startedAtMs + (fight.bouts[pick.boutNo - 1]?.result.atMs ?? 0),
+  }));
+  const misses = ends.filter((end) => !end.hit).map((end) => end.atMs);
+  const decidedAt =
+    misses.length > 0
+      ? Math.min(...misses)
+      : Math.max(...ends.map((end) => end.atMs));
+
+  return Math.min(decidedAt, getUndergroundLocalRevealAt(fight));
+}
+
+// The full timeline of one bout of a played night, for the screen to replay;
+// bouts count from 1. Null when this engine would not play it the same way
+// (another engine version wrote it), so the screen shows the stored result.
 export function replayUndergroundLocalBout(
   fight: UndergroundLocalFightRecord,
-  index: number,
+  boutNo: number,
 ): UndergroundBout | null {
-  const bout = index === 0 ? fight.main : fight.side[index - 1];
+  const bout = fight.bouts[boutNo - 1];
 
-  if (!bout || fight.engineVersion !== undergroundEngineVersion) {
+  if (
+    !bout ||
+    !Number.isInteger(boutNo) ||
+    fight.engineVersion !== undergroundEngineVersion
+  ) {
     return null;
   }
 
   const replay = simulateUndergroundBout({
-    seed: getBoutSeed(fight.seed, index),
+    seed: getBoutSeed(fight.seed, boutNo),
     red: getUndergroundFighter(bout.red),
     blue: getUndergroundFighter(bout.blue),
   });
@@ -410,13 +513,13 @@ export function replayUndergroundLocalBout(
     : null;
 }
 
-// Every bout of the nights whose result has come down, newest first.
+// Every bout of the nights whose results have come down, newest first.
 export function listUndergroundLocalBouts(
   state: UndergroundLocalState,
   nowMs: number,
   limit = defaultBoutListLimit,
 ): UndergroundLocalBoutSummary[] {
-  const bouts: UndergroundLocalBoutSummary[] = [];
+  const summaries: UndergroundLocalBoutSummary[] = [];
   const maxBouts = clampLimit(limit, defaultBoutListLimit);
 
   for (let index = state.fights.length - 1; index >= 0; index -= 1) {
@@ -426,13 +529,13 @@ export function listUndergroundLocalBouts(
       continue;
     }
 
-    for (const [boutIndex, bout] of [fight.main, ...fight.side].entries()) {
+    for (const [boutIndex, bout] of fight.bouts.entries()) {
       const winnerOdds =
         bout.result.winner === "RED" ? bout.odds.red : bout.odds.blue;
 
-      bouts.push({
+      summaries.push({
         fightNo: fight.fightNo,
-        main: boutIndex === 0,
+        boutNo: boutIndex + 1,
         red: bout.red,
         blue: bout.blue,
         odds: { ...bout.odds },
@@ -444,50 +547,53 @@ export function listUndergroundLocalBouts(
         upset: winnerOdds >= undergroundUpsetOdds,
       });
 
-      if (bouts.length >= maxBouts) {
-        return bouts;
+      if (summaries.length >= maxBouts) {
+        return summaries;
       }
     }
   }
 
-  return bouts;
+  return summaries;
 }
 
-// The device's bets, newest first, once each night's result has come down.
-export function listUndergroundLocalBets(
+// The device's slips, newest first, once each night's results have come down.
+export function listUndergroundLocalSlips(
   state: UndergroundLocalState,
   nowMs: number,
-  limit = defaultBetListLimit,
-): UndergroundLocalBetSummary[] {
-  const bets: UndergroundLocalBetSummary[] = [];
-  const maxBets = clampLimit(limit, defaultBetListLimit);
+  limit = defaultSlipListLimit,
+): UndergroundLocalSlipSummary[] {
+  const slips: UndergroundLocalSlipSummary[] = [];
+  const maxSlips = clampLimit(limit, defaultSlipListLimit);
 
   for (let index = state.fights.length - 1; index >= 0; index -= 1) {
     const fight = state.fights[index];
 
-    if (!fight?.bet || isOnScreen(fight, nowMs)) {
+    if (!fight?.slip || isOnScreen(fight, nowMs)) {
       continue;
     }
 
-    bets.push({
-      ...fight.bet,
+    slips.push({
+      ...fight.slip,
       fightNo: fight.fightNo,
-      red: fight.main.red,
-      blue: fight.main.blue,
       settledAt: fight.finishedAt,
+      picks: fight.slip.picks.map((pick) => ({
+        ...pick,
+        red: fight.bouts[pick.boutNo - 1]?.red ?? "",
+        blue: fight.bouts[pick.boutNo - 1]?.blue ?? "",
+      })),
     });
 
-    if (bets.length >= maxBets) {
+    if (slips.length >= maxSlips) {
       break;
     }
   }
 
-  return bets;
+  return slips;
 }
 
 // Reads a stored league back. Returns null when the value is not one this
-// version wrote; a damaged fight record or standing is dropped rather than the
-// rest, and a damaged open night is booked again.
+// version wrote; a damaged night or standing is dropped rather than the rest,
+// and a damaged open night is booked again.
 export function parseUndergroundLocalState(
   value: unknown,
 ): UndergroundLocalState | null {
@@ -541,62 +647,104 @@ function normalizeStartRequest(request: unknown) {
     throw invalidRequest("fightNo must be a positive integer.");
   }
 
-  const bet = normalizeBet(request.bet);
+  const slip = normalizeSlip(request.slip);
 
   return {
     commandId,
     fightNo: request.fightNo,
-    bet,
+    slip,
     fingerprint: JSON.stringify([
       request.fightNo,
-      bet ? [bet.corner, bet.amount.toString()] : null,
+      slip
+        ? [
+            slip.amount.toString(),
+            slip.picks.map((pick) => [pick.boutNo, pick.corner]),
+          ]
+        : null,
     ]),
   };
 }
 
-function normalizeBet(bet: unknown): NormalizedBet | null {
-  if (bet === null) {
+function normalizeSlip(slip: unknown): NormalizedSlip | null {
+  if (slip === null) {
     return null;
   }
 
-  if (!isRecord(bet)) {
-    throw invalidRequest("bet must be an object, or null to watch.");
-  }
-
-  if (bet.corner !== "RED" && bet.corner !== "BLUE") {
-    throw invalidRequest("bet.corner must be RED or BLUE.");
+  if (!isRecord(slip)) {
+    throw invalidRequest("slip must be an object, or null to watch.");
   }
 
   if (
-    typeof bet.amount !== "string" ||
-    !new RegExp(`^\\d{1,${maxAmountDigits}}$`).test(bet.amount) ||
-    BigInt(bet.amount) <= BigInt(0)
+    typeof slip.amount !== "string" ||
+    !new RegExp(`^\\d{1,${maxAmountDigits}}$`).test(slip.amount) ||
+    BigInt(slip.amount) <= BigInt(0)
   ) {
-    throw invalidRequest("bet.amount must be a positive integer.");
+    throw invalidRequest("slip.amount must be a positive integer.");
   }
 
-  return { corner: bet.corner, amount: BigInt(bet.amount) };
+  const { picks } = slip;
+
+  if (
+    !Array.isArray(picks) ||
+    picks.length === 0 ||
+    picks.length > undergroundLocalRules.maxPicks
+  ) {
+    throw invalidRequest(
+      `A slip needs 1 to ${undergroundLocalRules.maxPicks} picks.`,
+    );
+  }
+
+  const normalized = picks.map((pick, index): UndergroundLocalPickRequest => {
+    if (
+      !isRecord(pick) ||
+      !isPositiveInteger(pick.boutNo) ||
+      pick.boutNo > UNDERGROUND_LOCAL_BOUT_COUNT ||
+      !isCorner(pick.corner)
+    ) {
+      throw invalidRequest(
+        `picks[${index}] needs a boutNo from 1 to ${UNDERGROUND_LOCAL_BOUT_COUNT} and a corner of RED or BLUE.`,
+      );
+    }
+
+    return { boutNo: pick.boutNo, corner: pick.corner };
+  });
+
+  if (
+    new Set(normalized.map((pick) => pick.boutNo)).size !== normalized.length
+  ) {
+    throw invalidRequest("A slip picks each bout at most once.");
+  }
+
+  return {
+    amount: BigInt(slip.amount),
+    picks: normalized.sort((left, right) => left.boutNo - right.boutNo),
+  };
 }
 
+// Books the night's bouts, the best-rated pair first as the main event.
 function bookFight(
   standings: readonly UndergroundStanding[],
   fightNo: number,
   seed: string,
 ): UndergroundLocalFight {
-  const random = createUndergroundRandom(seed);
   const matchups = drawUndergroundMatchups(
     standings,
-    random,
-    1 + UNDERGROUND_LOCAL_SIDE_BOUT_COUNT,
-  );
-  const mainIndex = Math.floor(random() * matchups.length);
+    createUndergroundRandom(seed),
+    UNDERGROUND_LOCAL_BOUT_COUNT,
+  ).map((matchup) => toMatchup(standings, matchup));
+  const weight = (matchup: UndergroundLocalMatchup) =>
+    matchup.ratings.red + matchup.ratings.blue;
 
   return {
     fightNo,
-    main: toMatchup(standings, matchups[mainIndex] as UndergroundMatchup),
-    side: matchups
-      .filter((_, index) => index !== mainIndex)
-      .map((matchup) => toMatchup(standings, matchup)),
+    bouts: matchups
+      .map((matchup, index) => ({ matchup, index }))
+      .sort(
+        (left, right) =>
+          weight(right.matchup) - weight(left.matchup) ||
+          left.index - right.index,
+      )
+      .map(({ matchup }) => matchup),
   };
 }
 
@@ -628,24 +776,17 @@ function readNextFight(
   if (
     isRecord(value) &&
     value.fightNo === fightNo &&
-    isMatchupShape(value.main) &&
-    Array.isArray(value.side) &&
-    value.side.length === UNDERGROUND_LOCAL_SIDE_BOUT_COUNT &&
-    value.side.every(isMatchupShape)
+    Array.isArray(value.bouts) &&
+    value.bouts.length === UNDERGROUND_LOCAL_BOUT_COUNT &&
+    value.bouts.every(isMatchupShape)
   ) {
-    const matchups = [value.main, ...value.side];
-    const fighters = matchups.flatMap((matchup) => [matchup.red, matchup.blue]);
+    const bouts = value.bouts as UndergroundMatchup[];
+    const fighters = bouts.flatMap((matchup) => [matchup.red, matchup.blue]);
 
-    if (
-      new Set(fighters).size === fighters.length &&
-      fighters.every((id) =>
-        standings.some((standing) => standing.fighterId === id),
-      )
-    ) {
+    if (new Set(fighters).size === fighters.length) {
       return {
         fightNo,
-        main: toMatchup(standings, value.main),
-        side: value.side.map((matchup) => toMatchup(standings, matchup)),
+        bouts: bouts.map((matchup) => toMatchup(standings, matchup)),
       };
     }
   }
@@ -666,21 +807,33 @@ function playBout(
   return { ...cloneMatchup(matchup), result: bout.result };
 }
 
-function settleBet(
+function settleSlip(
   fightNo: number,
-  bet: NormalizedBet,
-  main: UndergroundLocalBoutRecord,
-): UndergroundLocalBet {
-  const odds = bet.corner === "RED" ? main.odds.red : main.odds.blue;
-  const won = main.result.winner === bet.corner;
+  slip: NormalizedSlip,
+  bouts: readonly UndergroundLocalBoutRecord[],
+): UndergroundLocalSlip {
+  const picks = slip.picks.map((pick): UndergroundLocalPick => {
+    const bout = bouts[pick.boutNo - 1] as UndergroundLocalBoutRecord;
+
+    return {
+      boutNo: pick.boutNo,
+      corner: pick.corner,
+      odds: pick.corner === "RED" ? bout.odds.red : bout.odds.blue,
+      hit: bout.result.winner === pick.corner,
+    };
+  });
+  const odds = picks.map((pick) => pick.odds);
+  const won = picks.every((pick) => pick.hit);
 
   return {
-    betId: `underground-${fightNo}`,
-    corner: bet.corner,
-    amount: bet.amount.toString(),
-    odds,
+    slipId: `underground-${fightNo}`,
+    amount: slip.amount.toString(),
+    picks,
+    odds: getUndergroundSlipOdds(odds),
     status: won ? "WON" : "LOST",
-    payoutAmount: won ? getUndergroundPayout(bet.amount, odds).toString() : "0",
+    payoutAmount: won
+      ? getUndergroundPayout(slip.amount, odds).toString()
+      : "0",
   };
 }
 
@@ -689,10 +842,8 @@ function standingsBefore(
   standings: readonly UndergroundStanding[],
   fight: UndergroundLocalFightRecord,
 ): UndergroundStanding[] {
-  const bouts = [fight.main, ...fight.side];
-
   return standings.map((standing) => {
-    for (const bout of bouts) {
+    for (const bout of fight.bouts) {
       const side =
         bout.red === standing.fighterId
           ? "red"
@@ -725,8 +876,25 @@ function standingsBefore(
   });
 }
 
-function getBoutSeed(seed: string, index: number) {
-  return index === 0 ? `${seed}:main` : `${seed}:side:${index}`;
+function withLatestEndsAt(
+  state: UndergroundLocalState,
+  endsAtMs: number,
+): UndergroundLocalState {
+  const latest = state.fights[
+    state.fights.length - 1
+  ] as UndergroundLocalFightRecord;
+
+  return {
+    ...state,
+    fights: [
+      ...state.fights.slice(0, -1),
+      { ...latest, endsAt: new Date(endsAtMs).toISOString() },
+    ],
+  };
+}
+
+function getBoutSeed(seed: string, boutNo: number) {
+  return `${seed}:bout:${boutNo}`;
 }
 
 function isOnScreen(fight: UndergroundLocalFightRecord, nowMs: number) {
@@ -761,11 +929,7 @@ function cloneMatchup(
 }
 
 function cloneFight(fight: UndergroundLocalFight): UndergroundLocalFight {
-  return {
-    fightNo: fight.fightNo,
-    main: cloneMatchup(fight.main),
-    side: fight.side.map(cloneMatchup),
-  };
+  return { fightNo: fight.fightNo, bouts: fight.bouts.map(cloneMatchup) };
 }
 
 function cloneBoutRecord(
@@ -795,6 +959,22 @@ function cloneBoutRecord(
   };
 }
 
+function cloneSlip(slip: UndergroundLocalSlip): UndergroundLocalSlip {
+  return {
+    slipId: slip.slipId,
+    amount: slip.amount,
+    picks: slip.picks.map((pick) => ({
+      boutNo: pick.boutNo,
+      corner: pick.corner,
+      odds: pick.odds,
+      hit: pick.hit,
+    })),
+    odds: slip.odds,
+    status: slip.status,
+    payoutAmount: slip.payoutAmount,
+  };
+}
+
 function cloneFightRecord(
   fight: UndergroundLocalFightRecord,
 ): UndergroundLocalFightRecord {
@@ -808,9 +988,8 @@ function cloneFightRecord(
     startedAt: fight.startedAt,
     finishedAt: fight.finishedAt,
     endsAt: fight.endsAt,
-    main: cloneBoutRecord(fight.main),
-    side: fight.side.map(cloneBoutRecord),
-    bet: fight.bet ? { ...fight.bet } : null,
+    bouts: fight.bouts.map(cloneBoutRecord),
+    slip: fight.slip ? cloneSlip(fight.slip) : null,
   };
 }
 
@@ -954,15 +1133,38 @@ function isBoutResult(value: unknown): value is UndergroundBoutResult {
   );
 }
 
-function isBet(value: unknown): value is UndergroundLocalBet {
+function isSlip(
+  value: unknown,
+  boutCount: number,
+): value is UndergroundLocalSlip {
+  if (
+    !isRecord(value) ||
+    typeof value.slipId !== "string" ||
+    !isPointString(value.amount) ||
+    !isPositiveInteger(value.odds) ||
+    (value.status !== "WON" && value.status !== "LOST") ||
+    !isPointString(value.payoutAmount) ||
+    !Array.isArray(value.picks) ||
+    value.picks.length === 0 ||
+    value.picks.length > boutCount
+  ) {
+    return false;
+  }
+
+  const picks = value.picks as unknown[];
+
   return (
-    isRecord(value) &&
-    typeof value.betId === "string" &&
-    isCorner(value.corner) &&
-    isPointString(value.amount) &&
-    isUndergroundOdds(value.odds) &&
-    (value.status === "WON" || value.status === "LOST") &&
-    isPointString(value.payoutAmount)
+    picks.every(
+      (pick) =>
+        isRecord(pick) &&
+        isPositiveInteger(pick.boutNo) &&
+        pick.boutNo <= boutCount &&
+        isCorner(pick.corner) &&
+        isUndergroundOdds(pick.odds) &&
+        typeof pick.hit === "boolean",
+    ) &&
+    new Set(picks.map((pick) => (pick as { boutNo: number }).boutNo)).size ===
+      picks.length
   );
 }
 
@@ -979,10 +1181,11 @@ function isFightRecord(value: unknown): value is UndergroundLocalFightRecord {
     isTimestamp(value.startedAt) &&
     isTimestamp(value.finishedAt) &&
     isTimestamp(value.endsAt) &&
-    isBoutRecord(value.main) &&
-    Array.isArray(value.side) &&
-    value.side.every(isBoutRecord) &&
-    (value.bet === null || isBet(value.bet))
+    Array.isArray(value.bouts) &&
+    value.bouts.length > 0 &&
+    value.bouts.length <= UNDERGROUND_LOCAL_BOUT_COUNT &&
+    value.bouts.every(isBoutRecord) &&
+    (value.slip === null || isSlip(value.slip, value.bouts.length))
   );
 }
 

@@ -1702,7 +1702,14 @@
   }
 
   .header {
+    column-gap: 8px;
     padding: 12px;
+  }
+
+  /* On a phone the home link sits beside the brand, and the balance and the
+     reward share the next row, each taking a full row when they do not fit. */
+  .brand {
+    flex: 1 1 calc(100% - 90px);
   }
 
   .brandMark {
@@ -1711,6 +1718,24 @@
 
   .brandTitle {
     font-size: 1.35rem;
+  }
+
+  .wallet {
+    display: contents;
+  }
+
+  .homeLink {
+    order: 1;
+  }
+
+  .balance,
+  .rewardButton {
+    flex: 1 1 auto;
+    order: 2;
+  }
+
+  .balance {
+    justify-content: space-between;
   }
 
   .tabs {

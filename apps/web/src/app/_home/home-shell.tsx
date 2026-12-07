@@ -12,7 +12,7 @@ type HomeShellProps = {
 // lobby's dotted cream paper.
 export function HomeShell({ actions, children }: HomeShellProps) {
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#f7efe2] font-[family-name:var(--font-geist-sans)] text-[#111827]">
+    <main className="relative min-h-screen overflow-hidden bg-[#f7efe2] text-[#111827]">
       <RetroTexture />
       <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-[1260px] flex-col gap-5 px-5 pt-4 pb-10 sm:gap-6 sm:px-8 sm:pt-6 lg:px-10">
         <header className="flex items-center justify-between gap-4">

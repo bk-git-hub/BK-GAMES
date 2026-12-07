@@ -25,6 +25,34 @@ import {
   type UndergroundStandingBout,
 } from "@bk-games/game-engine";
 
+// What the screens need from the engine, so the web app reads BK Underground
+// through this module alone, and the types that name the shapes this module
+// already returns. Fighter stats, traits and twists stay out.
+export {
+  getUndergroundPayout,
+  getUndergroundSlipOdds,
+  rankUndergroundStandings,
+  undergroundBoutRules,
+  undergroundUpsetOdds,
+} from "@bk-games/game-engine";
+export type {
+  UndergroundBout,
+  UndergroundBoutEvent,
+  UndergroundBoutResult,
+  UndergroundBuild,
+  UndergroundCorner,
+  UndergroundFinishMethod,
+  UndergroundFoul,
+  UndergroundImpact,
+  UndergroundOdds,
+  UndergroundRoundStats,
+  UndergroundStanding,
+  UndergroundStandingBout,
+  UndergroundStoppage,
+  UndergroundStrike,
+  UndergroundStrikeOutcome,
+} from "@bk-games/game-engine";
+
 // BK Underground on one device, with no account and no server. The league
 // (every fighter's record and rating), the fight nights and the slips live in
 // the device document beside the points every game shares. A fight night is
@@ -511,6 +539,18 @@ export function replayUndergroundLocalBout(
     replay.result.atMs === bout.result.atMs
     ? replay
     : null;
+}
+
+// The nights whose results have come down, newest first, for the history
+// screen and its replays.
+export function listUndergroundLocalNights(
+  state: UndergroundLocalState,
+  nowMs: number,
+): UndergroundLocalFightRecord[] {
+  return state.fights
+    .filter((fight) => !isOnScreen(fight, nowMs))
+    .reverse()
+    .map(cloneFightRecord);
 }
 
 // Every bout of the nights whose results have come down, newest first.

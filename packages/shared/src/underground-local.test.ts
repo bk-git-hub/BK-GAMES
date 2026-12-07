@@ -18,6 +18,7 @@ import {
   getUndergroundLocalSlipDecidedAt,
   getUndergroundLocalView,
   listUndergroundLocalBouts,
+  listUndergroundLocalNights,
   listUndergroundLocalSlips,
   parseUndergroundLocalState,
   replayUndergroundLocalBout,
@@ -495,9 +496,23 @@ test("the screen holds a night's results back until it is over", () => {
     listUndergroundLocalSlips(played.underground, at + 1_000),
     [],
   );
+  assert.deepEqual(
+    listUndergroundLocalNights(played.underground, at + 1_000).map(
+      (night) => night.fightNo,
+    ),
+    [1],
+  );
 
   const endsAtMs = Date.parse(fight.endsAt);
+  const nights = listUndergroundLocalNights(played.underground, endsAtMs);
   const after = getUndergroundLocalView(contextOf(played), endsAtMs);
+
+  assert.deepEqual(
+    nights.map((night) => night.fightNo),
+    [2, 1],
+  );
+  assert.deepEqual(nights[0], fight);
+  assert.notEqual(nights[0], played.underground.fights[1]);
   const bouts = listUndergroundLocalBouts(played.underground, endsAtMs);
   const [main] = fight.bouts as [UndergroundLocalBoutRecord];
 

@@ -34,7 +34,8 @@ apps/game-server
 
 packages/shared
   기기 내 엔진(BK Derby racing-local.ts, blackjack-local.ts, baccarat-local.ts)과 공용 기기 지갑(device-local.ts),
-  BK Derby 티켓 규칙(racing-tickets.ts), deterministic racing simulation과 replay timeline,
+  BK Derby 티켓 규칙(racing-tickets.ts), 말 40마리와 출전표·배당(racing-stable.ts, racing-card.ts),
+  결과 추첨과 replay timeline(racing-card-simulation.ts, 휴면 서버는 racing-simulation.ts),
   BK Derby HTTP contract, card-game socket contract (기기 내 카드 테이블도 같은 모양을 쓴다)
 
 packages/db
@@ -46,7 +47,7 @@ packages/game-engine
 
 중요한 원칙:
 
-- BK Derby는 기기 내 엔진이 베팅 가능 여부, 레이스 seed, 최종 결과, 정산을 결정한다. 화면은 같은 seed로 같은 시뮬레이션을 재생한다. 지갑은 브라우저 저장소에만 있고 어디로도 보내지 않는다.
+- BK Derby는 기기 내 엔진이 베팅 가능 여부, 출전표 배당, 레이스 seed, 최종 결과, 정산을 결정한다. 화면은 같은 seed와 저장된 결승 시각으로 같은 레이스를 재생한다. 지갑은 브라우저 저장소에만 있고 어디로도 보내지 않는다.
 - 블랙잭과 바카라도 기기 내 엔진이 셔플, 딜링, 베팅 검증, 정산을 결정한다. 서버 타이머가 하던 단계는 그 단계를 시작한 명령 안에서 끝내고, 화면은 서버가 보내던 갱신을 같은 속도로 재생한다.
 - 세 게임 모두 무료 포인트 솔로 게임이라 플레이어가 자기 포인트를 고쳐도 지킬 대상이 없다. 그래서 서버 권위 원칙의 예외로 둔다(`AGENTS.md`). 대신 멱등성, 전부-아니면-전무 처리, 정수 배당 계산은 기기 안에서도 지킨다.
 - 서버 경로(휴면 서버 경마, 휴면 카드 게임 서버)는 기존 원칙을 그대로 따른다. 포인트 증감은 `packages/db`의 transaction helper로만 처리하고, `wallets.balance`와 `point_ledgers`를 같은 DB transaction 안에서 갱신하며, 잔액은 본인에게만 돌려준다.
@@ -66,7 +67,7 @@ packages/game-engine
 | Auth | Better Auth | PostgreSQL-backed session, Drizzle adapter, Next.js auth route 통합 (휴면: 지금은 가입 없음) |
 | Game token | jose JWT | web session을 카드 게임 socket identity로 안전하게 bridge (휴면) |
 | Shared contract | TypeScript shared package | 프론트/서버 HTTP·socket payload type 불일치 감소 |
-| Race simulation | `packages/shared/src/racing-simulation.ts` pure functions | 정산과 화면 재생이 같은 seed에서 같은 레이스를 계산 |
+| Race model | `packages/shared/src/racing-card.ts`, `racing-card-simulation.ts` pure functions | 출전표 능력치로 배당과 결과 확률을 정하고, 정산과 화면 재생이 같은 seed에서 같은 레이스를 계산 (휴면 서버는 `racing-simulation.ts`) |
 | Card rules | `packages/game-engine` 블랙잭/바카라 pure functions | 서버 버전과 기기 내 테이블이 같은 규칙으로 딜링·정산 |
 | Test | Jest, Vitest, node:test, smoke scripts | game-server service/gateway, pure engine, shared simulation, DB client, DB transaction path 검증 |
 | Local infra | Docker Compose PostgreSQL | 로컬 DB 개발/검증 환경 구성 |
@@ -260,17 +261,19 @@ BK Derby의 HTTP contract는 `packages/shared/src/racing-solo.ts`에, 카드 게
 레이스 timing:
 
 ```text
-출발 버튼 → 카운트다운 10초 → 레이스 (50초 안에 끝나는 seed만 사용) → 결과 표시 10초
+출발 버튼 → 카운트다운 10초 → 레이스 (거리에 따라 약 35~45초) → 결과 표시 10초
 replay tick interval: 100ms (브라우저)
 ```
 
 주요 구현 (기기 내 엔진):
 
-- `startRacingLocalRace`가 요청 형태 → 멱등성 → 잔액 → 티켓별 한도 순서로 검사하고(서버와 같은 순서와 에러 코드), 통과하면 스테이크 차감, seed 추첨, 정산을 한 번의 상태 변경으로 처리
-- 티켓을 모두 확정한 뒤에 `crypto.getRandomValues`로 무작위 seed를 뽑는다. 50초 안에 끝나는 seed가 나올 때까지 최대 8번 뽑고, 끝내 없으면 레이스를 취소하고 전액 환불
-- 적중 판정과 배당은 `packages/shared/src/racing-tickets.ts`의 정수 계산 (배당률 분자/분모를 티켓에 저장)
-- 화면은 같은 seed로 deterministic simulation을 재생 (`buildRacingSimulationTimeline`)
-- `finishedAt`은 마지막 말이 화면에서 결승선을 통과하는 시각이다. 그 전까지 레이스 내역은 그 레이스를 빼고, 화면은 배당과 티켓 결과를 보여주지 않는다. 레이스 도중 새로고침해도 결과가 미리 보이지 않고 재생이 이어진다
+- 레이스마다 출전표가 있다. 말 40마리(`racing-stable.ts`: 스피드·지구력·순발력·안정성과 주행 습성) 중 6마리, 거리, 그날 컨디션을 레이스 번호로 정하고, 거리·페이스·컨디션을 반영한 능력치로 우승 확률을 정한다(`racing-card.ts`). 레이스 번호가 같으면 출전표도 같다
+- 일곱 가지 마권의 배당은 출전표로 계산한 정확한 적중 확률에 지급률 90%를 적용해 0.1 단위로 내린 고정 배당이다(1.0~999.9배)
+- `startRacingLocalRace`가 요청 형태 → 멱등성 → 출전표(레이스 번호) → 잔액 → 티켓별 한도 순서로 검사하고(출전표 외에는 서버와 같은 순서와 에러 코드), 통과하면 출전표 배당으로 티켓을 팔고 스테이크 차감, seed 추첨, 정산을 한 번의 상태 변경으로 처리. 출발 요청은 마권을 고른 출전표의 레이스 번호를 함께 보내고, 그 사이 다른 탭에서 레이스가 돌았으면 `RACE_CARD_CHANGED`로 거절한다
+- 티켓을 모두 확정한 뒤에 `crypto.getRandomValues`로 무작위 seed를 뽑고, 그 seed로 출전표의 우승 확률대로 순위와 결승 시각을 추첨한다(Plackett-Luce, `drawRacingCardRaceResult`). 모든 말이 결승선을 통과하므로 다시 뽑거나 취소하지 않는다
+- 적중 판정과 지급액은 `packages/shared/src/racing-tickets.ts`의 정수 계산 (판매한 배당률 분자를 티켓에 저장)
+- 화면은 같은 seed와 저장된 결승 시각으로 레이스를 재생한다(`buildRacingCardRaceTimeline`). 말은 주행 습성(도주/선행/선입/추입)대로 달리고, 레이스의 20%에서는 뒤처져 있던 3착 이내 말이 막판에 몰아친다. 재생은 결과를 바꾸지 않는다. 출전표 이전의 레이스는 원래 시뮬레이션(`buildRacingSimulationTimeline`)으로 재생한다
+- `finishedAt`은 마지막 말이 화면에서 결승선을 통과하는 시각이다. 그 전까지 레이스 내역은 그 레이스를 빼고, 화면은 지급액과 티켓 결과를 보여주지 않는다. 레이스 도중 새로고침해도 결과가 미리 보이지 않고 재생이 이어진다
 - 빈 슬립으로 출발하면 포인트를 쓰지 않는 연습 레이스를 한다 (기록하지 않음)
 - 일일 보상(한국 시간 하루 1,000P, 세 게임 공용)은 로비, 경주 화면, 두 카드 테이블에서 받는다
 
@@ -289,14 +292,14 @@ TRIFECTA
 정확한 설명:
 
 ```text
-BK Derby는 플레이어가 출발을 누르면 기기 내 엔진이 슬립 전체를 검증하고, 티켓을 확정한 뒤 무작위 seed를 뽑아 deterministic simulation으로 최종 순위를 계산하고 정산합니다. 이 결과를 Web Lock 안에서 브라우저 저장소에 한 번에 기록하고, 화면은 같은 seed로 레이스를 재생하며 배당은 화면에서 레이스가 끝난 뒤에 보여줍니다.
+BK Derby는 플레이어가 출발을 누르면 기기 내 엔진이 슬립 전체를 검증하고, 티켓을 출전표의 고정 배당으로 확정한 뒤 무작위 seed를 뽑아 출전표의 확률대로 최종 순위를 추첨하고 정산합니다. 이 결과를 Web Lock 안에서 브라우저 저장소에 한 번에 기록하고, 화면은 같은 seed와 결승 시각으로 레이스를 재생하며 지급액은 화면에서 레이스가 끝난 뒤에 보여줍니다.
 ```
 
 주의할 표현:
 
 ```text
 "서버가 결과를 정한다"는 지금의 BK Derby와 다르다. 결과는 기기에서 정하고, 서버 권위 버전은 휴면 상태다.
-"서버가 레이스를 실시간으로 중계한다", "모든 tick을 DB에 저장한다"도 현재 구현과 다르다. seed만 있으면 어느 tick이든 다시 계산할 수 있다.
+"서버가 레이스를 실시간으로 중계한다", "모든 tick을 DB에 저장한다"도 현재 구현과 다르다. seed와 저장된 결승 시각만 있으면 어느 tick이든 다시 계산할 수 있다.
 ```
 
 ### 휴면 서버 구현
@@ -410,7 +413,7 @@ corepack pnpm --filter @bk-games/db test
 corepack pnpm --filter @bk-games/shared test
 ```
 
-BK Derby 기기 내 엔진은 `@bk-games/shared` 테스트(`racing-local.test.ts`, `racing-tickets.test.ts`)가 검증한다: 한국 시간 일일 보상 경계, 거절된 슬립의 무변경, 멱등 재시도와 충돌, 정산과 배당, replay 결정성, 내역 노출 시점, 저장 상태 파싱.
+BK Derby 기기 내 엔진은 `@bk-games/shared` 테스트(`racing-local.test.ts`, `racing-card.test.ts`, `racing-card-simulation.test.ts`, `racing-tickets.test.ts`)가 검증한다: 한국 시간 일일 보상 경계, 거절된 슬립의 무변경, 멱등 재시도와 충돌, 바뀐 출전표의 거절, 출전표 결정성과 적중 확률 합, 배당과 지급률, 주행 습성 사이 균형, 결과 추첨 빈도, 역전과 막판 추입 빈도, 정산과 배당, replay 결정성, 내역 노출 시점, 저장 상태 파싱(출전표 이전 레이스 포함).
 
 블랙잭/바카라 기기 내 엔진과 공용 지갑은 `blackjack-local.test.ts`, `baccarat-local.test.ts`, `device-local.test.ts`가 검증한다: 서버 순서와 속도의 딜링·공개, split/double/surrender/딜러 피크, 배당, 거절된 베팅의 무변경, 멱등 재시도, shoe 교체와 장부 맞춤, 저장 상태 파싱, 세 게임 공용 잔액과 일일 보상, 예전 BK Derby 문서 이전.
 
@@ -469,7 +472,7 @@ Next.js 웹 앱, 공유 게임 규칙·contract 패키지, DB 패키지를 모�
 
 근거:
 
-- `packages/shared/src/racing-local.ts`, `racing-tickets.ts` (기기 내 엔진)
+- `packages/shared/src/racing-local.ts`, `racing-tickets.ts`, `racing-card.ts`, `racing-card-simulation.ts` (기기 내 엔진)
 - `apps/web/src/lib/bk-derby-local.ts`
 - `packages/shared/src/blackjack-local.ts`, `baccarat-local.ts`, `device-local.ts` (기기 내 카드 테이블과 공용 지갑)
 - 휴면 서버 버전: `apps/web` (`/api/racing/solo` route handler), `packages/db/src/racing-solo.ts`
@@ -544,20 +547,20 @@ TypeScript typecheck, Jest/Vitest/node:test 테스트, DB smoke script를 통해
 
 - game-server Jest specs
 - game-engine Vitest specs
-- shared node:test (simulation, replay timeline, 기기 내 엔진 세 개와 공용 지갑, 티켓 규칙)
+- shared node:test (simulation, 출전표와 배당, replay timeline, 기기 내 엔진 세 개와 공용 지갑, 티켓 규칙)
 - db smoke scripts (`smoke:racing-solo` 포함)
 
 ### deterministic simulation과 replay
 
 ```text
-BK Derby는 티켓을 확정한 뒤 뽑은 seed를 레이스 기록에 고정하고, 정산과 화면 재생이 같은 deterministic simulation을 쓰도록 구성해 화면의 레이스와 정산 결과를 항상 일치시킴
+BK Derby는 티켓을 확정한 뒤 뽑은 seed와 그 seed로 추첨한 결승 시각을 레이스 기록에 고정하고, 화면은 같은 seed로 그 결승 시각을 향해 달리는 레이스를 재생하도록 구성해 화면의 레이스와 정산 결과를 항상 일치시킴
 ```
 
 근거:
 
 - 레이스 기록의 seed (기기: `racing-local.ts`, 휴면 서버: `racing_races.seed`)
-- `buildRacingSimulationFinal` (정산)
-- `buildRacingSimulationTimeline` (화면 재생)
+- `drawRacingCardRaceResult` (기기 정산), `buildRacingSimulationFinal` (휴면 서버 정산)
+- `buildRacingCardRaceTimeline`, `buildRacingSimulationTimeline` (화면 재생)
 - shared simulation과 기기 내 엔진의 replay 결정성 테스트
 
 주의:

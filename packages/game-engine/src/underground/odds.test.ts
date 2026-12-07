@@ -9,6 +9,8 @@ import {
   isUndergroundOdds,
   rateUndergroundBout,
   undergroundOddsRange,
+  undergroundPricingScale,
+  undergroundRatingScale,
   undergroundStartRating,
 } from "./odds";
 
@@ -24,7 +26,11 @@ describe("BK Underground odds", () => {
 
   it("prices the better record shorter, with no house margin", () => {
     const odds = getUndergroundOdds(1_620, 1_480);
-    const chance = getUndergroundWinChance(1_620, 1_480);
+    const chance = getUndergroundWinChance(
+      1_620,
+      1_480,
+      undergroundPricingScale,
+    );
 
     expect(odds.red).toBeLessThan(200);
     expect(odds.blue).toBeGreaterThan(200);
@@ -32,6 +38,16 @@ describe("BK Underground odds", () => {
     expect(odds.blue).toBe(Math.round(100 / (1 - chance)));
     // Fair prices: the implied chances add up to about one.
     expect(100 / odds.red + 100 / odds.blue).toBeCloseTo(1, 2);
+  });
+
+  it("reads a rating gap more gently for the odds than for the ratings", () => {
+    // Records overstate how far apart two fighters really are, so the odds
+    // read the gap on a wider scale: x1.50 / x3.02 rather than x1.45 / x3.24.
+    expect(undergroundPricingScale).toBeGreaterThan(undergroundRatingScale);
+    expect(getUndergroundOdds(1_620, 1_480)).toEqual({ red: 150, blue: 302 });
+    expect(getUndergroundWinChance(1_620, 1_480)).toBeGreaterThan(
+      getUndergroundWinChance(1_620, 1_480, undergroundPricingScale),
+    );
   });
 
   it("keeps lopsided odds inside the range", () => {

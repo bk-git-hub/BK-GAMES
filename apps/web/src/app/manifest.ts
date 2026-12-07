@@ -9,7 +9,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "BK Games",
     short_name: "BK Games",
     description:
-      "Free daily points for BK Derby horse racing, blackjack, and baccarat. No sign-up: your points stay on this device.",
+      "Free daily points for BK Derby horse racing, BK Underground fight nights, blackjack, and baccarat. No sign-up: your points stay on this device.",
     start_url: "/",
     scope: "/",
     display: "standalone",
@@ -40,6 +40,13 @@ export default function manifest(): MetadataRoute.Manifest {
       {
         name: "BK Derby",
         url: "/racing/bk-derby",
+        icons: [
+          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+        ],
+      },
+      {
+        name: "BK Underground",
+        url: "/underground",
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
         ],

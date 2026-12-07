@@ -1,7 +1,7 @@
 // BK Games service worker. It makes the app installable and lets every game
-// run without a network: BK Derby, blackjack, and baccarat keep their points,
-// races, and tables on the device, so cached pages, scripts, and art are all
-// they need.
+// run without a network: BK Derby, BK Underground, blackjack, and baccarat
+// keep their points, races, fights, and tables on the device, so cached pages,
+// scripts, and art are all they need.
 //
 // Two caches:
 // - Pages: the HTML of the app's pages and the /_next files they load, for
@@ -9,7 +9,8 @@
 //   page always opens offline. The app registers this script as
 //   /sw.js?v=<build>, so each deploy installs a fresh worker that caches its
 //   own build and deletes the previous build's cache.
-// - Assets: racing art and audio and the playing cards, loaded by fixed URLs.
+// - Assets: racing art and audio, the playing cards, and the fighters' flags,
+//   loaded by fixed URLs.
 //   They outlive deploys; each new worker revalidates them with conditional
 //   requests, so unchanged files are not downloaded again.
 //
@@ -27,7 +28,13 @@ const ASSETS_CACHE = `${CACHE_PREFIX}assets`;
 
 // Pages cached at install. Offline, a page that was never cached opens the
 // first one instead.
-const SHELL_PAGES = ["/", "/racing/bk-derby", "/blackjack", "/baccarat"];
+const SHELL_PAGES = [
+  "/",
+  "/racing/bk-derby",
+  "/underground",
+  "/blackjack",
+  "/baccarat",
+];
 
 // Every card face the blackjack table can deal.
 const CARD_FACES = [
@@ -36,7 +43,14 @@ const CARD_FACES = [
   ["C", "D", "H", "S"].map((suit) => `/cards/royal-noir/${rank}${suit}.svg`),
 );
 
-// The art and audio BK Derby loads and the card faces, cached at install.
+// The flag beside every BK Underground fighter's name.
+const UNDERGROUND_FLAGS = [
+  "br", "ca", "cn", "de", "fi", "fr", "gb", "ie", "in", "is", "it",
+  "jm", "jp", "ke", "kr", "mn", "mx", "ph", "th", "tr", "us", "vn",
+].map((code) => `/underground/flags/${code}.svg`);
+
+// The art and audio BK Derby loads, the card faces, and the flags, cached at
+// install.
 const SHELL_ASSETS = [
   "/racing/audio/william-tell-overture-remix.mp3",
   "/racing/generated-reference-style/track-straight-middle.png",
@@ -47,11 +61,13 @@ const SHELL_ASSETS = [
   "/racing/generated-reference-style/horse-05-purple-gallop-7f.png",
   "/racing/generated-reference-style/horse-06-green-gallop-7f.png",
   ...CARD_FACES,
+  ...UNDERGROUND_FLAGS,
 ];
 
-// Other racing and card assets are cached the first time they load.
+// Other racing, card, and BK Underground assets are cached the first time
+// they load.
 const ASSET_PATTERN =
-  /^\/(?:racing|cards)\/.+\.(?:png|jpe?g|webp|gif|svg|mp3|m4a|ogg|wav)$/i;
+  /^\/(?:racing|cards|underground)\/.+\.(?:png|jpe?g|webp|gif|svg|mp3|m4a|ogg|wav)$/i;
 
 // How long a page load waits for the network before the cached copy opens.
 const NAVIGATION_TIMEOUT_MS = 3000;

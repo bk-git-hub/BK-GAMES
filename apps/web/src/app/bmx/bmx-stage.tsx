@@ -191,6 +191,25 @@ export function BmxStage(props: BmxStageProps) {
     rendererRef.current?.setSound(sound ? audio : null);
   }, [sound]);
 
+  // The crowd plays only while the race is on screen. The sound is one shared
+  // instance, so without this it would play on in a hidden tab or on the next
+  // page after a client-side navigation.
+  useEffect(() => {
+    const audio = getBmxAudio();
+    const onVisibilityChange = () => {
+      audio.setEnabled(
+        latest.current.sound && document.visibilityState === "visible",
+      );
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      audio.setEnabled(false);
+    };
+  }, []);
+
   return (
     <section
       aria-label="레이스 중계 화면"

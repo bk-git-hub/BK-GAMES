@@ -1,13 +1,16 @@
 // BK BMX sound, made on the device with Web Audio (no sound files): a crowd
 // bed that swells on crashes, holeshots and the finish, the start lights'
-// beeps, and the thud of a crash. One shared instance for the page. Browsers
-// only start audio from a tap or click, so call unlock() from one (the sound
-// toggle, the start button); until then, and while sound is off, every call
-// is silent. Safe to import on the server and where Web Audio is missing.
+// beeps, and the thud of a crash. One shared instance, which outlives the
+// page on a client-side navigation: switch it off when the race leaves the
+// screen, since off also suspends the audio. Browsers only start audio from a
+// tap or click, so call unlock() from one (the sound toggle, the start
+// button); until then, and while sound is off, every call is silent. Safe to
+// import on the server and where Web Audio is missing.
 
 export type BmxSound = {
   // Starts or resumes audio; call it from a tap or click.
   unlock(): void;
+  // Off silences the crowd and suspends the audio until it is back on.
   setEnabled(on: boolean): void;
   isEnabled(): boolean;
   // Swell the crowd to `level`, then after `hold` seconds settle back to
@@ -59,7 +62,9 @@ function createBmxAudio(): BmxSound {
         crowdGain.connect(master);
         src.start();
       }
-      if (c.state === "suspended") void c.resume();
+      // Resume even while the state still reads "running": switching sound
+      // off suspends the audio, and that suspend may not have landed yet.
+      c.resume().catch(() => undefined);
     } catch {
       c = null;
       master = null;
@@ -95,6 +100,7 @@ function createBmxAudio(): BmxSound {
       } else if (c && crowdGain) {
         crowdGain.gain.cancelScheduledValues(c.currentTime);
         crowdGain.gain.setValueAtTime(0, c.currentTime);
+        c.suspend().catch(() => undefined);
       }
     },
     isEnabled() {

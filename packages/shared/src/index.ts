@@ -7,6 +7,8 @@ export * from "./racing-random.js";
 export * from "./racing-stable.js";
 export * from "./racing-card.js";
 export * from "./racing-card-simulation.js";
+export * from "./racing-form.js";
+export * from "./racing-tipsters.js";
 export * from "./racing-local.js";
 export * from "./blackjack-local.js";
 export * from "./baccarat-local.js";

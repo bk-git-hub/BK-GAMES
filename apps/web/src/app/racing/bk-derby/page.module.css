@@ -1929,7 +1929,7 @@
 }
 
 .raceCardStyle,
-.raceCardCondition {
+.raceCardPopularity {
   background: rgb(4 9 10 / 36%);
   border: 1px solid rgb(255 255 255 / 10%);
   border-radius: 4px;
@@ -1946,12 +1946,9 @@
   color: #9ee2ff;
 }
 
-.raceCardConditionUp {
-  color: #66ef9b;
-}
-
-.raceCardConditionDown {
-  color: #ffb6a8;
+.raceCardPopularity {
+  border-color: rgb(255 244 196 / 30%);
+  color: #fff4c4;
 }
 
 .raceCardForm {
@@ -1969,18 +1966,15 @@
   line-height: 1;
 }
 
-.raceCardStats {
+.raceCardRecord {
   display: grid;
   gap: 4px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
 }
 
-.raceCardStats span {
-  background: linear-gradient(
-    90deg,
-    rgb(102 239 155 / 26%) var(--stat),
-    rgb(4 9 10 / 36%) var(--stat)
-  );
+.raceCardRecord div {
+  background: rgb(4 9 10 / 36%);
   border: 1px solid rgb(255 255 255 / 10%);
   border-radius: 4px;
   display: grid;
@@ -1989,20 +1983,29 @@
   padding: 3px 4px;
 }
 
-.raceCardStats em {
+.raceCardRecord dt {
   color: #9fb6aa;
   font-size: 9px;
-  font-style: normal;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
 }
 
-.raceCardStats strong {
+.raceCardRecord dd {
   color: #f5f8f5;
   font-size: 11px;
   font-weight: 900;
   line-height: 1;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.raceCardNoRecord {
+  color: #9fb6aa;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 0;
 }
 
 .horseRecordRank {
@@ -2039,6 +2042,272 @@
   background: linear-gradient(135deg, #f1b179, #8d4b20);
   border-color: rgb(244 178 116 / 72%);
   color: #1f1007;
+}
+
+/* The paid tipsters, under the ticket window. Each grade has its color. */
+.tipsterPanel {
+  background:
+    linear-gradient(180deg, rgb(9 18 19 / 94%), rgb(5 11 12 / 96%)),
+    linear-gradient(90deg, rgb(255 244 196 / 8%), transparent);
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 8px;
+  box-shadow:
+    0 16px 42px rgb(0 0 0 / 28%),
+    inset 0 1px 0 rgb(255 255 255 / 10%);
+  color: #f5f8f5;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+
+.tipsterList,
+.tipsterPick,
+.tipsterResults ul {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tipsterList {
+  gap: 6px;
+}
+
+.tipsterItem {
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 7%),
+    rgb(255 255 255 / 3%)
+  );
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-left: 3px solid var(--tipster-color);
+  border-radius: 6px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 8px 8px;
+}
+
+.tipsterGold {
+  --tipster-color: #f6be37;
+}
+
+.tipsterSilver {
+  --tipster-color: #c9d3d9;
+}
+
+.tipsterBronze {
+  --tipster-color: #d98a4e;
+}
+
+.tipsterTopline {
+  align-items: center;
+  display: grid;
+  gap: 7px;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+}
+
+.tipsterGrade {
+  align-items: center;
+  background: var(--tipster-color);
+  border-radius: 4px;
+  color: #111827;
+  display: inline-flex;
+  font-size: 11px;
+  font-weight: 900;
+  height: 22px;
+  justify-content: center;
+  line-height: 1;
+  width: 22px;
+}
+
+.tipsterTopline strong {
+  color: #f5f8f5;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1.1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tipsterTopline em {
+  color: #fff4c4;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.tipsterMotto,
+.tipsterLine {
+  font-size: 11px;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.tipsterMotto {
+  color: #c5d5cd;
+  font-weight: 700;
+}
+
+.tipsterLine {
+  color: #fff4c4;
+  font-style: italic;
+  font-weight: 800;
+}
+
+.tipsterRates {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  justify-content: space-between;
+}
+
+.tipsterRates span {
+  color: var(--tipster-color);
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.tipsterRates small {
+  color: #9fb6aa;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.tipsterBuyButton,
+.tipsterApplyButton {
+  border-radius: 5px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0;
+  line-height: 1;
+  min-height: 30px;
+  padding: 8px 10px;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.tipsterBuyButton {
+  background: var(--tipster-color);
+  border: 1px solid var(--tipster-color);
+  color: #111827;
+}
+
+.tipsterBuyButton:hover:not(:disabled) {
+  background: #fff4c4;
+  border-color: #fff4c4;
+}
+
+.tipsterApplyButton {
+  background: transparent;
+  border: 1px solid rgb(255 244 196 / 36%);
+  color: #fff4c4;
+}
+
+.tipsterApplyButton:hover:not(:disabled) {
+  background: rgb(255 244 196 / 16%);
+  border-color: rgb(255 244 196 / 62%);
+}
+
+.tipsterBuyButton:disabled,
+.tipsterApplyButton:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.tipsterPick {
+  gap: 5px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tipsterPick li {
+  align-items: center;
+  background: rgb(4 9 10 / 36%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 5px;
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  min-width: 0;
+  padding: 5px 4px;
+}
+
+.tipsterPick small {
+  color: #9fb6aa;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.tipsterPick em {
+  color: #dbe6df;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tipsterResults {
+  border-top: 1px dashed rgb(255 255 255 / 14%);
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.tipsterResults ul {
+  gap: 4px;
+}
+
+.tipsterResults li {
+  align-items: center;
+  display: grid;
+  font-size: 11px;
+  gap: 8px;
+  grid-template-columns: max-content max-content minmax(0, 1fr);
+  line-height: 1.2;
+}
+
+.tipsterResults li strong {
+  color: #f5f8f5;
+  font-weight: 900;
+}
+
+.tipsterResults li span {
+  color: #fff4c4;
+  font-weight: 900;
+}
+
+.tipsterResults li em {
+  font-style: normal;
+  font-weight: 800;
+  justify-self: end;
+  text-align: right;
+}
+
+.tipsterHit {
+  color: #66ef9b;
+}
+
+.tipsterMiss {
+  color: #ffb6a8;
+}
+
+.tipsterWaiting {
+  color: #9fb6aa;
 }
 
 .raceHistoryEmpty {
@@ -2572,21 +2841,26 @@
     order: 2;
   }
 
-  /* The card follows the betting panel; the lists come after it. */
+  /* The tipsters and the card follow the betting panel; the lists come
+     after them. */
   .trackWithBetting .raceHistoryDeck {
     display: contents;
   }
 
-  .trackWithBetting .raceCardPanel {
+  .trackWithBetting .tipsterPanel {
     order: 3;
   }
 
-  .trackWithBetting .ticketHistoryPanel {
+  .trackWithBetting .raceCardPanel {
     order: 4;
   }
 
-  .trackWithBetting .raceHistoryList {
+  .trackWithBetting .ticketHistoryPanel {
     order: 5;
+  }
+
+  .trackWithBetting .raceHistoryList {
+    order: 6;
   }
 
   .trackWithBetting .raceViewport {

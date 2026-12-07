@@ -13,19 +13,21 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Home } from "lucide-react";
 import {
-  buildRacingCardOddsBoard,
   getRacingCardOddsNumerator,
   type RacingCardOddsBoard,
   type RacingCardPace,
 } from "@bk-games/shared/src/racing-card";
+import { getRacingDistanceBand } from "@bk-games/shared/src/racing-form";
 import {
   RacingLocalError,
-  getRacingLocalCard,
+  buildRacingLocalOddsBoard,
   getRacingLocalDate,
-  getRacingLocalHorses,
   type RacingLocalBetHistorySnapshot,
+  type RacingLocalCardView,
   type RacingLocalErrorCode,
+  type RacingLocalRaceTip,
   type RacingLocalStateResponse,
+  type RacingLocalTipsterView,
 } from "@bk-games/shared/src/racing-local";
 import type {
   RacingSoloConfig,
@@ -37,14 +39,24 @@ import {
   RACING_ODDS_DENOMINATOR,
   calculateRacingPayoutAmount,
 } from "@bk-games/shared/src/racing-tickets";
+import {
+  RACING_TIP_BET_TYPES,
+  getRacingTipSelection,
+  getRacingTipster,
+  isRacingTipHit,
+  type RacingTipsterGrade,
+  type RacingTipsterId,
+} from "@bk-games/shared/src/racing-tipsters";
 import type {
   RacingBetHistoryStatus,
   RacingBetType,
+  RacingHorseSnapshot,
   RacingRaceEntrySnapshot,
   RacingSettledRaceSnapshot,
 } from "@bk-games/shared/src/socket-events";
 
 import {
+  buyLocalDerbyTip,
   claimLocalDerbyDailyReward,
   getLocalDerbyDailyReward,
   listLocalDerbyBets,
@@ -184,13 +196,6 @@ type BetHistoryViewState = {
   status: HistoryStatus;
 };
 
-// A stable horse's results in this device's races, newest first.
-type HorseForm = {
-  recentRanks: number[];
-  starts: number;
-  wins: number;
-};
-
 type RacingBetTypeConfig = {
   description: string;
   label: string;
@@ -238,14 +243,32 @@ type DailyRewardOutcome =
   | { ok: true; claimed: boolean; amount: string }
   | { ok: false };
 
+type BuyTipOutcome =
+  | { ok: true; replayed: boolean; walletBalance: string }
+  | { ok: false; code: RacingLocalErrorCode; message: string };
+
+// The next race's card and tipsters, as the device last gave them.
+type LoadedRaceCard = {
+  card: RacingLocalCardView;
+  horses: RacingHorseSnapshot[];
+  tipsters: RacingLocalTipsterView[];
+};
+
+// The picks the player bought for a race on screen; the finish order only
+// once its horses have crossed the line.
+type BoughtTipsView = {
+  raceNo: number;
+  tips: RacingLocalRaceTip[];
+  names: Map<number, string>;
+  finishOrder: number[] | null;
+};
+
 const activeClockMs = 100;
 const idleClockMs = 1_000;
 const raceHistoryLimit = 8;
-// A horse runs in about one race in seven, so its form reads every race the
-// device keeps.
-const raceFormLimit = 50;
-const recentFormCount = 3;
 const betHistoryLimit = 20;
+const noHorses: RacingHorseSnapshot[] = [];
+const noTipsters: RacingLocalTipsterView[] = [];
 // The countdown from the start button to the gates opening; the on-device
 // engine's prestartMs (packages/shared/src/racing-local.ts) matches it.
 const startCountdownWindowMs = 10_000;
@@ -373,12 +396,16 @@ const paceLabels: Record<RacingCardPace, { label: string; detail: string }> = {
   },
 };
 
-const horseStatLabels = [
-  { key: "speed", label: "스피드", detail: "짧은 경주에서 중요합니다." },
-  { key: "stamina", label: "지구력", detail: "긴 경주에서 중요합니다." },
-  { key: "burst", label: "순발력", detail: "막판 스퍼트의 힘입니다." },
-  { key: "consistency", label: "안정성", detail: "컨디션 기복이 적습니다." },
-] as const;
+const distanceBandLabels = ["단거리", "중거리", "장거리"] as const;
+
+const tipsterGradeLabels: Record<
+  RacingTipsterGrade,
+  { label: string; className: string }
+> = {
+  GOLD: { label: "금", className: "tipsterGold" },
+  SILVER: { label: "은", className: "tipsterSilver" },
+  BRONZE: { label: "동", className: "tipsterBronze" },
+};
 
 const assetHorses: AssetHorse[] = [
   {
@@ -524,10 +551,27 @@ export function BkDerbyClient() {
   const shownCard =
     (run && trackView.race.raceId === run.raceId ? run.card : null) ??
     solo.cardView;
-  const horseForms = useMemo(
-    () => buildHorseForms(raceHistory.races),
-    [raceHistory.races],
-  );
+  // The picks bought for the last points race stay up until the next one,
+  // and show whether they hit once its horses cross the line.
+  const boughtTips = useMemo<BoughtTipsView | null>(() => {
+    if (!lastPointsRun || lastPointsRun.boughtTips.length === 0) {
+      return null;
+    }
+
+    return {
+      raceNo: lastPointsRun.raceNo,
+      tips: lastPointsRun.boughtTips,
+      names: new Map(
+        lastPointsRun.entries.map((entry) => [entry.number, entry.name]),
+      ),
+      finishOrder:
+        finishedPointsRaceId === lastPointsRun.raceId
+          ? [...lastPointsRun.entries]
+              .sort((left, right) => left.finalRank - right.finalRank)
+              .map((entry) => entry.number)
+          : null,
+    };
+  }, [finishedPointsRaceId, lastPointsRun]);
   const bettingHorses = useMemo<BetHorseOption[]>(
     () =>
       lineup.map((entry) => ({
@@ -535,6 +579,10 @@ export function BkDerbyClient() {
         name: entry.name,
         number: entry.number,
       })),
+    [lineup],
+  );
+  const horseNames = useMemo(
+    () => new Map(lineup.map((entry) => [entry.number, entry.name])),
     [lineup],
   );
   const availableBetTypeConfigs = useMemo(
@@ -944,6 +992,63 @@ export function BkDerbyClient() {
     setBetFeedback(null);
   };
 
+  const handleBuyTip = async (tipsterId: RacingTipsterId) => {
+    const tipster = solo.tipsters.find((entry) => entry.id === tipsterId);
+
+    if (!tipster || !solo.card || solo.pendingTipsterId) {
+      return;
+    }
+
+    showFeedback({
+      detail: `${tipster.name}에게 ${formatPointText(tipster.price)}P를 내는 중입니다.`,
+      title: "픽 구매",
+      tone: "pending",
+    });
+
+    const outcome = await solo.buyTip(tipsterId, solo.card.raceNo);
+
+    if (!outcome.ok) {
+      showFeedback({
+        detail: outcome.message,
+        title:
+          outcome.code === "INSUFFICIENT_BALANCE"
+            ? "포인트 부족"
+            : "픽 구매 실패",
+        tone: "error",
+      });
+      return;
+    }
+
+    showFeedback({
+      detail: outcome.replayed
+        ? "이미 산 픽입니다. 포인트는 다시 나가지 않았습니다."
+        : `${tipster.name}의 예상 1·2·3착이 열렸습니다.`,
+      title: "픽 도착",
+      tone: "success",
+    });
+  };
+
+  const handleApplyTip = (entryNumbers: number[]) => {
+    const selection = getRacingTipSelection(
+      entryNumbers,
+      effectiveBetType,
+    ).filter((entryNumber) => lineupNumbers.has(entryNumber));
+
+    if (selection.length === 0) {
+      return;
+    }
+
+    setSelectedBetNumbers(selection);
+    showFeedback({
+      detail: `${activeBetTypeConfig.label} ${formatEntryNumbers(
+        selection,
+        activeBetTypeConfig.ordered,
+      )} · 금액을 정하고 마권에 담아 주세요.`,
+      title: "픽대로 골랐습니다",
+      tone: "success",
+    });
+  };
+
   const handleClaimDailyReward = async () => {
     const outcome = await solo.claimDailyReward();
 
@@ -1232,7 +1337,7 @@ export function BkDerbyClient() {
               </div>
 
               <div className={styles.raceHistoryDeck}>
-                <RaceCardPanel card={shownCard} forms={horseForms} />
+                <RaceCardPanel card={shownCard} />
                 <RaceHistoryList
                   emptyText={
                     hasWallet
@@ -1289,6 +1394,21 @@ export function BkDerbyClient() {
                 slipTotal={slipTotal}
                 startValidationReason={startValidationReason}
                 timerText={racePhaseValue}
+                walletBalance={displayedWalletBalance}
+              />
+              <TipsterPanel
+                applyLabel={activeBetTypeConfig.label}
+                boughtTips={boughtTips}
+                canApply={hasWallet && !solo.isStartPending}
+                canBuy={hasWallet && solo.isStateFresh}
+                horseNames={horseNames}
+                onApply={handleApplyTip}
+                onBuy={(tipsterId) => {
+                  void handleBuyTip(tipsterId);
+                }}
+                pendingTipsterId={solo.pendingTipsterId}
+                raceNo={solo.card?.raceNo ?? null}
+                tipsters={solo.tipsters}
                 walletBalance={displayedWalletBalance}
               />
               <TicketHistoryPanel
@@ -1879,20 +1999,187 @@ function TicketHistoryPanel({
   );
 }
 
-// The race card: each horse's odds, how it runs, its condition and stats,
-// and its last results on this device.
-function RaceCardPanel({
-  card,
-  forms,
+// The paid tipsters. A bought pick shows the tipster's first three for the
+// next race, and the bet picker takes it for any bet type. The picks bought
+// for the last points race show what they hit once its horses cross the line.
+function TipsterPanel({
+  applyLabel,
+  boughtTips,
+  canApply,
+  canBuy,
+  horseNames,
+  onApply,
+  onBuy,
+  pendingTipsterId,
+  raceNo,
+  tipsters,
+  walletBalance,
 }: {
-  card: SoloRaceCard | null;
-  forms: Map<string, HorseForm>;
+  applyLabel: string;
+  boughtTips: BoughtTipsView | null;
+  canApply: boolean;
+  canBuy: boolean;
+  horseNames: Map<number, string>;
+  onApply: (entryNumbers: number[]) => void;
+  onBuy: (tipsterId: RacingTipsterId) => void;
+  pendingTipsterId: RacingTipsterId | null;
+  raceNo: number | null;
+  tipsters: RacingLocalTipsterView[];
+  walletBalance: number | null;
 }) {
+  if (raceNo === null || tipsters.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className={styles.tipsterPanel} aria-label="Tipsters">
+      <div className={styles.ticketListHeader}>
+        <span>픽스터 · Race {raceNo} 예상 1·2·3착</span>
+        <strong title="이번 경주에 산 픽">
+          {tipsters.filter((tipster) => tipster.tip).length}
+        </strong>
+      </div>
+
+      <ul className={styles.tipsterList}>
+        {tipsters.map((tipster) => {
+          const grade = tipsterGradeLabels[tipster.grade];
+          const canAfford =
+            walletBalance !== null && walletBalance >= Number(tipster.price);
+          const { record, tip } = tipster;
+
+          return (
+            <li
+              className={`${styles.tipsterItem} ${styles[grade.className]}`}
+              key={tipster.id}
+            >
+              <div className={styles.tipsterTopline}>
+                <span
+                  className={styles.tipsterGrade}
+                  title={`${grade.label} 등급`}
+                >
+                  {grade.label}
+                </span>
+                <strong>{tipster.name}</strong>
+                <em>{formatPointText(tipster.price)}P</em>
+              </div>
+              <p className={styles.tipsterMotto}>{tipster.motto}</p>
+              <div className={styles.tipsterRates}>
+                <span title="이 픽스터가 내세우는 적중률">
+                  단승 {tipster.winRate}% · 연승 {tipster.placeRate}%
+                </span>
+                <small title="이 기기에서 끝난 최근 경주의 적중 횟수">
+                  {record.races > 0
+                    ? `최근 ${record.races}경주 단승 ${record.hits.WIN} · 연승 ${record.hits.PLACE}`
+                    : "이 기기 기록 없음"}
+                </small>
+              </div>
+              {tip ? (
+                <>
+                  <ol className={styles.tipsterPick} aria-label="예상 1·2·3착">
+                    {tip.entryNumbers.map((entryNumber, index) => (
+                      <li key={entryNumber}>
+                        <small>{index + 1}착</small>
+                        <span
+                          className={`${styles.raceCardNumber} ${
+                            styles[getHistoryHorseColor(entryNumber)]
+                          }`}
+                        >
+                          {entryNumber}
+                        </span>
+                        <em>{horseNames.get(entryNumber) ?? ""}</em>
+                      </li>
+                    ))}
+                  </ol>
+                  <p className={styles.tipsterLine}>“{tip.line}”</p>
+                  <button
+                    className={styles.tipsterApplyButton}
+                    disabled={!canApply}
+                    onClick={() => onApply(tip.entryNumbers)}
+                    type="button"
+                  >
+                    {applyLabel} 픽대로 고르기
+                  </button>
+                </>
+              ) : (
+                <button
+                  className={styles.tipsterBuyButton}
+                  disabled={!canBuy || !canAfford || pendingTipsterId !== null}
+                  onClick={() => onBuy(tipster.id)}
+                  title={canAfford ? undefined : "포인트가 부족합니다."}
+                  type="button"
+                >
+                  {pendingTipsterId === tipster.id
+                    ? "픽 받는 중"
+                    : `${formatPointText(tipster.price)}P 내고 픽 받기`}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {boughtTips ? (
+        <div className={styles.tipsterResults}>
+          <div className={styles.ticketListHeader}>
+            <span>Race {boughtTips.raceNo}에서 산 픽</span>
+          </div>
+          <ul>
+            {boughtTips.tips.map((tip) => {
+              const hits = boughtTips.finishOrder
+                ? getTipHitLabels(tip.entryNumbers, boughtTips.finishOrder)
+                : null;
+
+              return (
+                <li key={tip.tipsterId}>
+                  <strong>
+                    {getRacingTipster(tip.tipsterId)?.name ?? tip.tipsterId}
+                  </strong>
+                  <span
+                    title={tip.entryNumbers
+                      .map(
+                        (entryNumber) =>
+                          `${entryNumber}번 ${boughtTips.names.get(entryNumber) ?? ""}`,
+                      )
+                      .join(" / ")}
+                  >
+                    {tip.entryNumbers.join("-")}
+                  </span>
+                  <em
+                    className={
+                      hits === null
+                        ? styles.tipsterWaiting
+                        : hits.length > 0
+                          ? styles.tipsterHit
+                          : styles.tipsterMiss
+                    }
+                  >
+                    {hits === null
+                      ? "결과 대기중"
+                      : hits.length > 0
+                        ? `적중 ${hits.join(" · ")}`
+                        : "모두 빗나감"}
+                  </em>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+// The race card: each horse's odds, how it runs and its record before the
+// race. The crowd sets the odds from the same record; how good a horse really
+// is, and how it is on the day, stay hidden.
+function RaceCardPanel({ card }: { card: SoloRaceCard | null }) {
   if (!card) {
     return null;
   }
 
   const pace = paceLabels[card.pace];
+  const bandLabel = distanceBandLabels[getRacingDistanceBand(card.distanceM)];
+  const popularity = getPopularityRanks(card.entries);
 
   return (
     <section className={styles.raceCardPanel} aria-label="Race card">
@@ -1902,8 +2189,8 @@ function RaceCardPanel({
           <strong>Race {card.raceNo} 출전표</strong>
         </div>
         <div className={styles.raceCardMeta}>
-          <em title="짧은 경주는 스피드, 긴 경주는 지구력이 중요합니다.">
-            {formatPoints(card.distanceM)}m
+          <em title="거리마다 강한 말이 다릅니다. 거리별 평균 착순을 참고하세요.">
+            {formatPoints(card.distanceM)}m {bandLabel}
           </em>
           <em title={pace.detail}>{pace.label}</em>
         </div>
@@ -1912,8 +2199,7 @@ function RaceCardPanel({
       <ol className={styles.raceCardList}>
         {card.entries.map((entry) => {
           const style = runningStyleLabels[entry.style];
-          const form = forms.get(entry.horseId);
-          const recentRanks = form?.recentRanks.slice(0, recentFormCount) ?? [];
+          const { form } = entry;
 
           return (
             <li className={styles.raceCardItem} key={entry.number}>
@@ -1933,25 +2219,22 @@ function RaceCardPanel({
                   {style.label}
                 </span>
                 <span
-                  className={getConditionClassName(entry.condition)}
-                  title="오늘 컨디션"
+                  className={styles.raceCardPopularity}
+                  title="단승 배당이 낮을수록 인기가 많습니다."
                 >
-                  {getConditionLabel(entry.condition)}
+                  인기 {popularity.get(entry.number) ?? "-"}위
                 </span>
                 <span
                   className={styles.raceCardForm}
-                  title={
-                    form
-                      ? `이 기기에서 ${form.starts}전 ${form.wins}승`
-                      : "이 기기에서 뛴 기록이 없습니다"
-                  }
+                  title="최근 5경주, 왼쪽이 가장 최근입니다."
                 >
                   <small>최근</small>
-                  {recentRanks.length > 0 ? (
-                    recentRanks.map((rank, index) => (
+                  {form && form.recent.length > 0 ? (
+                    form.recent.map((run, index) => (
                       <HorseRecordRankBadge
                         key={`${entry.horseId}-${index}`}
-                        rank={rank}
+                        rank={run.rank}
+                        title={`${formatPoints(run.distanceM)}m ${formatKoreanRank(run.rank)}`}
                       />
                     ))
                   ) : (
@@ -1959,22 +2242,30 @@ function RaceCardPanel({
                   )}
                 </span>
               </div>
-              <div className={styles.raceCardStats}>
-                {horseStatLabels.map((stat) => (
-                  <span
-                    key={stat.key}
-                    style={
-                      {
-                        "--stat": `${getStatBarPercent(entry[stat.key])}%`,
-                      } as CSSProperties
-                    }
-                    title={`${stat.label} ${entry[stat.key]}: ${stat.detail}`}
-                  >
-                    <em>{stat.label}</em>
-                    <strong>{entry[stat.key]}</strong>
-                  </span>
-                ))}
-              </div>
+              {form ? (
+                <dl className={styles.raceCardRecord}>
+                  <div title="통산 출전과 우승">
+                    <dt>통산</dt>
+                    <dd>
+                      {form.starts}전 {form.wins}승
+                    </dd>
+                  </div>
+                  <div title="통산 평균 착순">
+                    <dt>평균</dt>
+                    <dd>{formatAverageRank(form.rankTotal, form.starts)}</dd>
+                  </div>
+                  <div title={`${bandLabel} ${form.bandStarts}전 평균 착순`}>
+                    <dt>{bandLabel}</dt>
+                    <dd>
+                      {formatAverageRank(form.bandRankTotal, form.bandStarts)}
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <p className={styles.raceCardNoRecord}>
+                  전적 기록이 없는 경주입니다.
+                </p>
+              )}
             </li>
           );
         })}
@@ -1983,8 +2274,18 @@ function RaceCardPanel({
   );
 }
 
-function HorseRecordRankBadge({ rank }: { rank: number }) {
-  return <span className={getHorseRecordRankClassName(rank)}>{rank}</span>;
+function HorseRecordRankBadge({
+  rank,
+  title,
+}: {
+  rank: number;
+  title?: string;
+}) {
+  return (
+    <span className={getHorseRecordRankClassName(rank)} title={title}>
+      {rank}
+    </span>
+  );
 }
 
 function RaceHistoryList({
@@ -2062,6 +2363,7 @@ function useSoloRacing() {
     null,
   );
   const [nextRaceNo, setNextRaceNo] = useState(1);
+  const [loadedCard, setLoadedCard] = useState<LoadedRaceCard | null>(null);
   const [nextPracticeNo, setNextPracticeNo] = useState(1);
   const [runs, setRuns] = useState<SoloRuns>({ current: null });
   const [practiceRuns, setPracticeRuns] = useState<SoloRaceRun[]>([]);
@@ -2073,28 +2375,39 @@ function useSoloRacing() {
   const [clockMs, setClockMs] = useState(0);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>("loading");
   const [isStartPending, setIsStartPending] = useState(false);
+  const [pendingTipsterId, setPendingTipsterId] =
+    useState<RacingTipsterId | null>(null);
   const runsRef = useRef(runs);
   const pendingStartRef = useRef<{
     commandId: string;
     fingerprint: string;
   } | null>(null);
+  const pendingTipRef = useRef<{ commandId: string; key: string } | null>(null);
   const isClockFast =
     runs.current !== null && clockMs < runs.current.timeline.roundEndMs;
-  // The next race's card; a race number always makes the same card.
-  const card = useMemo(() => getRacingLocalCard(nextRaceNo), [nextRaceNo]);
-  const horses = useMemo(() => getRacingLocalHorses(card), [card]);
+  // The next race's card as the device keeps it: the horses' records, the
+  // crowd's odds and the tipsters. Shown only while it is the next race's.
+  const nextCard = loadedCard?.card.raceNo === nextRaceNo ? loadedCard : null;
+  const card = nextCard?.card ?? null;
+  const horses = nextCard?.horses ?? noHorses;
+  const tipsters = nextCard?.tipsters ?? noTipsters;
   const payoutRateBps = config?.payoutRateBps ?? null;
   const oddsBoard = useMemo(
     () =>
-      payoutRateBps === null
-        ? null
-        : buildRacingCardOddsBoard(card, payoutRateBps),
+      card && payoutRateBps !== null
+        ? buildRacingLocalOddsBoard(card, payoutRateBps)
+        : null,
     [card, payoutRateBps],
   );
   const cardView = useMemo(
-    () => (oddsBoard ? createRaceCardView(card, oddsBoard) : null),
+    () => (card && oddsBoard ? createRaceCardView(card, oddsBoard) : null),
     [card, oddsBoard],
   );
+  const lastPointsRun = pointsRuns.last;
+  const finishedPointsRaceId =
+    lastPointsRun && clockMs >= lastPointsRun.timeline.finishMs
+      ? lastPointsRun.raceId
+      : null;
 
   useEffect(() => {
     runsRef.current = runs;
@@ -2109,6 +2422,11 @@ function useSoloRacing() {
       // Starts name the race whose card they were picked from, so this follows
       // the device exactly, even when another tab ran a race.
       setNextRaceNo(state.nextRaceNo);
+      setLoadedCard({
+        card: state.card,
+        horses: state.horses,
+        tipsters: state.tipsters,
+      });
       setLoadStatus("ready");
       setClockMs(receivedAtMs);
 
@@ -2204,6 +2522,28 @@ function useSoloRacing() {
     };
   }, [isClockFast]);
 
+  // The tipsters' records count a race once its horses have crossed the line.
+  useEffect(() => {
+    if (!finishedPointsRaceId) {
+      return;
+    }
+
+    let isActive = true;
+
+    Promise.resolve()
+      .then(loadLocalDerbyState)
+      .then((state) => {
+        if (isActive) {
+          applyState(state, Date.now());
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      isActive = false;
+    };
+  }, [applyState, finishedPointsRaceId]);
+
   const showRun = useCallback((run: SoloRaceRun, nowMs: number) => {
     const nextRuns = { current: run };
 
@@ -2213,7 +2553,7 @@ function useSoloRacing() {
   }, []);
 
   const startPracticeRace = useCallback((): StartRaceOutcome => {
-    if (!config || !cardView) {
+    if (!config || !card || !cardView) {
       return {
         ok: false,
         code: "RACING_UNAVAILABLE",
@@ -2277,6 +2617,7 @@ function useSoloRacing() {
 
         if (response.race.status === "CANCELLED") {
           setHistoryVersion((current) => current + 1);
+          void loadState().catch(() => undefined);
 
           return { ok: true, kind: "cancelled" };
         }
@@ -2289,6 +2630,7 @@ function useSoloRacing() {
 
         if (!run) {
           setHistoryVersion((current) => current + 1);
+          void loadState().catch(() => undefined);
 
           return {
             ok: false,
@@ -2302,6 +2644,9 @@ function useSoloRacing() {
           last: run,
           previousRaceId: current.last?.raceId ?? current.previousRaceId,
         }));
+        // The next race's card, now that this one has run. The race is on
+        // screen already, so reading the device does not pick it up again.
+        void loadState().catch(() => undefined);
 
         return { ok: true, kind: "points", replayed: response.replayed };
       } catch (error) {
@@ -2338,7 +2683,74 @@ function useSoloRacing() {
     }
   }, []);
 
+  const buyTip = useCallback(
+    async (
+      tipsterId: RacingTipsterId,
+      raceNo: number,
+    ): Promise<BuyTipOutcome> => {
+      const key = `${raceNo}:${tipsterId}`;
+      const pendingTip = pendingTipRef.current;
+      // Retrying the same purchase reuses its command id, so a pick that was
+      // already paid for is returned instead of charged twice.
+      const commandId =
+        pendingTip?.key === key
+          ? pendingTip.commandId
+          : `solo-tip:${createRandomHex(16)}`;
+
+      pendingTipRef.current = { commandId, key };
+      setPendingTipsterId(tipsterId);
+
+      try {
+        const response = await buyLocalDerbyTip({
+          commandId,
+          raceNo,
+          tipsterId,
+        });
+
+        pendingTipRef.current = null;
+        setWalletBalance(response.walletBalance);
+        setLoadedCard((current) =>
+          current?.card.raceNo === raceNo
+            ? {
+                ...current,
+                tipsters: current.tipsters.map((tipster) =>
+                  tipster.id === tipsterId
+                    ? { ...tipster, tip: response.tip }
+                    : tipster,
+                ),
+              }
+            : current,
+        );
+
+        return {
+          ok: true,
+          replayed: response.replayed,
+          walletBalance: response.walletBalance,
+        };
+      } catch (error) {
+        const code =
+          error instanceof RacingLocalError ? error.code : "UNKNOWN_ERROR";
+
+        if (code === "IDEMPOTENCY_CONFLICT" || code === "RACE_CARD_CHANGED") {
+          pendingTipRef.current = null;
+        }
+
+        // Show the wallet, or the card, as the device has it now.
+        if (code === "INSUFFICIENT_BALANCE" || code === "RACE_CARD_CHANGED") {
+          void loadState().catch(() => undefined);
+        }
+
+        return { ok: false, code, message: getTipErrorMessage(code) };
+      } finally {
+        setPendingTipsterId(null);
+      }
+    },
+    [loadState],
+  );
+
   return {
+    buyTip,
+    card,
     cardView,
     claimDailyReward,
     clockMs,
@@ -2352,12 +2764,14 @@ function useSoloRacing() {
     nextPracticeNo,
     nextRaceNo,
     oddsBoard,
+    pendingTipsterId,
     pointsRuns,
     practiceRuns,
     reload,
     runs,
     startPointsRace,
     startPracticeRace,
+    tipsters,
     viewer,
     walletBalance,
   };
@@ -2384,7 +2798,7 @@ function useSoloRaceHistory(
     let isActive = true;
 
     Promise.resolve()
-      .then(() => listLocalDerbyRaces(raceFormLimit))
+      .then(() => listLocalDerbyRaces(raceHistoryLimit))
       .then((body) => {
         if (isActive) {
           setHistory({ errorMessage: null, races: body.races, status: "ready" });
@@ -2498,6 +2912,26 @@ function getRequestErrorMessage(code: RacingLocalErrorCode) {
     default:
       return "경주를 시작하지 못했습니다. 다시 시도해 주세요.";
   }
+}
+
+function getTipErrorMessage(code: RacingLocalErrorCode) {
+  switch (code) {
+    case "RACE_CARD_CHANGED":
+      return "출전표가 바뀌었습니다. 새 출전표의 픽을 받아 주세요.";
+    case "INSUFFICIENT_BALANCE":
+      return "포인트가 부족합니다. 오늘의 포인트를 받아 주세요.";
+    case "IDEMPOTENCY_CONFLICT":
+      return "이전 구매 요청과 내용이 달라졌습니다. 다시 시도해 주세요.";
+    default:
+      return "픽을 받지 못했습니다. 다시 시도해 주세요.";
+  }
+}
+
+// The bet types a pick would have won, by the ticket rules.
+function getTipHitLabels(entryNumbers: number[], finishOrder: number[]) {
+  return RACING_TIP_BET_TYPES.filter((betType) =>
+    isRacingTipHit(entryNumbers, betType, finishOrder),
+  ).map((betType) => getRacingBetTypeConfig(betType).label);
 }
 
 function getStartErrorTitle(code: RacingLocalErrorCode) {
@@ -2827,28 +3261,6 @@ function getHistoryHorseColor(number: number): AssetHorse["color"] {
   );
 }
 
-// Settled races newest first; a horse is the same stable horse in every race.
-function buildHorseForms(races: RacingSettledRaceSnapshot[]) {
-  const forms = new Map<string, HorseForm>();
-
-  for (const race of races) {
-    for (const entry of race.entries) {
-      const form = forms.get(entry.horseId) ?? {
-        recentRanks: [],
-        starts: 0,
-        wins: 0,
-      };
-
-      form.starts += 1;
-      form.wins += entry.finalRank === 1 ? 1 : 0;
-      form.recentRanks.push(entry.finalRank);
-      forms.set(entry.horseId, form);
-    }
-  }
-
-  return forms;
-}
-
 function getAvailableBetTypeConfigs(betTypes: RacingBetType[] | null) {
   const availableTypes = betTypes?.length
     ? new Set(betTypes)
@@ -3024,39 +3436,6 @@ function getHorseOddsText(
   }
 
   return `${isSingle ? "" : "단승 "}x${formatOdds(odds)}`;
-}
-
-function getConditionLabel(condition: number) {
-  if (condition >= 2) {
-    return "컨디션 최상";
-  }
-
-  if (condition === 1) {
-    return "컨디션 좋음";
-  }
-
-  if (condition === 0) {
-    return "컨디션 보통";
-  }
-
-  return condition === -1 ? "컨디션 나쁨" : "컨디션 최악";
-}
-
-function getConditionClassName(condition: number) {
-  if (condition > 0) {
-    return `${styles.raceCardCondition} ${styles.raceCardConditionUp}`;
-  }
-
-  if (condition < 0) {
-    return `${styles.raceCardCondition} ${styles.raceCardConditionDown}`;
-  }
-
-  return styles.raceCardCondition;
-}
-
-// Stable stats run from about 50 to 95; the bar spreads that range out.
-function getStatBarPercent(value: number) {
-  return Math.round(clamp((value - 40) / 60, 0.05, 1) * 100);
 }
 
 function getSelectionSlotLabel(config: RacingBetTypeConfig, index: number) {
@@ -3543,6 +3922,23 @@ function formatRank(rank: number | null) {
   }
 
   return `${rank}th`;
+}
+
+function formatAverageRank(rankTotal: number, starts: number) {
+  return starts > 0 ? `${(rankTotal / starts).toFixed(1)}착` : "-";
+}
+
+// The crowd's favorite first: the lower the win odds, the more popular.
+function getPopularityRanks(entries: SoloRaceCard["entries"]) {
+  return new Map(
+    entries.map((entry) => [
+      entry.number,
+      1 +
+        entries.filter(
+          (other) => other.winOddsNumerator < entry.winOddsNumerator,
+        ).length,
+    ]),
+  );
 }
 
 function formatKoreanRank(rank: number | null) {

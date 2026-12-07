@@ -10,6 +10,7 @@ import {
   getRacingCardPace,
   getRacingCardProbabilities,
   getRacingCardSelectionKey,
+  getRacingFormTrend,
   getRacingOddsNumeratorForProbability,
 } from "./racing-card.js";
 import {
@@ -91,8 +92,55 @@ test("a race number always makes the same card of six stable horses", () => {
     assertClose(sum(card.entries.map((entry) => entry.winProbability)), 1);
   }
 
-  assert.throws(() => buildRacingCard(0), RangeError);
+  // Zero and below are the pre-season.
+  assert.equal(buildRacingCard(0).raceNo, 0);
+  assert.equal(buildRacingCard(-59).entries.length, RACING_CARD_FIELD_SIZE);
   assert.throws(() => buildRacingCard(1.5), RangeError);
+  assert.throws(() => buildRacingCard(Number.NaN), RangeError);
+});
+
+test("no horse runs two races in a row, and a block runs 36 horses once", () => {
+  for (let raceNo = -60; raceNo <= 400; raceNo += 1) {
+    const ran = new Set(
+      buildRacingCard(raceNo).entries.map((entry) => entry.horseId),
+    );
+
+    assert.ok(
+      buildRacingCard(raceNo + 1).entries.every(
+        (entry) => !ran.has(entry.horseId),
+      ),
+      `race ${raceNo}`,
+    );
+  }
+
+  for (let first = -59; first <= 400; first += 6) {
+    const horses = Array.from({ length: 6 }, (_, index) =>
+      buildRacingCard(first + index).entries.map((entry) => entry.horseId),
+    ).flat();
+
+    assert.equal(new Set(horses).size, 36, `block from race ${first}`);
+  }
+});
+
+test("a horse's form drifts slowly within four rating points", () => {
+  for (const horse of RACING_STABLE) {
+    let previous = getRacingFormTrend(horse.horseId, -60);
+    let lowest = previous;
+    let highest = previous;
+
+    for (let raceNo = -59; raceNo <= 600; raceNo += 1) {
+      const trend = getRacingFormTrend(horse.horseId, raceNo);
+
+      assert.ok(Math.abs(trend) <= 4, `${horse.name} ${trend}`);
+      assert.ok(Math.abs(trend - previous) < 0.5, `${horse.name} ${raceNo}`);
+      lowest = Math.min(lowest, trend);
+      highest = Math.max(highest, trend);
+      previous = trend;
+    }
+
+    // Every horse has its ups and downs.
+    assert.ok(highest - lowest > 1, horse.name);
+  }
 });
 
 test("every ticket on a card has a chance, and each bet type adds up", () => {

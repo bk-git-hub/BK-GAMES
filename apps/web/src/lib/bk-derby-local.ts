@@ -3,11 +3,14 @@ import {
   withDeviceRacingState,
 } from "@bk-games/shared/src/device-local";
 import {
+  buyRacingLocalTip,
   getRacingLocalStateResponse,
   listRacingLocalBets,
   listRacingLocalRaces,
   startRacingLocalRace,
   type RacingLocalBetHistorySnapshot,
+  type RacingLocalBuyTipRequest,
+  type RacingLocalBuyTipResponse,
   type RacingLocalStartRequest,
   type RacingLocalStartResponse,
   type RacingLocalStateResponse,
@@ -59,6 +62,29 @@ export async function startLocalDerbyRace(
       nowMs: Date.now(),
       createSeed: () => createRandomHex(32),
       createRaceId: () => `local-${createRandomHex(16)}`,
+    });
+
+    return {
+      state:
+        result.state === racing
+          ? device
+          : withDeviceRacingState(device, result.state),
+      result: result.response,
+    };
+  });
+}
+
+// Buys a tipster's pick for the next race; buying it again charges nothing.
+// Throws a RacingLocalError carrying the HTTP API's error code, or
+// RACE_CARD_CHANGED, when the purchase is refused.
+export async function buyLocalDerbyTip(
+  request: RacingLocalBuyTipRequest,
+): Promise<RacingLocalBuyTipResponse> {
+  return updateDeviceState((device) => {
+    const racing = getDeviceRacingState(device);
+    const result = buyRacingLocalTip(racing, request, {
+      nowMs: Date.now(),
+      createSeed: () => createRandomHex(32),
     });
 
     return {

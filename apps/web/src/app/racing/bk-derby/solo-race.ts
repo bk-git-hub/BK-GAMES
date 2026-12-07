@@ -1,6 +1,5 @@
 import {
   getRacingCardOddsNumerator,
-  type RacingCard,
   type RacingCardOddsBoard,
   type RacingCardPace,
 } from "@bk-games/shared/src/racing-card";
@@ -9,7 +8,10 @@ import {
   drawRacingCardRaceResult,
 } from "@bk-games/shared/src/racing-card-simulation";
 import type {
+  RacingLocalCardView,
+  RacingLocalEntryForm,
   RacingLocalRaceSnapshot,
+  RacingLocalRaceTip,
   RacingLocalTicketSnapshot,
 } from "@bk-games/shared/src/racing-local";
 import {
@@ -26,10 +28,7 @@ import {
   type RacingSoloSimulationConfig,
   type RacingSoloTicketRequest,
 } from "@bk-games/shared/src/racing-solo";
-import {
-  getRacingStableHorse,
-  type RacingRunningStyle,
-} from "@bk-games/shared/src/racing-stable";
+import type { RacingRunningStyle } from "@bk-games/shared/src/racing-stable";
 import type {
   RacingBetType,
   RacingHorseSnapshot,
@@ -47,20 +46,17 @@ export type SoloRaceEntry = RacingRaceEntrySnapshot & {
   finishedAtMs: number;
 };
 
-// A race card as the race screen shows it: the horses with their stats, how
-// each runs its race, and the win odds.
+// A race card as the race screen shows it: the horses with their records,
+// how each runs its race, and the win odds. Never their stats, day or form.
 export type SoloRaceCardEntry = {
   number: number;
   horseId: string;
   name: string;
   style: RacingRunningStyle;
-  condition: number;
-  speed: number;
-  stamina: number;
-  burst: number;
-  consistency: number;
   // Over RACING_ODDS_DENOMINATOR.
   winOddsNumerator: number;
+  // The horse's record before the race; null on races from before records.
+  form: RacingLocalEntryForm | null;
 };
 
 export type SoloRaceCard = {
@@ -87,6 +83,8 @@ export type SoloRaceRun = {
   frames: RacingSimulationTimeline | null;
   tickets: RacingLocalTicketSnapshot[];
   payoutTotal: number;
+  // The tipsters' picks the player bought for the race.
+  boughtTips: RacingLocalRaceTip[];
 };
 
 export type SoloRaceTick = RacingSimulationTick & { raceId: string };
@@ -110,7 +108,7 @@ export type SoloSlipTicket = {
 };
 
 export function createRaceCardView(
-  card: RacingCard,
+  card: RacingLocalCardView,
   oddsBoard: RacingCardOddsBoard,
 ): SoloRaceCard {
   return {
@@ -122,19 +120,15 @@ export function createRaceCardView(
       horseId: entry.horseId,
       name: entry.name,
       style: entry.style,
-      condition: entry.condition,
-      speed: entry.speed,
-      stamina: entry.stamina,
-      burst: entry.burst,
-      consistency: entry.consistency,
       winOddsNumerator:
         getRacingCardOddsNumerator(oddsBoard, "WIN", [entry.number]) ?? 0,
+      form: entry.form,
     })),
   };
 }
 
-// The card a settled race ran from, as the race stored it; the stats come
-// from the stable.
+// The card a settled race ran from, as the race stored it: the records the
+// player saw before the race, never the result.
 export function getStoredRaceCardView(
   race: RacingLocalRaceSnapshot,
 ): SoloRaceCard | null {
@@ -151,9 +145,8 @@ export function getStoredRaceCardView(
     (left, right) => left.number - right.number,
   )) {
     const cardEntry = cardEntryByNumber.get(entry.number);
-    const horse = getRacingStableHorse(entry.horseId);
 
-    if (!cardEntry || !horse) {
+    if (!cardEntry) {
       return null;
     }
 
@@ -162,12 +155,8 @@ export function getStoredRaceCardView(
       horseId: entry.horseId,
       name: entry.name,
       style: cardEntry.style,
-      condition: cardEntry.condition,
-      speed: horse.speed,
-      stamina: horse.stamina,
-      burst: horse.burst,
-      consistency: horse.consistency,
       winOddsNumerator: cardEntry.winOddsNumerator,
+      form: cardEntry.form ?? null,
     });
   }
 
@@ -291,14 +280,16 @@ export function createPointsRun(
         ticket.status === "WON" ? total + Number(ticket.payoutAmount) : total,
       0,
     ),
+    boughtTips: (race.tips ?? []).filter((tip) => tip.purchase),
   };
 }
 
 // A race only this browser runs, from the next race's card: no tickets, no
-// points, no record. It draws its own result from the card's chances, so it
-// shows how the card can run, not how the next race will.
+// points, no record. It draws its own result from the crowd's chances, so it
+// shows how the card can run, not how the next race will, and tells nothing
+// the card does not.
 export function createPracticeRun(input: {
-  card: RacingCard;
+  card: RacingLocalCardView;
   cardView: SoloRaceCard;
   simulation: RacingSoloSimulationConfig;
   raceNo: number;
@@ -331,7 +322,7 @@ export function createPracticeRun(input: {
       entries: raceEntries.map((entry) => ({
         raceEntryId: entry.raceEntryId,
         number: entry.number,
-        strength: cardEntryByNumber.get(entry.number)?.winProbability ?? 0,
+        strength: cardEntryByNumber.get(entry.number)?.marketChance ?? 0,
       })),
     });
     const finishById = new Map(
@@ -394,6 +385,7 @@ export function createPracticeRun(input: {
     frames,
     tickets: [],
     payoutTotal: 0,
+    boughtTips: [],
   };
 }
 

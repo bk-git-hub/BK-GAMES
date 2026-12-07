@@ -2,17 +2,21 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import {
-  buildRacingCard,
-  buildRacingCardOddsBoard,
-  getRacingCardOddsNumerator,
-} from "./racing-card.js";
+import { buildRacingCard, getRacingCardOddsNumerator } from "./racing-card.js";
 import {
   RACING_CARD_RACE_MODEL,
   buildRacingCardRaceTimeline,
 } from "./racing-card-simulation.js";
 import {
+  addRacingRaceToRecords,
+  buildRacingMarketOddsBoard,
+  getRacingDistanceBand,
+  getRacingPreseasonRecords,
+} from "./racing-form.js";
+import {
   RacingLocalError,
+  buildRacingLocalOddsBoard,
+  buyRacingLocalTip,
   claimRacingLocalDailyReward,
   createRacingLocalState,
   getRacingLocalDailyReward,
@@ -26,6 +30,12 @@ import {
 } from "./racing-local.js";
 import type { RacingSoloTicketRequest } from "./racing-solo.js";
 import { calculateRacingPayoutAmount } from "./racing-tickets.js";
+import {
+  RACING_TIPSTERS,
+  getRacingTips,
+  isRacingTipHit,
+  type RacingTipsterId,
+} from "./racing-tipsters.js";
 
 const startMs = Date.parse("2026-12-04T03:00:00.000Z");
 let seedCounter = 0;
@@ -61,6 +71,42 @@ function start(
 
 function withBalance(balance: string): RacingLocalState {
   return { ...createRacingLocalState(), balance };
+}
+
+let buyCounter = 0;
+
+function buy(
+  state: RacingLocalState,
+  tipsterId: RacingTipsterId,
+  options: {
+    commandId?: string;
+    raceNo?: number;
+    createSeed?: () => string;
+  } = {},
+) {
+  buyCounter += 1;
+
+  return buyRacingLocalTip(
+    state,
+    {
+      commandId: options.commandId ?? `buy-${buyCounter}`,
+      raceNo: options.raceNo ?? state.nextRaceNo,
+      tipsterId,
+    },
+    { nowMs: startMs, createSeed: options.createSeed ?? nextSeed },
+  );
+}
+
+// The odds the next race sells at, as the player sees them.
+function cardOdds(state: RacingLocalState) {
+  return buildRacingLocalOddsBoard(
+    getRacingLocalStateResponse(state, startMs).card,
+    9_000,
+  );
+}
+
+function noSeed(): string {
+  throw new Error("The race already has a seed.");
 }
 
 function assertRefused(run: () => unknown, code: string) {
@@ -102,7 +148,45 @@ test("a new device starts empty with the first race's card", () => {
   assert.equal(response.viewer?.walletBalance, "0");
   assert.equal(response.nextRaceNo, 1);
   assert.equal(response.currentRace, null);
-  assert.deepEqual(response.card, buildRacingCard(1));
+
+  const card = buildRacingCard(1);
+  const records = getRacingPreseasonRecords();
+  const { chances } = buildRacingMarketOddsBoard(card, records, 9_000);
+  const band = getRacingDistanceBand(card.distanceM);
+
+  assert.equal(response.card.raceNo, 1);
+  assert.equal(response.card.distanceM, card.distanceM);
+  assert.equal(response.card.pace, card.pace);
+  assert.deepEqual(
+    response.card.entries,
+    card.entries.map((entry, index) => {
+      const record = records[entry.horseId];
+
+      assert.ok(record);
+
+      // Only the record and the crowd's chance: no stats, day or form.
+      return {
+        horseId: entry.horseId,
+        name: entry.name,
+        silkColor: entry.silkColor,
+        number: entry.number,
+        style: entry.style,
+        marketChance: chances[index],
+        form: {
+          starts: record.starts,
+          wins: record.wins,
+          rankTotal: record.rankTotal,
+          bandStarts: record.bands[band].starts,
+          bandRankTotal: record.bands[band].rankTotal,
+          recent: record.recent.map((run) => ({
+            rank: run.rank,
+            distanceM: run.distanceM,
+          })),
+        },
+      };
+    }),
+  );
+  assert.ok(response.card.entries.every((entry) => entry.form.starts > 0));
   assert.deepEqual(
     response.horses,
     response.card.entries.map((entry) => ({
@@ -111,6 +195,19 @@ test("a new device starts empty with the first race's card", () => {
       silkColor: entry.silkColor,
       number: entry.number,
     })),
+  );
+  assert.deepEqual(
+    response.tipsters.map((tipster) => [
+      tipster.id,
+      tipster.price,
+      tipster.record.races,
+      tipster.tip,
+    ]),
+    [
+      ["granny", "3000", 0, null],
+      ["excel", "1000", 0, null],
+      ["dream", "200", 0, null],
+    ],
   );
   assert.equal(response.config.fieldSize, 6);
   assert.deepEqual(response.config.bettingLimits, {
@@ -122,7 +219,7 @@ test("a new device starts empty with the first race's card", () => {
 test("one win ticket on every horse pays exactly one, at its card odds", () => {
   const state = withBalance("1000");
   const card = buildRacingCard(1);
-  const board = buildRacingCardOddsBoard(card, 9_000);
+  const board = cardOdds(state);
   const tickets = [1, 2, 3, 4, 5, 6].map((number) => ({
     betType: "WIN" as const,
     entryNumbers: [number],
@@ -172,8 +269,7 @@ test("every bet type settles at the card's odds", () => {
   let state = withBalance("1000000");
 
   for (let index = 0; index < 30; index += 1) {
-    const card = buildRacingCard(state.nextRaceNo);
-    const board = buildRacingCardOddsBoard(card, 9_000);
+    const board = cardOdds(state);
     const { state: next, response } = start(state, [
       { betType: "WIN", entryNumbers: [1], amount: "1000" },
       { betType: "PLACE", entryNumbers: [2], amount: "1000" },
@@ -208,7 +304,10 @@ test("every bet type settles at the card's odds", () => {
 });
 
 test("a settled race replays from its seed and card with the same finish", () => {
-  const { response } = start(withBalance("1000"), [
+  const before = withBalance("1000");
+  const shown = getRacingLocalStateResponse(before, startMs).card;
+  const board = cardOdds(before);
+  const { response } = start(before, [
     { betType: "TRIFECTA", entryNumbers: [2, 4, 6], amount: "100" },
   ]);
   const { race } = response;
@@ -216,18 +315,18 @@ test("a settled race replays from its seed and card with the same finish", () =>
 
   assert.ok(race.seed);
   assert.match(race.seed, /^[0-9a-f]{64}$/);
+  // The card as the player saw it: the records before the race.
   assert.deepEqual(race.card, {
     model: RACING_CARD_RACE_MODEL,
     pace: card.pace,
-    entries: card.entries.map((entry) => ({
+    entries: card.entries.map((entry, index) => ({
       number: entry.number,
       style: entry.style,
       condition: entry.condition,
-      winOddsNumerator: getRacingCardOddsNumerator(
-        buildRacingCardOddsBoard(card, 9_000),
-        "WIN",
-        [entry.number],
-      ),
+      winOddsNumerator: getRacingCardOddsNumerator(board, "WIN", [
+        entry.number,
+      ]),
+      form: shown.entries[index]?.form,
     })),
   });
 
@@ -549,4 +648,263 @@ test("a stored state reads back, and damaged parts are dropped", () => {
   });
 
   assert.equal(badCard?.races.length, 0);
+});
+
+test("a race adds its result to the horses' records", () => {
+  const state = withBalance("1000");
+  const { state: next, response } = start(state, [
+    { betType: "WIN", entryNumbers: [1], amount: "100" },
+  ]);
+  const card = buildRacingCard(1);
+
+  assert.deepEqual(
+    next.records,
+    addRacingRaceToRecords(state.records, {
+      raceNo: 1,
+      distanceM: card.distanceM,
+      results: response.race.entries.map((entry) => ({
+        horseId: entry.horseId,
+        rank: entry.finalRank ?? 0,
+      })),
+    }),
+  );
+
+  // None of the next card's horses ran, so its records and odds are the same
+  // whatever the race on screen does.
+  const nextCard = getRacingLocalStateResponse(next, startMs).card;
+
+  assert.ok(
+    nextCard.entries.every((entry) =>
+      card.entries.every((ran) => ran.horseId !== entry.horseId),
+    ),
+  );
+  assert.deepEqual(
+    nextCard,
+    getRacingLocalStateResponse({ ...state, nextRaceNo: 2 }, startMs).card,
+  );
+});
+
+test("a bought pick charges once and reads the race the start then runs", () => {
+  const state = withBalance("5000");
+  const bought = buy(state, "granny", { commandId: "pick-1" });
+  const { tip } = bought.response;
+
+  assert.equal(bought.response.replayed, false);
+  assert.equal(bought.response.walletBalance, "2000");
+  assert.equal(bought.state.balance, "2000");
+  assert.equal(bought.state.nextRace?.raceNo, 1);
+  assert.equal(tip.tipsterId, "granny");
+  assert.equal(tip.entryNumbers.length, 3);
+  assert.equal(new Set(tip.entryNumbers).size, 3);
+  assert.ok(tip.line.length > 0);
+
+  // Only the bought pick shows, and the odds stay as they were.
+  const view = getRacingLocalStateResponse(bought.state, startMs);
+
+  assert.deepEqual(
+    view.tipsters.map((tipster) => tipster.tip),
+    [tip, null, null],
+  );
+  assert.deepEqual(view.card, getRacingLocalStateResponse(state, startMs).card);
+
+  // A retry, or buying the same pick again, charges nothing.
+  const retried = buy(bought.state, "granny", {
+    commandId: "pick-1",
+    createSeed: noSeed,
+  });
+
+  assert.equal(retried.response.replayed, true);
+  assert.equal(retried.state, bought.state);
+  assert.deepEqual(retried.response.tip, tip);
+
+  const again = buy(bought.state, "granny", { createSeed: noSeed });
+
+  assert.equal(again.response.replayed, true);
+  assert.equal(again.state, bought.state);
+  assertRefused(
+    () => buy(bought.state, "excel", { commandId: "pick-1" }),
+    "IDEMPOTENCY_CONFLICT",
+  );
+
+  // A second pick reads the same race.
+  const second = buy(bought.state, "dream", {
+    commandId: "pick-2",
+    createSeed: noSeed,
+  });
+
+  assert.equal(second.state.balance, "1800");
+  assert.equal(second.state.nextRace?.seed, bought.state.nextRace?.seed);
+
+  // The race runs from the seed the first pick drew.
+  const { state: after, response } = startRacingLocalRace(
+    second.state,
+    {
+      commandId: "race-after-picks",
+      raceNo: 1,
+      tickets: [
+        { betType: "WIN", entryNumbers: [tip.entryNumbers[0]], amount: "1000" },
+      ],
+    },
+    { nowMs: startMs, createSeed: noSeed, createRaceId: () => "race-picks" },
+  );
+  const { race } = response;
+  const finishOrder = race.entries
+    .slice()
+    .sort((left, right) => (left.finalRank ?? 0) - (right.finalRank ?? 0))
+    .map((entry) => entry.number);
+
+  assert.equal(race.seed, bought.state.nextRace?.seed);
+  assert.equal(after.nextRace, null);
+  assert.deepEqual(
+    race.tips,
+    getRacingTips({
+      card: buildRacingCard(1),
+      records: state.records,
+      seed: race.seed ?? "",
+      finishOrder,
+    }).map((raceTip) =>
+      raceTip.tipsterId === "granny"
+        ? { ...raceTip, purchase: { commandId: "pick-1", price: "3000" } }
+        : raceTip.tipsterId === "dream"
+          ? { ...raceTip, purchase: { commandId: "pick-2", price: "200" } }
+          : raceTip,
+    ),
+  );
+  assert.deepEqual(race.tips?.[0]?.entryNumbers, tip.entryNumbers);
+
+  // The buy command still returns its pick; a new one is for the next race.
+  const late = buy(after, "granny", {
+    commandId: "pick-1",
+    raceNo: 1,
+    createSeed: noSeed,
+  });
+
+  assert.equal(late.response.replayed, true);
+  assert.deepEqual(late.response.tip, tip);
+  assertRefused(() => buy(after, "granny", { raceNo: 1 }), "RACE_CARD_CHANGED");
+});
+
+test("a pick is refused without enough points or for an unknown tipster", () => {
+  const poor = withBalance("2999");
+
+  assertRefused(() => buy(poor, "granny"), "INSUFFICIENT_BALANCE");
+  assert.equal(buy(poor, "excel").state.balance, "1999");
+  assertRefused(() => buy(poor, "excel", { raceNo: 2 }), "RACE_CARD_CHANGED");
+
+  const invalidRequests: unknown[] = [
+    null,
+    { commandId: "pick", raceNo: 1, tipsterId: "oracle" },
+    { commandId: " ", raceNo: 1, tipsterId: "granny" },
+    { commandId: "pick", raceNo: 0, tipsterId: "granny" },
+    { commandId: "pick", raceNo: "1", tipsterId: "granny" },
+  ];
+
+  for (const request of invalidRequests) {
+    assertRefused(
+      () =>
+        buyRacingLocalTip(poor, request, {
+          nowMs: startMs,
+          createSeed: nextSeed,
+        }),
+      "INVALID_REQUEST",
+    );
+  }
+});
+
+test("tipsters are scored on the device's finished races", () => {
+  const { state, response } = start(withBalance("1000"), [
+    { betType: "WIN", entryNumbers: [1], amount: "100" },
+  ]);
+  const finishedAtMs = Date.parse(response.race.finishedAt ?? "");
+  const finishOrder = response.race.entries
+    .slice()
+    .sort((left, right) => (left.finalRank ?? 0) - (right.finalRank ?? 0))
+    .map((entry) => entry.number);
+
+  // The race on screen does not count until its last horse is home.
+  assert.ok(
+    getRacingLocalStateResponse(state, finishedAtMs - 1).tipsters.every(
+      (tipster) => tipster.record.races === 0,
+    ),
+  );
+
+  const { tipsters } = getRacingLocalStateResponse(state, finishedAtMs);
+
+  assert.deepEqual(
+    tipsters.map((tipster) => tipster.id),
+    RACING_TIPSTERS.map((tipster) => tipster.id),
+  );
+
+  for (const tipster of tipsters) {
+    const tip = response.race.tips?.find(
+      (candidate) => candidate.tipsterId === tipster.id,
+    );
+
+    assert.ok(tip);
+    assert.equal(tip.purchase, undefined);
+    assert.equal(tipster.record.races, 1);
+
+    for (const betType of ["WIN", "PLACE", "TRIO", "TRIFECTA"] as const) {
+      assert.equal(
+        tipster.record.hits[betType],
+        isRacingTipHit(tip.entryNumbers, betType, finishOrder) ? 1 : 0,
+      );
+    }
+  }
+});
+
+test("records and a bought pick read back; a device from before them rebuilds", () => {
+  const raced = start(withBalance("5000"), [
+    { betType: "WIN", entryNumbers: [1], amount: "100" },
+  ]).state;
+  const bought = buy(raced, "excel").state;
+  const stored = JSON.parse(JSON.stringify(bought)) as Record<string, unknown>;
+  const nextRace = stored.nextRace as Record<string, unknown>;
+
+  assert.deepEqual(parseRacingLocalState(stored), bought);
+
+  // A device from before records and tipsters.
+  const { records: _records, nextRace: _nextRace, ...before } = stored;
+  const rebuilt = parseRacingLocalState(before);
+
+  assert.deepEqual(rebuilt?.records, raced.records);
+  assert.equal(rebuilt?.nextRace, null);
+  assert.deepEqual(
+    parseRacingLocalState({ ...stored, records: { "stable-1": {} } })?.records,
+    raced.records,
+  );
+
+  // A pick for a race that has run, or a damaged one, is dropped.
+  assert.equal(
+    parseRacingLocalState({ ...stored, nextRace: { ...nextRace, raceNo: 1 } })
+      ?.nextRace,
+    null,
+  );
+  assert.equal(
+    parseRacingLocalState({
+      ...stored,
+      nextRace: { ...nextRace, purchases: [{ tipsterId: "oracle" }] },
+    })?.nextRace,
+    null,
+  );
+
+  // A race with damaged picks is dropped like any damaged race.
+  const [record] = bought.races;
+
+  assert.ok(record);
+  assert.equal(
+    parseRacingLocalState({
+      ...stored,
+      races: [
+        {
+          ...record,
+          race: {
+            ...record.race,
+            tips: [{ tipsterId: "granny", entryNumbers: [1, 1, 2], line: "" }],
+          },
+        },
+      ],
+    })?.races.length,
+    0,
+  );
 });

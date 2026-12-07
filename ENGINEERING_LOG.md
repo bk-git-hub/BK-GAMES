@@ -400,6 +400,22 @@ Lesson:
 
 - Odds priced from Elo ratings on the ratings' own scale came out overconfident: records carry luck, so favourites were too short and underdogs too long, and backing every underdog returned about 106% of the stakes over 100,000 simulated bouts. Reading the rating gap on a wider scale brought both sides to about 100%. Check a "no house margin" price against simulated play, not just against its formula.
 
+### BK Underground Combos And Knockouts (2026-12-07)
+
+Problem:
+
+- Playing the first version felt slow: more than half the bouts (54%) went to the judges, only 29% ended by KO, and fighters threw one punch at a time, so nothing like a one-two ever happened.
+
+Correction:
+
+- The engine (now `underground-engine-v2`) throws combos of two to four punches, adds the uppercut, opens the guard and adds damage with every punch that lands in a row, lets a combo's last power punch drop a fighter, and makes a count harder to beat. Over 40,000 league bouts, 51% end by KO and 32% go the distance, with 3.6 landed combos a bout.
+- The arena shows a hit counter that drives the other fighter back, an uppercut pose, and commentary that calls each combo once and names the one that ends in a knockdown. Nights played before the change keep their results but no longer replay.
+- The favourite still wins 63% of priced bouts, and the odds scale needed no change: backing every favourite or every underdog still returns about the stake.
+
+Lesson:
+
+- Fair odds and a balanced roster do not make a bout fun to watch. Measure how bouts play from the public timeline, how they end, when, and how often punches come in combinations, beside the fairness numbers.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

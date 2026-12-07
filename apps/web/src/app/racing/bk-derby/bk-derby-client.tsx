@@ -86,6 +86,7 @@ import {
   type SoloRaceTick,
   type SoloSlipTicket,
 } from "./solo-race";
+import { TipsterAvatar } from "./tipster-avatar";
 import styles from "./page.module.css";
 
 type AssetHorse = {
@@ -2052,17 +2053,30 @@ function TipsterPanel({
               className={`${styles.tipsterItem} ${styles[grade.className]}`}
               key={tipster.id}
             >
-              <div className={styles.tipsterTopline}>
-                <span
-                  className={styles.tipsterGrade}
-                  title={`${grade.label} 등급`}
-                >
-                  {grade.label}
+              <div className={styles.tipsterProfile}>
+                <span className={styles.tipsterPortrait}>
+                  <TipsterAvatar
+                    className={styles.tipsterAvatar}
+                    tipsterId={tipster.id}
+                  />
+                  <span
+                    className={styles.tipsterGrade}
+                    title={`${grade.label} 등급`}
+                  >
+                    {grade.label}
+                  </span>
                 </span>
-                <strong>{tipster.name}</strong>
-                <em>{formatPointText(tipster.price)}P</em>
+                <div className={styles.tipsterIdentity}>
+                  <div className={styles.tipsterTopline}>
+                    <strong>{tipster.name}</strong>
+                    <em>{formatPointText(tipster.price)}P</em>
+                  </div>
+                  <p className={styles.tipsterBio}>
+                    <b>{tipster.realName}</b> · {tipster.profile}
+                  </p>
+                  <p className={styles.tipsterMotto}>{tipster.motto}</p>
+                </div>
               </div>
-              <p className={styles.tipsterMotto}>{tipster.motto}</p>
               <div className={styles.tipsterRates}>
                 <span title="이 픽스터가 내세우는 적중률">
                   단승 {tipster.winRate}% · 연승 {tipster.placeRate}%
@@ -2125,14 +2139,26 @@ function TipsterPanel({
           </div>
           <ul>
             {boughtTips.tips.map((tip) => {
+              const tipster = getRacingTipster(tip.tipsterId);
               const hits = boughtTips.finishOrder
                 ? getTipHitLabels(tip.entryNumbers, boughtTips.finishOrder)
                 : null;
 
               return (
-                <li key={tip.tipsterId}>
+                <li
+                  className={
+                    tipster
+                      ? styles[tipsterGradeLabels[tipster.grade].className]
+                      : undefined
+                  }
+                  key={tip.tipsterId}
+                >
                   <strong>
-                    {getRacingTipster(tip.tipsterId)?.name ?? tip.tipsterId}
+                    <TipsterAvatar
+                      className={styles.tipsterMiniAvatar}
+                      tipsterId={tip.tipsterId}
+                    />
+                    {tipster?.name ?? tip.tipsterId}
                   </strong>
                   <span
                     title={tip.entryNumbers

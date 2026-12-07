@@ -48,6 +48,9 @@ export type RacingTipster = {
   winRate: number;
   placeRate: number;
   motto: string;
+  // Their profile: the name they were born with, and who they are.
+  realName: string;
+  profile: string;
 };
 
 export type RacingTip = {
@@ -94,6 +97,8 @@ export const RACING_TIPSTERS: readonly RacingTipster[] = [
     winRate: 60,
     placeRate: 75,
     motto: "말 관상만 오십 년이여. 우승마는 얼굴에 다 써 있어.",
+    realName: "금복순",
+    profile: "81세 · 경마장 앞 국밥집 50년째",
   },
   {
     id: "excel",
@@ -103,6 +108,8 @@ export const RACING_TIPSTERS: readonly RacingTipster[] = [
     winRate: 40,
     placeRate: 58,
     motto: "데이터는 거짓말을 안 합니다. 가끔 제가 할 뿐.",
+    realName: "오차범",
+    profile: "42세 · 13년째 과장, 오늘도 야근",
   },
   {
     id: "dream",
@@ -112,6 +119,8 @@ export const RACING_TIPSTERS: readonly RacingTipster[] = [
     winRate: 20,
     placeRate: 36,
     motto: "꿈은 크게, 마권은 삼쌍승.",
+    realName: "백일몽",
+    profile: "자칭 300세 · 낮잠으로 득도",
   },
 ];
 

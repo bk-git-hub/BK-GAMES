@@ -2,6 +2,8 @@
 
 BK Games is a set of single-player games played with free points: BK Derby horse racing, blackjack, and baccarat. There is no sign-up: the player opens the app, claims the day's free points, and plays. Every game runs on the device, and all three share one wallet there. BK Derby locks in the tickets, draws the race seed only afterwards, decides the finish order with a deterministic simulation, settles every ticket, and replays the same simulation as the race animation. Blackjack and baccarat deal from a shoe shuffled on the device, with the rules, pacing, and table screens of the earlier real-time server. The app installs as a PWA and plays offline.
 
+Blackjack and baccarat are hidden from players for now: the lobby lists only BK Derby, `/blackjack` and `/baccarat` redirect to it, and the offline cache leaves them out. Their tables, engines, and tests stay in the repository.
+
 Points are free and have no cash value. There is no way to deposit, withdraw, exchange, or transfer them.
 
 The repository and its workspace packages are named `bk-games` (`@bk-games/db`, `@bk-games/shared`, `@bk-games/game-engine`).
@@ -34,10 +36,10 @@ Screenshots are local development snapshots.
 
 | Route | Purpose |
 |---|---|
-| `/` | Lobby: the device's points and daily reward, the three games, and an install button or install steps |
+| `/` | Lobby: the device's points and daily reward, the listed games, and an install button or install steps |
 | `/racing/bk-derby` | BK Derby screen: track, daily reward, ticket slip and start button, race history, horse records, and ticket history |
-| `/blackjack` | Blackjack table: seven seats, chips, Deal, player actions, the dealer's turn, result review, and the table's event feed |
-| `/baccarat` | Baccarat table: Player, Banker, and Tie bets, card-by-card reveals, the roads, and recent rounds |
+| `/blackjack` | Hidden for now: redirects to `/` (`apps/web/next.config.ts`). Blackjack table: seven seats, chips, Deal, player actions, the dealer's turn, result review, and the table's event feed |
+| `/baccarat` | Hidden for now: redirects to `/`. Baccarat table: Player, Banker, and Tie bets, card-by-card reveals, the roads, and recent rounds |
 | `/lobby` | Legacy redirect to `/` |
 | `/auth` | Redirects to `/`; sign-in is hidden |
 
@@ -208,9 +210,9 @@ The server wallet and ledger in `packages/db` keep their stricter rules (one dat
 
 The app is an installable PWA. `apps/web/src/app/manifest.ts` describes it, and `apps/web/public/sw.js` caches it:
 
-- The lobby, BK Derby, blackjack, and baccarat pages are cached at install together with every `/_next` file they reference, plus the racing art and audio and the 52 card faces. A page is stored only once its files are cached, so a cached page always opens offline.
+- The lobby and BK Derby pages are cached at install together with every `/_next` file they reference, plus the racing art and audio. A page is stored only once its files are cached, so a cached page always opens offline. An install-time page must answer 200, so the hidden card tables, which redirect, and their card faces are left out.
 - Page loads try the network first and fall back to the cache after three seconds or on failure. An uncached page redirects to the lobby offline.
-- The app registers the worker as `/sw.js?v=<build>`, with a version that changes on every build, so each deploy installs a fresh cache. Racing art, audio, and card faces live in a separate cache and are revalidated with conditional requests rather than downloaded again.
+- The app registers the worker as `/sw.js?v=<build>`, with a version that changes on every build, so each deploy installs a fresh cache. Racing art and audio live in a separate cache and are revalidated with conditional requests rather than downloaded again.
 - Audio byte ranges are served from the cached file, which Safari needs to play the race music offline.
 - The lobby shows an Install app button where the browser offers an install prompt, and the Share-menu steps on iPhone Safari.
 

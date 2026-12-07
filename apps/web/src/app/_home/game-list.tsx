@@ -4,6 +4,9 @@ import { ArrowRight, Club } from "lucide-react";
 
 type Game = {
   description: string;
+  // Left out of the lobby; next.config.ts also sends the game's route back
+  // here and public/sw.js leaves it out of the offline cache.
+  hidden?: boolean;
   href: string;
   kind: "cards" | "derby" | "baccarat";
   name: string;
@@ -21,6 +24,7 @@ const games: Game[] = [
   {
     description:
       "Seven seats with splits and doubles, dealt at table pace against the dealer.",
+    hidden: true,
     href: "/blackjack",
     kind: "cards",
     name: "Blackjack",
@@ -29,12 +33,15 @@ const games: Game[] = [
   {
     description:
       "Player, Banker, and Tie bets with card-by-card reveals and live roads.",
+    hidden: true,
     href: "/baccarat",
     kind: "baccarat",
     name: "Baccarat",
     status: "Open",
   },
 ];
+
+const listedGames = games.filter((game) => !game.hidden);
 
 export function GameList() {
   return (
@@ -48,13 +55,13 @@ export function GameList() {
             </h2>
           </div>
           <p className="mt-2 max-w-2xl text-sm leading-6 font-bold text-[#4b5874]">
-            Pick a game and play with the same free points wallet.
+            Pick a game and play with your free points.
           </p>
         </div>
       </div>
 
       <div className="mt-6 grid gap-5 lg:grid-cols-3">
-        {games.map((game) => (
+        {listedGames.map((game) => (
           <GameCard game={game} key={game.name} />
         ))}
       </div>

@@ -349,6 +349,23 @@ Lesson:
 
 - A solo flow inherits timings that a shared schedule used to hide, like a soundtrack lead that ran under the betting countdown. Walking every phase at phone size catches what a desktop check misses.
 
+### Blackjack And Baccarat Hidden (2026-12-07)
+
+Problem:
+
+- Played on the device, blackjack and baccarat held attention less than BK Derby, yet the lobby billed all three games equally.
+
+Correction:
+
+- The lobby lists only BK Derby: the two tables are marked `hidden` in `apps/web/src/app/_home/game-list.tsx`, and the lobby's loading skeleton draws one card.
+- `apps/web/next.config.ts` redirects `/blackjack` and `/baccarat` to the lobby, as it does `/auth`.
+- `apps/web/public/sw.js` no longer caches their pages or the 52 card faces at install.
+- The tables, their engines and tests, and the dormant server versions stay in the code. A blackjack bet left down, or a hand left waiting on a decision, stays on the device until the table returns; baccarat settles each round inside its command, so it holds no points.
+
+Lesson:
+
+- A page the service worker caches at install must answer 200: once a page redirects, every new install fails. Hiding a page means taking it out of `SHELL_PAGES` as well.
+
 ## Current Public Status
 
 Ready to show as portfolio material:
@@ -359,7 +376,7 @@ Ready to show as portfolio material:
 - Wallet ledger documentation
 - Horse racing backend and APIs (dormant server version)
 - On-device BK Derby as an installable, offline PWA
-- On-device blackjack and baccarat with the server's rules, table screens, and pacing, sharing one device wallet
+- On-device blackjack and baccarat with the server's rules, table screens, and pacing, sharing one device wallet (hidden from players since 2026-12-07)
 
 Still worth improving:
 

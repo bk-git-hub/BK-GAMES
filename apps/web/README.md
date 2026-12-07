@@ -2,7 +2,7 @@
 
 Next.js app for BK Games: BK Derby, blackjack, and baccarat. The workspace package is named `web` and lives in the `bk-games` repository.
 
-This app owns the lobby, the BK Derby race screen, the blackjack and baccarat tables, the on-device store they share, and the PWA (manifest and service worker). No game needs an account or a server: points, tickets, table seats, and history stay in the browser on the device, and the installed app plays offline.
+This app owns the lobby, the BK Derby race screen, the blackjack and baccarat tables (hidden for now; see [Blackjack And Baccarat Tables](#blackjack-and-baccarat-tables)), the on-device store they share, and the PWA (manifest and service worker). No game needs an account or a server: points, tickets, table seats, and history stay in the browser on the device, and the installed app plays offline.
 
 The app also keeps the dormant server features: Better Auth and its screens, the server BK Derby route handlers under `/api/racing/solo`, `POST /api/game-token` for the card-game sockets, and the blackjack admin API. They still build, but nothing in the app calls them.
 
@@ -10,10 +10,10 @@ The app also keeps the dormant server features: Better Auth and its screens, the
 
 | Route | Purpose |
 |---|---|
-| `/` | Lobby: the device's points and daily reward, the three games, and an install button or install steps |
+| `/` | Lobby: the device's points and daily reward, the listed games, and an install button or install steps |
 | `/racing/bk-derby` | BK Derby race screen |
-| `/blackjack` | Blackjack table |
-| `/baccarat` | Baccarat table |
+| `/blackjack` | Blackjack table; hidden for now, redirects to `/` (`next.config.ts`) |
+| `/baccarat` | Baccarat table; hidden for now, redirects to `/` (`next.config.ts`) |
 | `/lobby` | Legacy redirect to `/` |
 | `/auth` | Redirects to `/` (`next.config.ts`); sign-in is hidden |
 
@@ -43,6 +43,8 @@ The race model is in the [repository README](../../README.md#race-model).
 
 ## Blackjack And Baccarat Tables
 
+Both tables are hidden from players for now. The lobby leaves them out (`hidden` in `src/app/_home/game-list.tsx`), `next.config.ts` redirects `/blackjack` and `/baccarat` to `/`, and `public/sw.js` caches neither their pages nor the card faces. Undoing those three changes, and the lobby's one-card loading skeleton in `src/app/_loading/route-loading-shells.tsx`, brings them back. Everything below is unchanged and still builds.
+
 The table screens (`src/app/blackjack/blackjack-table-client.tsx`, `src/app/baccarat/baccarat-table-client.tsx`) are the ones the game server's sockets used to feed. Their hooks, `use-blackjack-table.ts` and `use-baccarat-table.ts`, now run each command on the device and hand the screens the same socket-contract shapes:
 
 - `src/lib/blackjack-local.ts` and `src/lib/baccarat-local.ts` run the engines in `packages/shared/src/blackjack-local.ts` and `packages/shared/src/baccarat-local.ts` inside the device store, with `crypto.getRandomValues` for the shuffle.
@@ -55,7 +57,7 @@ The table model is in the [repository README](../../README.md#card-table-model).
 ## Install And Offline
 
 - `src/app/manifest.ts` is the web app manifest; the icons are in `public/icons`, with `src/app/favicon.ico` and `src/app/apple-icon.png`.
-- `public/sw.js` is the service worker. It caches the lobby, BK Derby, blackjack, and baccarat pages with every `/_next` file they reference, plus the racing art and audio and the 52 card faces under `/cards/royal-noir`, and answers page loads network first with a three-second fallback to the cache.
+- `public/sw.js` is the service worker. It caches the lobby and BK Derby pages with every `/_next` file they reference, plus the racing art and audio, and answers page loads network first with a three-second fallback to the cache. Each page it caches at install must answer 200, since a redirect fails the install, so a hidden page has to leave `SHELL_PAGES` too.
 - `src/app/_pwa/service-worker-registration.tsx` registers it as `/sw.js?v=<build>` in production builds only, with the per-build version from `next.config.ts`, so each deploy installs a fresh cache. In development it removes any leftover worker.
 - `src/app/_home/install-app-button.tsx` shows Install app where the browser offers an install prompt, and the Share-menu steps on iPhone Safari.
 
@@ -115,7 +117,7 @@ The Vercel project root should be `apps/web`.
 
 The repository's `.vercelignore` leaves the game server and the docs out of the upload. It must keep `packages/game-engine`: `packages/shared` imports its card rules, and the web app does not build without it.
 
-No game needs environment variables, so every deployment, previews included, serves all three games.
+No game needs environment variables, so every deployment, previews included, serves the same games.
 
 The dormant server features need these if they are turned back on:
 

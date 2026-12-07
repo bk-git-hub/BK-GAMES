@@ -34,7 +34,8 @@ export function HomeLoadingShell() {
         <section className="rounded-[1.35rem] border-2 border-[#111827] bg-[#fff8ed] p-5 shadow-[8px_9px_0_#0b3b73] sm:p-6">
           <SkeletonBlock className="h-9 w-32 bg-[#111827]/20" />
           <div className="mt-6 grid gap-5 lg:grid-cols-3">
-            {Array.from({ length: 3 }, (_, index) => (
+            {/* One card per game the lobby lists (_home/game-list.tsx). */}
+            {Array.from({ length: 1 }, (_, index) => (
               <div
                 className="overflow-hidden rounded-[1.25rem] border-2 border-[#111827] bg-[#fffaf0]"
                 key={index}

@@ -1,7 +1,6 @@
-// BK Games service worker. It makes the app installable and lets every game
-// run without a network: BK Derby, blackjack, and baccarat keep their points,
-// races, and tables on the device, so cached pages, scripts, and art are all
-// they need.
+// BK Games service worker. It makes the app installable and lets BK Derby run
+// without a network: its points and races stay on the device, so cached
+// pages, scripts, and art are all it needs.
 //
 // Two caches:
 // - Pages: the HTML of the app's pages and the /_next files they load, for
@@ -9,7 +8,7 @@
 //   page always opens offline. The app registers this script as
 //   /sw.js?v=<build>, so each deploy installs a fresh worker that caches its
 //   own build and deletes the previous build's cache.
-// - Assets: racing art and audio and the playing cards, loaded by fixed URLs.
+// - Assets: game art and audio, loaded by fixed URLs.
 //   They outlive deploys; each new worker revalidates them with conditional
 //   requests, so unchanged files are not downloaded again.
 //
@@ -26,17 +25,13 @@ const PAGES_CACHE = `${CACHE_PREFIX}pages-${BUILD_VERSION}`;
 const ASSETS_CACHE = `${CACHE_PREFIX}assets`;
 
 // Pages cached at install. Offline, a page that was never cached opens the
-// first one instead.
-const SHELL_PAGES = ["/", "/racing/bk-derby", "/blackjack", "/baccarat"];
+// first one instead. Each must answer 200: a redirected page fails the
+// install. Blackjack and baccarat are hidden for now and next.config.ts
+// redirects them to the lobby, so neither their pages nor the card faces are
+// cached.
+const SHELL_PAGES = ["/", "/racing/bk-derby"];
 
-// Every card face the blackjack table can deal.
-const CARD_FACES = [
-  "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
-].flatMap((rank) =>
-  ["C", "D", "H", "S"].map((suit) => `/cards/royal-noir/${rank}${suit}.svg`),
-);
-
-// The art and audio BK Derby loads and the card faces, cached at install.
+// The art and audio BK Derby loads, cached at install.
 const SHELL_ASSETS = [
   "/racing/audio/william-tell-overture-remix.mp3",
   "/racing/generated-reference-style/track-straight-middle.png",
@@ -46,7 +41,6 @@ const SHELL_ASSETS = [
   "/racing/generated-reference-style/horse-04-yellow-gallop-7f.png",
   "/racing/generated-reference-style/horse-05-purple-gallop-7f.png",
   "/racing/generated-reference-style/horse-06-green-gallop-7f.png",
-  ...CARD_FACES,
 ];
 
 // Other racing and card assets are cached the first time they load.

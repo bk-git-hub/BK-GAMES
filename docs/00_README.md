@@ -5,10 +5,12 @@ BK Games 문서 인덱스다.
 일부 초기 문서는 프로젝트 시작 시점의 MVP 설계 기록을 포함한다. 현재 구현/노출 상태를 빠르게 확인할 때는 루트 `README.md`와 `docs/17_BACKEND_TECHNICAL_OVERVIEW.md`를 우선한다.
 
 ```text
-현재 visible game lineup = BK Derby, Blackjack, Baccarat
+현재 visible game lineup = BK Derby
 ```
 
-블랙잭과 바카라는 2026-10-01부터 꺼져 있다가, 2026-12에 BK Derby처럼 가입 없이 기기 안에서 도는 싱글플레이로 돌아왔다. 서버 버전(game-server namespace, 서버 정산, game token, admin API)의 코드, 단위 테스트, DB 테이블, migration은 저장소에 그대로 있고 `CARD_GAMES_ENABLED` 값이 정확히 `true`일 때만 켜진다. 기기 버전은 이 스위치와 상관없이 늘 열려 있다. 서버 버전 문서는 아래 "보관 문서"에 모았다.
+블랙잭과 바카라는 2026-10-01부터 꺼져 있다가, 2026-12에 BK Derby처럼 가입 없이 기기 안에서 도는 싱글플레이로 돌아왔다. 서버 버전(game-server namespace, 서버 정산, game token, admin API)의 코드, 단위 테스트, DB 테이블, migration은 저장소에 그대로 있고 `CARD_GAMES_ENABLED` 값이 정확히 `true`일 때만 켜진다. 기기 버전은 이 스위치와 상관없다. 서버 버전 문서는 아래 "보관 문서"에 모았다.
+
+2026-12-07부터 기기 버전 블랙잭과 바카라도 플레이어에게서 숨겨 두었다. 로비에 나오지 않고, `/blackjack`과 `/baccarat`은 로비로 리다이렉트되며(`apps/web/next.config.ts`), 오프라인 캐시에도 들어가지 않는다. 테이블 화면, 기기 내 엔진, 테스트는 그대로 남아 있다.
 
 Boxing은 현재 visible game list, web route, game-server module, DB transaction helper에 연결되어 있지 않다. `16_BOXING_BACKEND_SPEC.md`는 재활성화 전까지 archived/future backend-facing spec으로 취급한다.
 

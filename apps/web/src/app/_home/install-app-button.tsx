@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Download, Share } from "lucide-react";
 
 // Chromium's install prompt event; not in the DOM typings.
@@ -11,14 +11,16 @@ type InstallPromptEvent = Event & {
 
 type InstallOption = "none" | "prompt" | "ios";
 
-// Offers to install the app on the home screen. Chromium browsers get a
-// button that opens their install prompt; iPhone and iPad Safari, which have
-// no prompt, get the Share-menu steps. Nothing shows once the app runs
-// installed.
+// Offers to install the app on the home screen, as a compact button for the
+// lobby's top bar. Chromium browsers get a button that opens their install
+// prompt; iPhone and iPad Safari, which have no prompt, get a button that
+// shows the Share-menu steps. Nothing shows once the app runs installed.
 export function InstallAppButton() {
   const [installPrompt, setInstallPrompt] =
     useState<InstallPromptEvent | null>(null);
   const [showIosSteps, setShowIosSteps] = useState(false);
+  const [isIosStepsOpen, setIsIosStepsOpen] = useState(false);
+  const iosStepsId = useId();
 
   useEffect(() => {
     let isActive = true;
@@ -66,10 +68,39 @@ export function InstallAppButton() {
 
   if (option === "ios") {
     return (
-      <p className="flex max-w-64 items-start gap-2 rounded-md border border-[#111827] bg-[#fff8ed] px-3 py-2 text-xs leading-5 font-bold text-[#0b3b73]">
-        <Share aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        Install: tap Share, then Add to Home Screen.
-      </p>
+      <div
+        className="relative"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            setIsIosStepsOpen(false);
+          }
+        }}
+      >
+        <button
+          type="button"
+          aria-controls={iosStepsId}
+          aria-expanded={isIosStepsOpen}
+          onClick={() => {
+            setIsIosStepsOpen((isOpen) => !isOpen);
+          }}
+          className={`${barButtonClass} bg-[#fff8ed] text-[#0b3b73] shadow-[3px_3px_0_#0b3b73] hover:bg-white`}
+        >
+          <Share aria-hidden="true" className="size-4" />
+          Install app
+        </button>
+        <p
+          className="absolute top-full right-0 z-30 mt-3 w-64 rounded-xl border-2 border-[#111827] bg-[#fff8ed] p-3 text-sm leading-6 font-medium text-[#111827] shadow-[4px_5px_0_#0b3b73]"
+          hidden={!isIosStepsOpen}
+          id={iosStepsId}
+        >
+          In Safari, tap{" "}
+          <Share
+            aria-hidden="true"
+            className="inline size-4 align-[-3px] text-[#0b3b73]"
+          />{" "}
+          <strong>Share</strong>, then <strong>Add to Home Screen</strong>.
+        </p>
+      </div>
     );
   }
 
@@ -97,13 +128,16 @@ export function InstallAppButton() {
       onClick={() => {
         void handleInstall();
       }}
-      className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#071c3f] bg-[#0b3b73] px-5 text-sm font-black tracking-normal text-white uppercase shadow-[0_5px_0_#071c3f] transition hover:-translate-y-0.5 hover:bg-[#c8272e] hover:shadow-[0_6px_0_#7d161b]"
+      className={`${barButtonClass} bg-[#0b3b73] text-white shadow-[3px_3px_0_#111827] hover:bg-[#c8272e]`}
     >
       <Download aria-hidden="true" className="size-4" />
       Install app
     </button>
   );
 }
+
+const barButtonClass =
+  "inline-flex h-10 items-center justify-center gap-2 rounded-lg border-2 border-[#111827] px-3.5 text-sm font-bold transition hover:-translate-y-0.5 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#c8272e]";
 
 function isIosSafari() {
   const { maxTouchPoints, userAgent } = navigator;

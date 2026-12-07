@@ -2,9 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import {
-  CalendarDays,
   Check,
-  Coins,
   Gift,
   Loader2,
   Smartphone,
@@ -27,7 +25,12 @@ type WalletView = {
   reward: DeviceDailyReward;
 };
 
-type ClaimStatus = "idle" | "claiming" | "claimed" | "already-claimed" | "error";
+type ClaimStatus =
+  | "idle"
+  | "claiming"
+  | "claimed"
+  | "already-claimed"
+  | "error";
 
 type CouponStatus =
   | { kind: "idle" }
@@ -42,16 +45,22 @@ const hangulPattern = /[ᄀ-ᇿㄱ-ㆎ가-힣]/;
 const maxCouponLength = 32;
 
 const pointsFormatter = new Intl.NumberFormat("en-US");
+// The small uppercase label over each part of the panel.
+const labelClass =
+  "flex min-h-6 items-center gap-2 text-[0.7rem] leading-4 font-black tracking-[0.14em] text-[#8fc4e8] uppercase";
 // The reward date turns over at midnight Korea time while the page is open.
 const rewardRefreshMs = 60_000;
 
-// The wallet on this device: no account, so the points and the daily reward
-// live in this browser, shared by every game.
+// The wallet on this device: no account, so the points, the daily reward and
+// coupon refills live in this browser, shared by every game. One card: the
+// balance, the reward, and the coupon box, side by side on a wide screen and
+// stacked on a phone.
 export function LocalRewardPanel() {
   const [wallet, setWallet] = useState<WalletView | null>(null);
   const [claimStatus, setClaimStatus] = useState<ClaimStatus>("idle");
   const [couponCode, setCouponCode] = useState("");
   const [coupon, setCoupon] = useState<CouponStatus>({ kind: "idle" });
+  const headingId = useId();
   const couponInputId = useId();
   const couponMessageId = useId();
 
@@ -129,75 +138,55 @@ export function LocalRewardPanel() {
   const isClaiming = claimStatus === "claiming";
 
   return (
-    <section className="overflow-hidden rounded-[1.35rem] border-[2px] border-[#111827] bg-[#0b3b73] text-white shadow-[8px_9px_0_#c8272e]">
-      <div className="border-b border-white/15 p-5 sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <WalletCards className="size-5 text-[#8fc4e8]" />
-              <h2 className="text-3xl font-black tracking-normal">
-                Player points
-              </h2>
-            </div>
-            <p className="mt-2 max-w-3xl text-sm leading-6 font-bold text-[#d8ecff]">
-              No account needed. Your points, race tickets, and fight slips are
-              saved in this browser on this device. Clearing site data resets
-              them.
-            </p>
-          </div>
-
-          <span className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#f5c95f] px-4 text-xs font-black tracking-normal text-[#111827] uppercase">
-            <Smartphone className="size-4" />
-            On this device
-          </span>
-        </div>
-      </div>
-
-      <div className="grid gap-4 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.88fr)] sm:p-6">
-        <div className="rounded-[1.1rem] border border-white/15 bg-[#071c3f] p-4">
-          <div className="flex items-center gap-2 text-[#8fc4e8]">
-            <Coins className="size-4" />
-            <p className="text-xs font-black tracking-normal uppercase">
-              Balance
-            </p>
+    <section
+      aria-labelledby={headingId}
+      className="overflow-hidden rounded-[1.35rem] border-2 border-[#111827] bg-[#0b3b73] text-white shadow-[8px_9px_0_#c8272e]"
+    >
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
+        <div className="p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className={labelClass} id={headingId}>
+              <WalletCards aria-hidden="true" className="size-4" />
+              Player points
+            </h2>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[0.68rem] leading-4 font-bold text-[#f5c95f]">
+              <Smartphone aria-hidden="true" className="size-3.5" />
+              On this device
+            </span>
           </div>
           <p
             aria-live="polite"
-            className="mt-3 text-4xl font-black tracking-normal break-words"
+            className="mt-3 text-4xl leading-none font-black tracking-tight break-words tabular-nums"
           >
-            {wallet ? `${formatPoints(wallet.balance)} pts` : "—"}
+            {wallet ? formatPoints(wallet.balance) : "—"}
+            <span className="ml-1.5 text-lg font-bold tracking-normal text-[#8fc4e8]">
+              pts
+            </span>
           </p>
-          <p className="mt-3 text-sm leading-6 font-bold text-[#d8ecff]">
-            BK Derby tickets, BK Underground slips, and BK BMX bets use this
-            balance. Practice races are always free.
+          <p className="mt-2.5 text-xs leading-5 font-medium text-[#d8ecff]/80">
+            Shared by every game. Practice races are free.
           </p>
         </div>
 
-        <div className="rounded-[1.15rem] border border-white/15 bg-[#071c3f] p-4">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <div className="flex items-center gap-2 text-[#8fc4e8]">
-                <Gift className="size-4" />
-                <p className="text-xs font-black tracking-normal uppercase">
-                  Daily reward
-                </p>
-              </div>
-              <p className="mt-3 text-2xl font-black tracking-normal">
-                {wallet ? `${formatPoints(wallet.reward.amount)} pts` : "—"}
-              </p>
-              <div className="mt-3 flex items-center gap-2 text-sm font-bold text-[#d8ecff]">
-                <CalendarDays className="size-4 text-[#8fc4e8]" />
-                Today: {wallet?.reward.date ?? "—"}
-              </div>
-            </div>
-
+        <div className="border-t border-white/15 p-4 sm:p-5 md:border-t-0 md:border-l">
+          <h3 className={labelClass}>
+            <Gift aria-hidden="true" className="size-4" />
+            Daily reward
+          </h3>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <p className="text-2xl leading-none font-black tracking-tight tabular-nums">
+              +{wallet ? formatPoints(wallet.reward.amount) : "—"}
+              <span className="ml-1.5 text-base font-bold tracking-normal text-[#8fc4e8]">
+                pts
+              </span>
+            </p>
             <Button
               type="button"
               disabled={!wallet || isClaimed || isClaiming}
               onClick={() => {
                 void handleClaim();
               }}
-              className="h-12 w-full min-w-40 rounded-md border border-[#071c3f] bg-[#f5c95f] text-sm font-black tracking-normal text-[#111827] uppercase shadow-[0_5px_0_#071c3f] transition hover:-translate-y-0.5 hover:bg-[#fff8ed] disabled:translate-y-0 disabled:bg-[#d8ecff] disabled:text-[#0b3b73] disabled:shadow-none sm:w-auto"
+              className="h-10 min-w-24 rounded-lg border border-[#071c3f] bg-[#f5c95f] px-4 text-sm font-bold text-[#111827] shadow-[0_3px_0_#071c3f] hover:bg-[#ffe08a] disabled:border-white/10 disabled:bg-white/10 disabled:text-[#d8ecff] disabled:opacity-100 disabled:shadow-none"
             >
               {isClaiming ? (
                 <Loader2 className="animate-spin" />
@@ -206,55 +195,41 @@ export function LocalRewardPanel() {
               ) : (
                 <Gift />
               )}
-              {isClaiming
-                ? "Claiming..."
-                : isClaimed
-                  ? "Reward claimed"
-                  : "Claim reward"}
+              {isClaiming ? "Claiming" : isClaimed ? "Claimed" : "Claim"}
             </Button>
           </div>
-
-          <div className="mt-4">
-            <RewardMessage
-              claimStatus={claimStatus}
-              date={wallet?.reward.date ?? null}
-              isClaimed={isClaimed}
-            />
-          </div>
+          <RewardStatus
+            claimStatus={claimStatus}
+            isClaimed={isClaimed}
+            isLoaded={wallet !== null}
+          />
         </div>
 
         <form
-          className="rounded-[1.15rem] border border-white/15 bg-[#071c3f] p-4 lg:col-span-2"
+          className="border-t border-white/15 p-4 sm:p-5 md:col-span-2 xl:col-span-1 xl:border-t-0 xl:border-l"
           onSubmit={(event) => {
             event.preventDefault();
             void handleRedeem();
           }}
         >
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[#8fc4e8]">
-                <TicketCheck className="size-4" />
-                <label
-                  className="text-xs font-black tracking-normal uppercase"
-                  htmlFor={couponInputId}
-                >
-                  Coupon code
-                </label>
-              </div>
-              <p className="mt-2 text-sm leading-6 font-bold text-[#d8ecff]">
-                Got a code? Redeem it as often as you like to refill your
-                points.
-              </p>
+          <div className="md:max-w-xl xl:max-w-none">
+            <div className="flex min-h-6 items-center justify-between gap-3">
+              <label className={labelClass} htmlFor={couponInputId}>
+                <TicketCheck aria-hidden="true" className="size-4" />
+                Coupon code
+              </label>
+              <span className="text-[0.7rem] leading-4 font-medium text-[#d8ecff]/70">
+                Refill any time
+              </span>
             </div>
-
-            <div className="flex w-full flex-col gap-3 sm:flex-row lg:max-w-xl">
+            <div className="mt-3 flex gap-2">
               <input
                 aria-describedby={couponMessageId}
                 aria-invalid={coupon.kind === "unknown"}
                 autoCapitalize="characters"
                 autoComplete="off"
                 autoCorrect="off"
-                className="h-12 w-full min-w-0 rounded-md sm:flex-1 border border-white/25 bg-[#0b3b73] px-4 text-base font-black tracking-[0.12em] text-white uppercase outline-none placeholder:font-bold placeholder:tracking-normal placeholder:text-[#8fc4e8] placeholder:normal-case focus-visible:border-[#f5c95f] focus-visible:ring-3 focus-visible:ring-[#f5c95f]/40 aria-invalid:border-[#f5c95f]"
+                className="h-10 min-w-0 flex-1 rounded-lg border border-white/20 bg-white/10 px-3 text-base font-bold tracking-[0.1em] text-white uppercase outline-none placeholder:font-medium placeholder:tracking-normal placeholder:text-[#8fc4e8] placeholder:normal-case focus-visible:border-[#f5c95f] focus-visible:ring-3 focus-visible:ring-[#f5c95f]/35 aria-invalid:border-[#f5c95f]"
                 enterKeyHint="go"
                 id={couponInputId}
                 maxLength={maxCouponLength}
@@ -266,7 +241,7 @@ export function LocalRewardPanel() {
                     setCoupon({ kind: "idle" });
                   }
                 }}
-                placeholder="Enter a coupon code"
+                placeholder="Enter code"
                 spellCheck={false}
                 type="text"
                 value={couponCode}
@@ -274,19 +249,24 @@ export function LocalRewardPanel() {
               <Button
                 type="submit"
                 disabled={isRedeeming || !hasCouponCode}
-                className="h-12 w-full min-w-36 rounded-md border border-[#071c3f] bg-[#f5c95f] text-sm font-black tracking-normal text-[#111827] uppercase shadow-[0_5px_0_#071c3f] transition hover:-translate-y-0.5 hover:bg-[#fff8ed] disabled:translate-y-0 disabled:bg-[#d8ecff] disabled:text-[#0b3b73] disabled:shadow-none sm:w-auto"
+                className="h-10 min-w-24 rounded-lg border border-white bg-white px-4 text-sm font-bold text-[#0b3b73] hover:bg-[#d8ecff] disabled:border-white/10 disabled:bg-white/10 disabled:text-[#d8ecff]/70 disabled:opacity-100"
               >
                 {isRedeeming ? <Loader2 className="animate-spin" /> : <Check />}
-                {isRedeeming ? "Redeeming..." : "Redeem"}
+                {isRedeeming ? "Redeeming" : "Redeem"}
               </Button>
             </div>
-          </div>
 
-          <div aria-live="polite" id={couponMessageId}>
-            <CouponMessage status={coupon} />
+            <div aria-live="polite" id={couponMessageId}>
+              <CouponMessage status={coupon} />
+            </div>
           </div>
         </form>
       </div>
+
+      <p className="border-t border-white/15 bg-[#071c3f]/55 px-4 py-2.5 text-[0.7rem] leading-5 font-medium text-[#d8ecff]/75 sm:px-5">
+        No sign-up: points, tickets, and slips stay in this browser on this
+        device, and clearing site data resets them.
+      </p>
     </section>
   );
 }
@@ -294,7 +274,8 @@ export function LocalRewardPanel() {
 function CouponMessage({ status }: { status: CouponStatus }) {
   if (status.kind === "redeemed") {
     return (
-      <p className="mt-4 rounded-[1rem] border border-[#8fc4e8] bg-[#d8ecff] px-4 py-3 text-sm leading-6 font-bold text-[#0b3b73]">
+      <p className="mt-2 flex items-start gap-1.5 text-xs leading-5 font-bold text-[#a7f3c4]">
+        <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
         Coupon redeemed: +{formatPoints(status.amount)} pts added to this
         device.
       </p>
@@ -304,7 +285,7 @@ function CouponMessage({ status }: { status: CouponStatus }) {
   if (status.kind === "unknown" || status.kind === "error") {
     return (
       <p
-        className="mt-4 rounded-[1rem] border border-[#f5c95f] bg-[#fff0ef] px-4 py-3 text-sm leading-6 font-bold text-[#c8272e]"
+        className="mt-2 text-xs leading-5 font-bold text-[#ffb3b8]"
         role="alert"
       >
         {status.kind === "error"
@@ -319,19 +300,19 @@ function CouponMessage({ status }: { status: CouponStatus }) {
   return null;
 }
 
-function RewardMessage({
+function RewardStatus({
   claimStatus,
-  date,
   isClaimed,
+  isLoaded,
 }: {
   claimStatus: ClaimStatus;
-  date: string | null;
   isClaimed: boolean;
+  isLoaded: boolean;
 }) {
   if (claimStatus === "error") {
     return (
       <p
-        className="rounded-[1rem] border border-[#f5c95f] bg-[#fff0ef] px-4 py-3 text-sm leading-6 font-bold text-[#c8272e]"
+        className="mt-2.5 text-xs leading-5 font-bold text-[#ffb3b8]"
         role="alert"
       >
         The reward could not be saved on this device. Try again.
@@ -339,25 +320,15 @@ function RewardMessage({
     );
   }
 
-  if (claimStatus === "claimed" && isClaimed) {
-    return (
-      <p className="rounded-[1rem] border border-[#8fc4e8] bg-[#d8ecff] px-4 py-3 text-sm leading-6 font-bold text-[#0b3b73]">
-        {date ? `Daily reward claimed for ${date}.` : "Daily reward claimed."}
-      </p>
-    );
-  }
-
-  if (isClaimed) {
-    return (
-      <p className="rounded-[1rem] border border-white/15 bg-white/10 px-4 py-3 text-sm leading-6 font-bold text-[#d8ecff]">
-        Today&apos;s reward was already claimed. Come back tomorrow.
-      </p>
-    );
-  }
-
   return (
-    <p className="text-sm leading-6 font-bold text-[#d8ecff]">
-      Available now. A new reward opens every day at midnight Korea time.
+    <p className="mt-2.5 text-xs leading-5 font-medium text-[#d8ecff]/80">
+      {!isLoaded
+        ? "Checking today's reward."
+        : claimStatus === "claimed" && isClaimed
+          ? "Added to your points. Next one at midnight Korea time."
+          : isClaimed
+            ? "Claimed today. Next one at midnight Korea time."
+            : "Ready now. New every day at midnight Korea time."}
     </p>
   );
 }

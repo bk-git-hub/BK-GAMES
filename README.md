@@ -36,7 +36,7 @@ Screenshots are local development snapshots.
 
 | Route | Purpose |
 |---|---|
-| `/` | Lobby: the device's points, daily reward, and coupon box, the listed games, and an install button or install steps |
+| `/` | Lobby: a top bar with the install button, one card with the device's points, daily reward, and coupon box, and the listed games |
 | `/racing/bk-derby` | BK Derby screen: track, daily reward, the next race's card with each horse's odds and record, paid tipsters, ticket slip and start button, race history, and ticket history |
 | `/underground` | BK Underground: the night's five bouts and the slip, the live arena with a ring switcher and commentary, the results, the 40-fighter roster, and replays of the last 30 nights |
 | `/bmx` | BK BMX: the track feed with the gate call, slow motion, a crash camera, and the result board; the race card with the pick, stakes, and start; the eight riders with their stats and odds; and the commentary list |
@@ -282,7 +282,7 @@ The app is an installable PWA. `apps/web/src/app/manifest.ts` describes it, and 
 - Page loads try the network first and fall back to the cache after three seconds or on failure. An uncached page redirects to the lobby offline.
 - The app registers the worker as `/sw.js?v=<build>`, with a version that changes on every build, so each deploy installs a fresh cache. Racing art, audio, and flags live in a separate cache and are revalidated with conditional requests rather than downloaded again.
 - Audio byte ranges are served from the cached file, which Safari needs to play the race music offline.
-- The lobby shows an Install app button where the browser offers an install prompt, and the Share-menu steps on iPhone Safari.
+- The lobby's top bar has an Install app button: it opens the browser's install prompt where there is one, and shows the Share-menu steps on iPhone Safari.
 
 The worker registers only in production builds.
 

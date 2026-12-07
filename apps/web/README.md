@@ -10,7 +10,7 @@ The app also keeps the dormant server features: Better Auth and its screens, the
 
 | Route | Purpose |
 |---|---|
-| `/` | Lobby: the device's points and daily reward, the listed games, and an install button or install steps |
+| `/` | Lobby: a top bar with the install button, one card with the device's points, daily reward, and coupon box, and the listed games |
 | `/racing/bk-derby` | BK Derby race screen |
 | `/underground` | BK Underground fight nights |
 | `/bmx` | BK BMX races |
@@ -93,7 +93,7 @@ The table model is in the [repository README](../../README.md#card-table-model).
 - `src/app/manifest.ts` is the web app manifest; the icons are in `public/icons`, with `src/app/favicon.ico` and `src/app/apple-icon.png`.
 - `public/sw.js` is the service worker. It caches the lobby, BK Derby, BK Underground, and BK BMX pages with every `/_next` file they reference (BK BMX's self-hosted font included), plus the racing art and audio and the fighters' flags under `/underground/flags`, and answers page loads network first with a three-second fallback to the cache. Each page it caches at install must answer 200, since a redirect fails the install, so a hidden page has to leave `SHELL_PAGES` too.
 - `src/app/_pwa/service-worker-registration.tsx` registers it as `/sw.js?v=<build>` in production builds only, with the per-build version from `next.config.ts`, so each deploy installs a fresh cache. In development it removes any leftover worker.
-- `src/app/_home/install-app-button.tsx` shows Install app where the browser offers an install prompt, and the Share-menu steps on iPhone Safari.
+- `src/app/_home/install-app-button.tsx` puts Install app in the lobby's top bar: it opens the browser's install prompt where there is one, and shows the Share-menu steps on iPhone Safari.
 
 When a game loads new art, audio, or card faces, add them to `SHELL_ASSETS` in `public/sw.js` so they are cached at install; other files under `/racing/`, `/cards/`, and `/underground/` are cached the first time they load.
 

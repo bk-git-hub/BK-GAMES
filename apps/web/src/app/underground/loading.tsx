@@ -1,5 +1,5 @@
-import { GameTableLoadingShell } from "../_loading/route-loading-shells";
+import { BrandLoadingShell } from "../_loading/route-loading-shells";
 
 export default function Loading() {
-  return <GameTableLoadingShell accent="red" label="BK Underground" />;
+  return <BrandLoadingShell label="BK Underground" />;
 }

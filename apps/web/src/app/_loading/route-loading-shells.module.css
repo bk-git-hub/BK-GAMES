@@ -1,0 +1,126 @@
+/* The loading screen of the lobby and every game: the app icon tossed like a
+   coin on the lobby's dotted cream paper. One toss lands on the back, the next
+   on the front, with a short rest after each landing. */
+
+.shell {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  place-items: center;
+  overflow: hidden;
+  padding: 2rem 1.5rem;
+  background-color: #f7efe2;
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    rgb(11 59 115 / 0.075) 1px,
+    transparent 0
+  );
+  background-size: 18px 18px;
+  color: #101828;
+}
+
+.toss {
+  animation: toss 2.4s infinite;
+}
+
+.coin {
+  position: relative;
+  width: 7.5rem;
+  height: 7.5rem;
+  transform-style: preserve-3d;
+  animation: spin 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.back {
+  transform: rotateY(180deg);
+}
+
+.shadow {
+  width: 6rem;
+  height: 0.75rem;
+  margin-top: 1.125rem;
+  border-radius: 50%;
+  background: rgb(11 59 115 / 0.2);
+  animation: shadow 2.4s infinite;
+}
+
+@media (min-width: 640px) {
+  .coin {
+    width: 9rem;
+    height: 9rem;
+  }
+
+  .shadow {
+    width: 7rem;
+  }
+}
+
+@keyframes spin {
+  0% {
+    transform: perspective(32rem) rotateY(0deg);
+  }
+  40%,
+  50% {
+    transform: perspective(32rem) rotateY(180deg);
+  }
+  90%,
+  100% {
+    transform: perspective(32rem) rotateY(360deg);
+  }
+}
+
+/* Up like a thrown coin (slowing), down like a falling one (speeding up). */
+@keyframes toss {
+  0%,
+  50% {
+    transform: translateY(0);
+    animation-timing-function: cubic-bezier(0.5, 1, 0.89, 1);
+  }
+  20%,
+  70% {
+    transform: translateY(-0.875rem);
+    animation-timing-function: cubic-bezier(0.11, 0, 0.5, 0);
+  }
+  40%,
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes shadow {
+  0%,
+  50% {
+    opacity: 1;
+    transform: scale(1);
+    animation-timing-function: cubic-bezier(0.5, 1, 0.89, 1);
+  }
+  20%,
+  70% {
+    opacity: 0.55;
+    transform: scale(0.62);
+    animation-timing-function: cubic-bezier(0.11, 0, 0.5, 0);
+  }
+  40%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toss,
+  .coin,
+  .shadow {
+    animation: none;
+  }
+}

@@ -1,5 +1,5 @@
-import { DerbyLoadingShell } from "../../_loading/route-loading-shells";
+import { BrandLoadingShell } from "../../_loading/route-loading-shells";
 
 export default function Loading() {
-  return <DerbyLoadingShell />;
+  return <BrandLoadingShell label="BK Derby" />;
 }

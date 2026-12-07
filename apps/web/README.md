@@ -21,6 +21,8 @@ The app also keeps the dormant server features: Better Auth and its screens, the
 
 The lobby, the BK Derby, BK Underground, and BK BMX screens, and both tables are static pages, and none of these routes needs an account.
 
+While a route loads, it shows the app icon spinning like a tossed coin over the lobby's paper, with the BK Games wordmark and the page's name (`src/app/_loading/route-loading-shells.tsx`); with reduced motion the icon stands still.
+
 ## Device Store
 
 `src/lib/device-store.ts` keeps one `localStorage` document, `bk-games:device:v1`, for every game: the shared points and daily reward, both card tables, BK Underground's league and nights, BK BMX's races, and BK Derby's races, horse records, and the picks bought for the next race. Every change takes the Web Lock `bk-games:device`, re-reads the document, and writes it once, so two tabs never spend the same points and a bet is never saved apart from its points. Other tabs hear about changes through the `storage` event. The first read carries BK Derby's earlier document, `bk-games:bk-derby:v1`, over, and the first write removes it. The document's rules live in `packages/shared/src/device-local.ts`.
@@ -75,7 +77,7 @@ The race model is in the [repository README](../../README.md#race-model).
 
 ## Blackjack And Baccarat Tables
 
-Both tables are hidden from players for now. The lobby leaves them out (`hidden` in `src/app/_home/game-list.tsx`), `next.config.ts` redirects `/blackjack` and `/baccarat` to `/`, and `public/sw.js` caches neither their pages nor the card faces. Undoing those three changes, and adding their cards to the lobby's loading skeleton in `src/app/_loading/route-loading-shells.tsx`, which draws one card per listed game, brings them back. Everything below is unchanged and still builds.
+Both tables are hidden from players for now. The lobby leaves them out (`hidden` in `src/app/_home/game-list.tsx`), `next.config.ts` redirects `/blackjack` and `/baccarat` to `/`, and `public/sw.js` caches neither their pages nor the card faces. Undoing those three changes brings them back. Everything below is unchanged and still builds.
 
 The table screens (`src/app/blackjack/blackjack-table-client.tsx`, `src/app/baccarat/baccarat-table-client.tsx`) are the ones the game server's sockets used to feed. Their hooks, `use-blackjack-table.ts` and `use-baccarat-table.ts`, now run each command on the device and hand the screens the same socket-contract shapes:
 

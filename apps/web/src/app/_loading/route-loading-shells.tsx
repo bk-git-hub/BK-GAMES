@@ -1,56 +1,46 @@
-type GameTableLoadingShellProps = {
-  accent: "blue" | "red";
-  label: string;
+import styles from "./route-loading-shells.module.css";
+
+type BrandLoadingShellProps = {
+  // The page being opened, shown under the logo ("Loading BK BMX").
+  label?: string;
 };
+
+// The italic BK of the app icon (public/icons/icon-512.png) on the icon's
+// 512-unit grid, traced from Inter Display Black Italic.
+const BK_PATH =
+  "M75.5 300H160.5C199.1 300 224 280.3 228.5 252.7C232.9 226.1 217.4 208.3 194.6 206.5V206.3C215.8 202.4 233.2 188.7 236.3 169.5C240.8 142.1 221.4 122 180.8 122H104.8ZM129.8 262.7 135.7 227.6H162C174 227.6 180.6 234.5 178.9 245.2C177.1 255.8 168.2 262.7 156.1 262.7ZM141.5 192.5 147 159.3H170.3C181.3 159.3 187.3 165.8 185.6 175.9C183.9 185.9 175.8 192.5 164.8 192.5ZM229.6 300H279.3L286.1 258.7L314 230.2L344.4 300H398.4L349.8 198.5L424.5 122H365.2L322.2 167.8C313.7 176.8 305.2 185.8 296.7 194.9L302.4 160.2L308.8 122H259.1Z";
 
 const pulse = "animate-pulse motion-reduce:animate-none";
 
-export function HomeLoadingShell() {
+// What a route shows while it loads: the BK Games icon spinning like a tossed
+// coin over the lobby's paper, the wordmark, and the page's name.
+export function BrandLoadingShell({ label }: BrandLoadingShellProps) {
   return (
-    <LoadingFrame className="bg-[#f7efe2] text-[#111827]">
-      <div className="mx-auto flex min-h-screen w-full max-w-[1260px] flex-col gap-6 px-5 py-6 sm:px-8 lg:px-10">
-        <section className="rounded-[1.35rem] border-2 border-[#111827] bg-[#fff8ed] p-5 shadow-[8px_9px_0_#0b3b73] sm:p-6">
-          <div className="flex items-center justify-between gap-6">
-            <div className="space-y-4">
-              <SkeletonBlock className="h-6 w-28 bg-[#0b3b73]/20" />
-              <SkeletonBlock className="h-11 w-44 bg-[#111827]/20" />
-              <SkeletonBlock className="h-4 w-72 max-w-full bg-[#4b5874]/20" />
-            </div>
-            <SkeletonBlock className="hidden h-11 w-28 bg-[#0b3b73]/25 sm:block" />
+    <main aria-busy="true" className={styles.shell}>
+      <div className="flex flex-col items-center">
+        <div aria-hidden="true" className={styles.toss}>
+          <div className={styles.coin}>
+            <BrandMark className={styles.face} />
+            <BrandMark className={`${styles.face} ${styles.back}`} />
           </div>
-        </section>
-
-        <section className="overflow-hidden rounded-[1.35rem] border-2 border-[#111827] bg-[#0b3b73] shadow-[8px_9px_0_#c8272e]">
-          <div className="space-y-3 border-b border-white/15 p-5 sm:p-6">
-            <SkeletonBlock className="h-8 w-52 bg-white/20" />
-            <SkeletonBlock className="h-4 w-full max-w-xl bg-white/10" />
-          </div>
-          <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
-            <SkeletonBlock className="h-32 bg-white/10" />
-            <SkeletonBlock className="h-32 bg-white/10" />
-          </div>
-        </section>
-
-        <section className="rounded-[1.35rem] border-2 border-[#111827] bg-[#fff8ed] p-5 shadow-[8px_9px_0_#0b3b73] sm:p-6">
-          <SkeletonBlock className="h-9 w-32 bg-[#111827]/20" />
-          <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {/* One card per game the lobby lists (_home/game-list.tsx). */}
-            {Array.from({ length: 3 }, (_, index) => (
-              <div
-                className="overflow-hidden rounded-[1.25rem] border-2 border-[#111827] bg-[#fffaf0]"
-                key={index}
-              >
-                <SkeletonBlock className="h-44 rounded-none bg-[#0b3b73]/20" />
-                <div className="space-y-4 p-5">
-                  <SkeletonBlock className="h-7 w-2/3 bg-[#111827]/20" />
-                  <SkeletonBlock className="h-16 bg-[#4b5874]/15" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+        </div>
+        <div aria-hidden="true" className={styles.shadow} />
+        <p className="mt-7 inline-flex items-end gap-2">
+          <span className="text-3xl leading-none font-black tracking-normal italic">
+            BK
+          </span>
+          <span className="pb-0.5 text-sm font-black tracking-normal uppercase">
+            Games
+          </span>
+        </p>
+        <p
+          className="mt-3 text-xs font-black tracking-[0.18em] text-[#4b5874] uppercase"
+          role="status"
+        >
+          {label ? `Loading ${label}` : "Loading"}
+        </p>
       </div>
-    </LoadingFrame>
+    </main>
   );
 }
 
@@ -74,116 +64,6 @@ export function AuthLoadingShell() {
             <SkeletonField />
             <SkeletonField />
             <SkeletonBlock className="h-12 w-full bg-[#0b3b73]/25" />
-          </div>
-        </section>
-      </div>
-    </LoadingFrame>
-  );
-}
-
-export function GameTableLoadingShell({
-  accent,
-  label,
-}: GameTableLoadingShellProps) {
-  const accentClass = accent === "red" ? "bg-[#c8272e]/35" : "bg-[#2d7dd2]/35";
-
-  return (
-    <LoadingFrame className="bg-[#06152f] text-white">
-      <div className="mx-auto flex min-h-screen w-full max-w-[1500px] flex-col gap-5 px-4 py-4 sm:px-6 sm:py-6">
-        <header className="flex items-center justify-between rounded-2xl border border-white/15 bg-[#0b2348] p-4">
-          <div className="space-y-3">
-            <p className="text-xs font-black tracking-[0.18em] text-white/50 uppercase">
-              {label}
-            </p>
-            <SkeletonBlock className={`h-8 w-48 ${accentClass}`} />
-          </div>
-          <SkeletonBlock className="h-11 w-28 bg-white/10" />
-        </header>
-
-        <div className="grid flex-1 gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <section className="relative min-h-[620px] overflow-hidden rounded-[2rem] border border-white/15 bg-[#0a4939] p-5 shadow-2xl">
-            <div className="absolute inset-6 rounded-[45%] border-2 border-white/10" />
-            <div className="relative flex h-full min-h-[580px] flex-col justify-between">
-              <div className="mx-auto flex gap-3">
-                <SkeletonCard />
-                <SkeletonCard />
-              </div>
-              <SkeletonBlock className="mx-auto h-16 w-56 bg-black/20" />
-              <div className="mx-auto flex gap-3">
-                <SkeletonCard />
-                <SkeletonCard />
-              </div>
-              <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-                {Array.from({ length: 5 }, (_, index) => (
-                  <SkeletonBlock className="h-20 bg-black/20" key={index} />
-                ))}
-              </div>
-            </div>
-          </section>
-
-          <aside className="space-y-4 rounded-2xl border border-white/15 bg-[#0b2348] p-4">
-            <SkeletonBlock className="h-7 w-32 bg-white/20" />
-            <SkeletonBlock className="h-24 bg-white/10" />
-            <SkeletonBlock className="h-44 bg-white/10" />
-            <SkeletonBlock className={`h-12 ${accentClass}`} />
-          </aside>
-        </div>
-      </div>
-    </LoadingFrame>
-  );
-}
-
-export function DerbyLoadingShell() {
-  return (
-    <LoadingFrame className="bg-[#f7efe2] text-[#111827]">
-      <div className="mx-auto flex min-h-screen w-full max-w-[1408px] flex-col gap-[18px] px-4 py-5 sm:px-6 sm:py-6">
-        <header className="flex min-h-[82px] items-center justify-between gap-4 rounded-[22px] border-2 border-[#111827] bg-[#fff8ed] px-[18px] py-4 shadow-[8px_9px_0_#0b3b73]">
-          <div className="flex items-center gap-4">
-            <SkeletonBlock className="h-11 w-14 bg-[#c8272e]/25" />
-            <div className="space-y-2">
-              <SkeletonBlock className="h-7 w-36 bg-[#111827]/20" />
-              <SkeletonBlock className="h-3 w-48 max-w-full bg-[#4b5874]/20" />
-            </div>
-          </div>
-          <div className="flex gap-2.5">
-            <SkeletonBlock className="h-10 w-20 bg-[#0b3b73]/25" />
-            <SkeletonBlock className="hidden h-10 w-20 bg-[#0b3b73]/25 sm:block" />
-          </div>
-        </header>
-
-        <section className="flex-1 rounded-[22px] border-2 border-[#111827] bg-[#fffaf0] p-4 shadow-[8px_9px_0_#0b3b73]">
-          <div className="grid gap-3.5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,430px)]">
-            <div className="space-y-3.5">
-              <div className="relative min-h-[370px] overflow-hidden rounded-lg border border-white/10 bg-[#081315]">
-                <div className="absolute inset-x-0 top-[42%] h-[38%] bg-[#193f35]" />
-                <div className="absolute inset-x-0 top-[55%] border-t-2 border-dashed border-white/15" />
-                <div className="absolute inset-x-5 top-5 flex justify-between">
-                  <SkeletonBlock className="h-24 w-32 bg-white/10" />
-                  <SkeletonBlock className="h-14 w-48 bg-white/10" />
-                </div>
-              </div>
-              <div className="grid gap-3.5 sm:grid-cols-2">
-                <SkeletonBlock className="h-36 bg-[#081315]/90" />
-                <SkeletonBlock className="h-36 bg-[#081315]/90" />
-              </div>
-            </div>
-
-            <div className="space-y-3.5">
-              <div className="space-y-4 rounded-lg border border-white/15 bg-[#081315] p-4">
-                <SkeletonBlock className="h-7 w-36 bg-white/15" />
-                <SkeletonBlock className="h-14 bg-white/10" />
-                <div className="grid grid-cols-3 gap-2">
-                  {Array.from({ length: 6 }, (_, index) => (
-                    <SkeletonBlock
-                      className="h-14 bg-white/10"
-                      key={index}
-                    />
-                  ))}
-                </div>
-                <SkeletonBlock className="h-11 bg-[#0b3b73]/70" />
-              </div>
-              <SkeletonBlock className="h-40 bg-[#081315]/90" />
-            </div>
           </div>
         </section>
       </div>
@@ -223,6 +103,19 @@ function SkeletonField() {
   );
 }
 
-function SkeletonCard() {
-  return <SkeletonBlock className="h-28 w-20 bg-white/20 sm:h-36 sm:w-24" />;
+// The app icon: navy tile, cream BK over a red offset shadow, yellow bar.
+function BrandMark({ className }: { className: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      focusable="false"
+      viewBox="0 0 512 512"
+    >
+      <rect fill="#0b3b73" height="512" rx="112" width="512" />
+      <path d={BK_PATH} fill="#c8272e" transform="translate(12 12)" />
+      <path d={BK_PATH} fill="#fff8ed" />
+      <rect fill="#f5c95f" height="30" rx="15" width="288" x="112" y="338" />
+    </svg>
+  );
 }

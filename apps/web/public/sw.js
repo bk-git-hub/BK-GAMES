@@ -1,6 +1,6 @@
-// BK Games service worker. It makes the app installable and lets BK Derby run
-// without a network: its points and races stay on the device, so cached
-// pages, scripts, and art are all it needs.
+// BK Games service worker. It makes the app installable and lets BK Derby and
+// BK Underground run without a network: their points, races, and fights stay
+// on the device, so cached pages, scripts, and art are all they need.
 //
 // Two caches:
 // - Pages: the HTML of the app's pages and the /_next files they load, for
@@ -29,9 +29,16 @@ const ASSETS_CACHE = `${CACHE_PREFIX}assets`;
 // install. Blackjack and baccarat are hidden for now and next.config.ts
 // redirects them to the lobby, so neither their pages nor the card faces are
 // cached.
-const SHELL_PAGES = ["/", "/racing/bk-derby"];
+const SHELL_PAGES = ["/", "/racing/bk-derby", "/underground"];
 
-// The art and audio BK Derby loads, cached at install.
+// The flag beside every BK Underground fighter's name.
+const UNDERGROUND_FLAGS = [
+  "br", "ca", "cn", "de", "fi", "fr", "gb", "ie", "in", "is", "it",
+  "jm", "jp", "ke", "kr", "mn", "mx", "ph", "th", "tr", "us", "vn",
+].map((code) => `/underground/flags/${code}.svg`);
+
+// The art and audio BK Derby loads and BK Underground's flags, cached at
+// install.
 const SHELL_ASSETS = [
   "/racing/audio/william-tell-overture-remix.mp3",
   "/racing/generated-reference-style/track-straight-middle.png",
@@ -41,11 +48,13 @@ const SHELL_ASSETS = [
   "/racing/generated-reference-style/horse-04-yellow-gallop-7f.png",
   "/racing/generated-reference-style/horse-05-purple-gallop-7f.png",
   "/racing/generated-reference-style/horse-06-green-gallop-7f.png",
+  ...UNDERGROUND_FLAGS,
 ];
 
-// Other racing and card assets are cached the first time they load.
+// Other racing, card, and BK Underground assets are cached the first time
+// they load.
 const ASSET_PATTERN =
-  /^\/(?:racing|cards)\/.+\.(?:png|jpe?g|webp|gif|svg|mp3|m4a|ogg|wav)$/i;
+  /^\/(?:racing|cards|underground)\/.+\.(?:png|jpe?g|webp|gif|svg|mp3|m4a|ogg|wav)$/i;
 
 // How long a page load waits for the network before the cached copy opens.
 const NAVIGATION_TIMEOUT_MS = 3000;

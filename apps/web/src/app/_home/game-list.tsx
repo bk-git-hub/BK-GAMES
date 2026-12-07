@@ -2,13 +2,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Club } from "lucide-react";
 
+import { getUndergroundPortraitUri } from "../underground/underground-art";
+
 type Game = {
   description: string;
   // Left out of the lobby; next.config.ts also sends the game's route back
   // here and public/sw.js leaves it out of the offline cache.
   hidden?: boolean;
   href: string;
-  kind: "cards" | "derby" | "baccarat";
+  kind: "cards" | "derby" | "underground" | "baccarat";
   name: string;
   status: string;
 };
@@ -20,6 +22,14 @@ const games: Game[] = [
     kind: "derby",
     name: "BK Derby",
     status: "Open",
+  },
+  {
+    description:
+      "Five underground bouts a night with hidden stats. Pick one or all five on one slip.",
+    href: "/underground",
+    kind: "underground",
+    name: "BK Underground",
+    status: "New",
   },
   {
     description:
@@ -60,7 +70,7 @@ export function GameList() {
         </div>
       </div>
 
-      <div className="mt-6 grid gap-5 lg:grid-cols-3">
+      <div className="mt-6 grid gap-5 md:grid-cols-2">
         {listedGames.map((game) => (
           <GameCard game={game} key={game.name} />
         ))}
@@ -118,6 +128,33 @@ function GameVisual({ game }: { game: Game }) {
             height={588}
             src="/cards/royal-noir/KH.svg"
             width={420}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (game.kind === "underground") {
+    return (
+      <div className="relative grid h-44 place-items-center overflow-hidden rounded-2xl bg-[#171d29]">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(255,230,168,0.34),transparent_55%)]" />
+        <div className="relative flex items-center gap-3">
+          <Image
+            alt=""
+            className="h-auto w-20 rounded-xl border-[3px] border-[#d8323a]"
+            height={128}
+            src={getUndergroundPortraitUri("taxi", "chubby")}
+            unoptimized
+            width={120}
+          />
+          <span className="text-2xl font-black text-[#f5c95f] italic">VS</span>
+          <Image
+            alt=""
+            className="h-auto w-20 rounded-xl border-[3px] border-[#2f6fd6]"
+            height={128}
+            src={getUndergroundPortraitUri("nyang", "small")}
+            unoptimized
+            width={120}
           />
         </div>
       </div>

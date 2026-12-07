@@ -168,16 +168,17 @@ The start's `commandId` is unique per private table (`racing_races.start_command
 
 ## On-Device Wallet
 
-The live games, BK Derby, blackjack, and baccarat, keep one wallet in the browser. `packages/shared/src/device-local.ts` defines the device document, and `apps/web/src/lib/device-store.ts` stores it in `localStorage` under `bk-games:device:v1`:
+The live games, BK Derby, BK Underground, blackjack, and baccarat, keep one wallet in the browser. `packages/shared/src/device-local.ts` defines the device document, and `apps/web/src/lib/device-store.ts` stores it in `localStorage` under `bk-games:device:v1`:
 
 ```text
 { version: 1, balance, lastDailyRewardDate,
   racing: { nextRaceNo, races: [{ commandId, fingerprint, race }], records, nextRace },
   blackjack: { phase, seats, round, recentCommandIds, ... },
-  baccarat: { shoe, nextRoundNo, recentRounds, recentCommandIds, ... } }
+  baccarat: { shoe, nextRoundNo, recentRounds, recentCommandIds, ... },
+  underground: { version, nextFight, standings, fights } }
 ```
 
-`records` holds every stable horse's record, which sets BK Derby's odds, and `nextRace` holds the next race's seed and the tipsters' picks bought for it, once one is bought. The game rules are pure functions over this document: `packages/shared/src/racing-local.ts` for BK Derby, and `packages/shared/src/blackjack-local.ts` and `packages/shared/src/baccarat-local.ts` for the tables, which deal and pay with `packages/game-engine`. BK Derby's earlier document, `bk-games:bk-derby:v1` (`{ version: 1, balance, lastDailyRewardDate, nextRaceNo, races }`), is read when the new one is missing and carried over unchanged (`migrateRacingLocalState`); the first write removes it. A document from before the records gets them rebuilt from the pre-season and its stored races.
+`records` holds every stable horse's record, which sets BK Derby's odds, and `nextRace` holds the next race's seed and the tipsters' picks bought for it, once one is bought. `underground` holds BK Underground's next night, the fighters' standings, and its latest 30 nights. The game rules are pure functions over this document: `packages/shared/src/racing-local.ts` for BK Derby, `packages/shared/src/underground-local.ts` for BK Underground, and `packages/shared/src/blackjack-local.ts` and `packages/shared/src/baccarat-local.ts` for the tables, which deal and pay with `packages/game-engine`. BK Derby's earlier document, `bk-games:bk-derby:v1` (`{ version: 1, balance, lastDailyRewardDate, nextRaceNo, races }`), is read when the new one is missing and carried over unchanged (`migrateRacingLocalState`); the first write removes it. A document from before the records gets them rebuilt from the pre-season and its stored races.
 
 The server wallet's rules carry over in on-device form:
 

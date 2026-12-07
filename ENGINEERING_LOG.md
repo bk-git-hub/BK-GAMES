@@ -342,7 +342,7 @@ Problem:
 
 Correction:
 
-- The on-device countdown is now ten seconds, shown on the track, and the 14-second intro plays at 1.4x over it with its pitch kept. The race theme still lands on the start, and the race plays at normal speed.
+- The on-device countdown is now ten seconds, shown on the track, and the soundtrack plays at 1.4x with its pitch kept: the 14-second intro fills the countdown, the race theme still lands on the start, and the race keeps the same tempo.
 - On a phone the board waits until the last horse is in, and the status bar shows the first three finishers meanwhile. On every screen the board now belongs to the race on screen: it stays through the result and is gone before the next race.
 
 Lesson:

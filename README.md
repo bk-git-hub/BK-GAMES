@@ -63,7 +63,7 @@ None of these pages needs an account.
 
 - Six fictional horses, and race numbers that count up on the device.
 - A daily reward of 1,000 points per Korea-time day, shared by every game and claimed on the lobby, the race screen, or either card table.
-- No schedule and no ticket window. The player starts each race: a ten-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result. The soundtrack's 14-second intro plays at 1.4x over the countdown, so its race theme lands on the start.
+- No schedule and no ticket window. The player starts each race: a ten-second countdown, then the race, which must finish inside 50 seconds, then ten seconds of result. The soundtrack plays at 1.4x from the countdown on, so its 14-second intro fills the countdown and its race theme lands on the start.
 - Up to ten tickets per race, of the seven types below. Each ticket stakes 100 to 6,000 points, and the slip's total must fit the balance. A slip that breaks a rule is refused whole.
 - Fixed multipliers. Each multiplier is the inverse of the ticket's chance in an evenly matched field, times a 90% payout rate. It is stored on the ticket as an integer numerator and denominator, and payouts use integer math.
 - Practice races, which cost nothing and are not recorded.

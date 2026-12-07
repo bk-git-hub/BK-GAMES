@@ -234,10 +234,11 @@ const betHistoryLimit = 20;
 // engine's prestartMs (packages/shared/src/racing-local.ts) matches it.
 const startCountdownWindowMs = 10_000;
 const startCountdownHoldMs = 1_400;
-// The soundtrack's intro runs 14 seconds before the race theme. It plays
-// faster over the countdown so the theme still lands on the start.
+// The soundtrack's intro runs 14 seconds before the race theme. The whole
+// track plays at 1.4x, so the intro fills the countdown, the theme lands on
+// the start, and the race keeps the same tempo.
 const raceBgmLeadMs = 14_000;
-const raceBgmIntroRate = raceBgmLeadMs / startCountdownWindowMs;
+const raceBgmRate = raceBgmLeadMs / startCountdownWindowMs;
 const raceBgmSyncDriftSeconds = 0.7;
 const raceBgmVolume = 0.58;
 const raceBgmSrc = "/racing/audio/william-tell-overture-remix.mp3";
@@ -588,7 +589,6 @@ export function BkDerbyClient() {
     clockMs,
     shouldRaceBgmPlay,
   );
-  const raceBgmPlaybackRate = getRaceBgmPlaybackRate(trackView, clockMs);
   const bgmButtonLabel = isBgmPlaying
     ? "BGM playing"
     : isBgmBlocked
@@ -605,15 +605,6 @@ export function BkDerbyClient() {
     bgmShouldPlayRef.current = shouldRaceBgmPlay;
   }, [shouldRaceBgmPlay]);
 
-  // Before the effect that starts playback, so the intro starts at its rate.
-  useEffect(() => {
-    const audio = bgmRef.current;
-
-    if (audio) {
-      audio.playbackRate = raceBgmPlaybackRate;
-    }
-  }, [raceBgmPlaybackRate]);
-
   useEffect(() => {
     const audio = bgmRef.current;
 
@@ -621,8 +612,11 @@ export function BkDerbyClient() {
       return;
     }
 
-    // Keep the faster intro at its own pitch.
+    // Faster, at the track's own pitch. The default rate survives a reload of
+    // the media, which resets playbackRate to it.
     audio.preservesPitch = true;
+    audio.defaultPlaybackRate = raceBgmRate;
+    audio.playbackRate = raceBgmRate;
 
     const handlePlay = () => {
       setIsBgmPlaying(true);
@@ -3366,9 +3360,8 @@ function shouldPlayRaceBgm(view: DerbyTrackView, nowMs: number) {
   return remainingMs <= startCountdownWindowMs && remainingMs >= 0;
 }
 
-// Where the soundtrack should be. The whole intro plays over the countdown at
-// raceBgmIntroRate, so the race theme always lands on the start, and the race
-// runs at normal speed from there.
+// Where the soundtrack should be: at raceBgmRate from the start of the
+// countdown, so the race theme always lands on the start.
 function getRaceBgmTargetSeconds(
   view: DerbyTrackView,
   nowMs: number,
@@ -3378,20 +3371,10 @@ function getRaceBgmTargetSeconds(
     return null;
   }
 
-  const sinceStartMs = nowMs - view.startMs;
-
-  if (sinceStartMs < 0) {
-    return Math.max(
-      0,
-      ((startCountdownWindowMs + sinceStartMs) * raceBgmIntroRate) / 1_000,
-    );
-  }
-
-  return (raceBgmLeadMs + sinceStartMs) / 1_000;
-}
-
-function getRaceBgmPlaybackRate(view: DerbyTrackView, nowMs: number) {
-  return view.startMs !== null && nowMs < view.startMs ? raceBgmIntroRate : 1;
+  return Math.max(
+    0,
+    ((startCountdownWindowMs + nowMs - view.startMs) * raceBgmRate) / 1_000,
+  );
 }
 
 function syncRaceBgmPlaybackTime(

@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import {
+  assertUndergroundOdds,
+  formatUndergroundOdds,
+  getUndergroundOdds,
+  getUndergroundPayout,
+  getUndergroundWinChance,
+  isUndergroundOdds,
+  rateUndergroundBout,
+  undergroundOddsRange,
+  undergroundStartRating,
+} from "./odds";
+
+describe("BK Underground odds", () => {
+  it("pays x2.00 either way between two fresh fighters", () => {
+    expect(
+      getUndergroundOdds(undergroundStartRating, undergroundStartRating),
+    ).toEqual({
+      red: 200,
+      blue: 200,
+    });
+  });
+
+  it("prices the better record shorter, with no house margin", () => {
+    const odds = getUndergroundOdds(1_620, 1_480);
+    const chance = getUndergroundWinChance(1_620, 1_480);
+
+    expect(odds.red).toBeLessThan(200);
+    expect(odds.blue).toBeGreaterThan(200);
+    expect(odds.red).toBe(Math.round(100 / chance));
+    expect(odds.blue).toBe(Math.round(100 / (1 - chance)));
+    // Fair prices: the implied chances add up to about one.
+    expect(100 / odds.red + 100 / odds.blue).toBeCloseTo(1, 2);
+  });
+
+  it("keeps lopsided odds inside the range", () => {
+    expect(getUndergroundOdds(2_400, 1_000)).toEqual({
+      red: undergroundOddsRange.min,
+      blue: undergroundOddsRange.max,
+    });
+    expect(getUndergroundOdds(1_000, 2_400)).toEqual({
+      red: undergroundOddsRange.max,
+      blue: undergroundOddsRange.min,
+    });
+  });
+
+  it("moves ratings by what the result was worth", () => {
+    expect(rateUndergroundBout(1_500, 1_500)).toEqual({
+      winner: 1_520,
+      loser: 1_480,
+    });
+
+    const upset = rateUndergroundBout(1_400, 1_600);
+    const expected = rateUndergroundBout(1_600, 1_400);
+
+    expect(upset.winner - 1_400).toBeGreaterThan(expected.winner - 1_600);
+    expect(upset.winner + upset.loser).toBeCloseTo(3_000, 6);
+  });
+
+  it("pays the stake times the odds, rounded down", () => {
+    expect(getUndergroundPayout(BigInt(5_000), 337)).toBe(BigInt(16_850));
+    expect(getUndergroundPayout(BigInt(101), 142)).toBe(BigInt(143));
+    expect(getUndergroundPayout(BigInt(100), 200)).toBe(BigInt(200));
+    expect(() => getUndergroundPayout(BigInt(100), 1.5)).toThrow(
+      "whole hundredths",
+    );
+  });
+
+  it("knows valid odds and prints them", () => {
+    expect(isUndergroundOdds(110)).toBe(true);
+    expect(isUndergroundOdds(1_500)).toBe(true);
+    expect(isUndergroundOdds(109)).toBe(false);
+    expect(isUndergroundOdds(1_501)).toBe(false);
+    expect(isUndergroundOdds("200")).toBe(false);
+    expect(() => assertUndergroundOdds(2.5)).toThrow();
+    expect(formatUndergroundOdds(142)).toBe("x1.42");
+    expect(formatUndergroundOdds(200)).toBe("x2.00");
+  });
+});

@@ -137,7 +137,7 @@ export const undergroundRoster: readonly UndergroundFighter[] = [
     background: "헬스장 고인물. 거울 앞에서는 아직 진 적이 없다.",
     build: "giant",
     twist: "탱크 같은 근육인데 턱은 유리, 체력은 바닥",
-    stats: { power: 9, speed: 3, technique: 3, toughness: 2, stamina: 2 },
+    stats: { power: 10, speed: 3, technique: 4, toughness: 3, stamina: 3 },
     traits: ["GLASS_JAW", "SHOWBOAT"],
   },
   {

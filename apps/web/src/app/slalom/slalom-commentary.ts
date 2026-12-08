@@ -47,12 +47,10 @@ export function formatSlalomClock(seconds: number) {
 }
 
 // Two times side by side read to hundredths, or to thousandths when the
-// hundredths alone would tie them.
+// hundredths alone would tie them: a dead heat to 1/1000 s reads as one too,
+// never as two equal hundredths.
 export function getSlalomTimeDigits(a: number | null, b: number | null): 2 | 3 {
-  return a !== null &&
-    b !== null &&
-    a !== b &&
-    truncate(a, 2) === truncate(b, 2)
+  return a !== null && b !== null && truncate(a, 2) === truncate(b, 2)
     ? 3
     : 2;
 }
@@ -228,7 +226,8 @@ function describe(
       };
     }
     case "leadChange":
-      return { text: `선두 교체! ${n}가 앞으로 나섰어요`, tone: "plain" };
+      // Never told: in a close race who is ahead is the viewer's to judge.
+      return null;
     case "late":
       return {
         text: `${n}, 기문 ${gate}에서 라인이 늦어 ${(event.loss ?? 0).toFixed(2)}초를 잃었어요`,
@@ -323,8 +322,9 @@ export type SlalomCallout = {
 };
 
 // Every callout of the race, in time order: a fast start, an edge catch, a
-// fall, a disqualification, a rider staying down, a lead change. The photo
-// finish has its own, over both riders.
+// fall, a disqualification, a rider staying down. A lead change has none,
+// like its line in the 중계 list. The photo finish has its own, over both
+// riders.
 export function getSlalomCallouts(race: SlalomRace): SlalomCallout[] {
   const callouts: SlalomCallout[] = [];
 
@@ -342,9 +342,7 @@ export function getSlalomCallouts(race: SlalomRace): SlalomCallout[] {
               ? "DSQ"
               : event.type === "dnf"
                 ? "DNF"
-                : event.type === "leadChange"
-                  ? "LEAD CHANGE"
-                  : null;
+                : null;
 
     if (label) {
       callouts.push({

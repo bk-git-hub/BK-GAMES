@@ -656,8 +656,8 @@ export function SlalomStage(props: SlalomStageProps) {
 
         for (const event of info.race.events) {
           if (event.t <= lastT || event.t > scene.t) continue;
+          // A lead change goes unannounced, so the crowd keeps it too.
           if (event.type === "fall") audio.cheer(0.5, 1.6);
-          else if (event.type === "leadChange") audio.cheer(0.42, 1.4);
         }
 
         if (
@@ -840,9 +840,19 @@ export function SlalomStage(props: SlalomStageProps) {
         // A steady clock for the moving parts: the race clock, then on
         // from there while the playback is stopped.
         time = scene.t + (stopped ?? 0);
+        const redTime = getBoardTime(current, "RED", scene);
+        const blueTime = getBoardTime(current, "BLUE", scene);
+
         board = {
-          redTime: getBoardTime(current, "RED", scene),
-          blueTime: getBoardTime(current, "BLUE", scene),
+          redTime,
+          blueTime,
+          // thousandths only once both are in, so a running clock never
+          // flickers into them
+          digits:
+            redTime === current.race.riders.RED.time &&
+            blueTime === current.race.riders.BLUE.time
+              ? getSlalomTimeDigits(redTime, blueTime)
+              : 2,
           winner: scene.decided ? current.race.winner : null,
         };
       } else {

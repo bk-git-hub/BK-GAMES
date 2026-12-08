@@ -96,10 +96,13 @@ export type SlalomCamera = {
 };
 
 export type SlalomFinishBoard = {
-  // Seconds (shown truncated to hundredths) or text such as "DSQ"; null or
-  // left out shows --.--
+  // Seconds (shown truncated to `digits` decimals) or text such as "DSQ";
+  // null or left out shows --.--
   redTime?: number | string | null;
   blueTime?: number | string | null;
+  // 2 (the default), or 3 once both are in and the hundredths alone would
+  // tie them.
+  digits?: 2 | 3;
   // The gold "1" on the board, and who celebrates once across the line.
   // Left out: the lower of two times; null: nobody yet.
   winner?: SlalomSide | null;
@@ -1091,6 +1094,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
         layer: "front",
         redTime: b?.redTime,
         blueTime: b?.blueTime,
+        digits: b?.digits,
         winner: b?.winner,
       });
     }

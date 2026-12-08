@@ -2323,11 +2323,13 @@ export const SLALOM_START_ART = {
 };
 const START = SLALOM_START_ART;
 
-// Seconds as the timing board shows them, truncated to hundredths.
-export function formatSlalomBoardTime(v: number | string | null | undefined): string {
+// Seconds as the timing board shows them, truncated to hundredths (or to
+// thousandths, digits 3).
+export function formatSlalomBoardTime(v: number | string | null | undefined, digits: 2 | 3 = 2): string {
   if (v == null) return "--.--";
   if (typeof v === "string") return v;
-  return (Math.floor(v * 100 + 1e-6) / 100).toFixed(2);
+  const scale = digits === 3 ? 1000 : 100;
+  return (Math.floor(v * scale + 1e-6) / scale).toFixed(digits);
 }
 
 export type SlalomLayer = "all" | "back" | "front";
@@ -2733,9 +2735,13 @@ export function drawSlalomStartHouse(
 export type SlalomFinishOptions = {
   scale?: number;
   layer?: SlalomLayer;
-  // Seconds (truncated to hundredths) or text such as "DSQ"; null = --.--
+  // Seconds (truncated to `digits` decimals) or text such as "DSQ"; null =
+  // --.--
   redTime?: number | string | null;
   blueTime?: number | string | null;
+  // Decimals the times and the gap read to: 2 (the default), or 3 when the
+  // hundredths alone would tie the two.
+  digits?: 2 | 3;
   // The gold "1" badge; the other side shows the gap. Left out: the lower of
   // two times. null: no badge and no gap.
   winner?: SlalomSide | null;
@@ -2768,6 +2774,7 @@ export function drawSlalomFinish(
   const TW = 5.2;
   const rt = opts.redTime ?? null;
   const btv = opts.blueTime ?? null;
+  const digits = opts.digits ?? 2;
   let winner = opts.winner;
   if (winner === undefined && typeof rt === "number" && typeof btv === "number") {
     winner = rt <= btv ? "RED" : "BLUE";
@@ -2925,8 +2932,9 @@ export function drawSlalomFinish(
           ctx.fillText("1", bc[0], bc[1] + chh * 0.05);
         }
       } else if (winner && typeof rt === "number" && typeof btv === "number") {
+        const scale = digits === 3 ? 1000 : 100;
         const diff =
-          "+" + (Math.abs(Math.floor(rt * 100 + 1e-6) - Math.floor(btv * 100 + 1e-6)) / 100).toFixed(2);
+          "+" + (Math.abs(Math.floor(rt * scale + 1e-6) - Math.floor(btv * scale + 1e-6)) / scale).toFixed(digits);
         const dc = P(xb - 0.62, -0.15, (chipZ0 + chipZ1) / 2);
         if (chh >= 3.5) {
           fitFont(ctx, diff, 1.3 * S, chh * 0.86, 800, true);
@@ -2939,7 +2947,7 @@ export function drawSlalomFinish(
       const tc = P((xa + xb) / 2, -0.15, (tz0 + tz1) / 2);
       const th = (tz1 - tz0) * VZ * S;
       if (th >= 4) {
-        const txt = formatSlalomBoardTime(time);
+        const txt = formatSlalomBoardTime(time, digits);
         fitFont(ctx, txt, (xb - xa) * S * 0.92, th * 1.0, 800, true);
         ctx.fillStyle = win ? "#ffffff" : colors.led;
         ctx.fillText(txt, tc[0], tc[1] + th * 0.05);

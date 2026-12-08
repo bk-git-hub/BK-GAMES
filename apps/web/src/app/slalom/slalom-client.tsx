@@ -158,6 +158,9 @@ export function SlalomClient() {
   const ticked = useClockUntil(
     run && !run.skipped ? run.goMs + run.plan.endWall * 1000 + 100 : null,
     domTickMs,
+    // A replay's result reaches the card as the stage shows FINISH; a live
+    // race's comes with the device's reveal (see useSlalom).
+    run && run.replay && !run.skipped ? getSlalomRunRevealMs(run) : null,
   );
   const nowMs = Math.max(
     ticked ?? 0,
@@ -193,7 +196,12 @@ export function SlalomClient() {
       : stake;
   const winner = showsResult && finished ? finished.result.winner : null;
 
+  // A change to the slip: the card shows the new slip instead of the last
+  // result, and an alert about an earlier start no longer applies to it.
   const editSlip = () => {
+    game.clearError();
+    setNotice(null);
+
     if (phase === "result" && finished) {
       setSlipEditedAfter(finished.raceNo);
     }
@@ -205,12 +213,15 @@ export function SlalomClient() {
     if (sound) getSlalomAudio().unlock();
     game.clearError();
     setNotice(null);
-    setReplay(null);
-    setSlipEditedAfter(null);
 
     const response = await game.start(view.nextRaceNo, pick, stake);
 
     if (response) {
+      // Only once the new race is on the card: cleared before the start is
+      // saved, the card would flash the last result (or, after a replay, the
+      // race before it) in the meantime.
+      setReplay(null);
+      setSlipEditedAfter(null);
       revealStage();
     }
   };
@@ -297,6 +308,8 @@ export function SlalomClient() {
             className={styles.reward}
             disabled={!dailyReward.canClaim}
             onClick={() => {
+              // A start refused for want of points can go ahead now.
+              game.clearError();
               void dailyReward.claim();
             }}
             type="button"

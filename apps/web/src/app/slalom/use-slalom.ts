@@ -145,8 +145,13 @@ export function useSlalom() {
 
 // The time now, ticking every `intervalMs` until `untilMs` (and once more
 // just after), or not at all while `untilMs` is null; null before the first
-// tick.
-export function useClockUntil(untilMs: number | null, intervalMs: number) {
+// tick. It also ticks right at `markMs`, if that is still to come, for a
+// moment that must not wait for the next tick.
+export function useClockUntil(
+  untilMs: number | null,
+  intervalMs: number,
+  markMs: number | null = null,
+) {
   const [nowMs, setNowMs] = useState<number | null>(null);
 
   useEffect(() => {
@@ -175,11 +180,16 @@ export function useClockUntil(untilMs: number | null, intervalMs: number) {
 
     timer = window.setInterval(tick, intervalMs);
 
+    // A couple of milliseconds late, so the tick is never before the mark.
+    const markIn = markMs === null ? -1 : markMs - Date.now() + 2;
+    const mark = markIn > 0 ? window.setTimeout(tick, markIn) : undefined;
+
     return () => {
       isActive = false;
       window.clearInterval(timer);
+      window.clearTimeout(mark);
     };
-  }, [untilMs, intervalMs]);
+  }, [untilMs, intervalMs, markMs]);
 
   return nowMs;
 }

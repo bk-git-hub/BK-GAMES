@@ -167,8 +167,9 @@ export type SlalomRendererOptions = {
   // the course, packed along the finish).
   crowd?: number | ((worldY: number) => number);
   trees?: boolean;
-  // BLUE's course mirrors RED's, so by default BLUE's rider is RED's mirror
-  // image too: RED regular, BLUE goofy.
+  // Both riders ride regular by default, as in the approved course frames;
+  // { BLUE: "goofy" } makes BLUE's rider RED's mirror image, like the
+  // lobby card.
   stance?: Partial<Record<SlalomSide, "regular" | "goofy">>;
   // false paints the still slope every frame instead of caching it (much
   // slower; for comparisons).
@@ -463,7 +464,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
   const trees = options.trees ?? false;
   const stance: Record<SlalomSide, "regular" | "goofy"> = {
     RED: options.stance?.RED ?? "regular",
-    BLUE: options.stance?.BLUE ?? "goofy",
+    BLUE: options.stance?.BLUE ?? "regular",
   };
 
   // ---- cached slope strips: strip k covers device rows k * tileH .. of
@@ -719,8 +720,10 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
         break;
       }
       case KIND_JUDGE: {
+        // the flag goes up as the rider is called out: a few tenths of a
+        // second into the stop (stateT runs 0..1 through it)
         const r = it.rider;
-        const a = r ? smooth(0, 0.25, r.stateT) : 1;
+        const a = r ? smooth(0, 0.06, r.stateT) : 1;
         if (a <= 0) break;
         ctx.save();
         ctx.globalAlpha = a;

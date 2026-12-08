@@ -273,14 +273,25 @@ function describe(
   }
 }
 
+export type SlalomFeedOptions = {
+  // Leave both finish lines out: a photo-finish review holds them back
+  // until its result is in.
+  holdFinishes?: boolean;
+};
+
 // The 중계 list at race time t, newest first.
-export function buildSlalomFeed(race: SlalomRace, t: number): SlalomFeedItem[] {
+export function buildSlalomFeed(
+  race: SlalomRace,
+  t: number,
+  options: SlalomFeedOptions = {},
+): SlalomFeedItem[] {
   const items: SlalomFeedItem[] = [];
 
   for (let index = 0; index < race.events.length; index += 1) {
     const event = race.events[index];
 
     if (event.t > t) break;
+    if (options.holdFinishes && event.type === "finish") continue;
 
     const line = describe(race, event);
 

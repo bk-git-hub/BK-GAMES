@@ -167,7 +167,12 @@ export function SlalomClient() {
       : null;
 
   const ticked = useClockUntil(
-    run && !run.skipped ? run.goMs + run.plan.endWall * 1000 + 100 : null,
+    // Through the replay, and a photo-finish review after it.
+    run && !run.skipped
+      ? run.goMs +
+          Math.max(run.plan.endWall, run.plan.decidedWall) * 1000 +
+          100
+      : null,
     domTickMs,
     // A replay's result reaches the card as the stage shows FINISH; a live
     // race's comes with the device's reveal (see useSlalom).
@@ -187,9 +192,12 @@ export function SlalomClient() {
       : "idle";
   const isRacing = phase === "signal" || phase === "race";
   const shownT = run && phase !== "signal" ? getSlalomRunTime(run, nowMs) : 0;
+  // A photo-finish review keeps both finish lines back until its result.
   const feed =
     run && (phase === "race" || phase === "result")
-      ? buildSlalomFeed(run.race, shownT)
+      ? buildSlalomFeed(run.race, shownT, {
+          holdFinishes: run.plan.reviewWall !== null && phase !== "result",
+        })
       : [];
   const isRewardClaimed = dailyReward.reward?.claimedToday ?? false;
   const canReplay = last !== null && !isRacing && !live;

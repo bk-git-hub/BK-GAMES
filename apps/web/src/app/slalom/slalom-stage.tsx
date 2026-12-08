@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   SLALOM_DT,
   SLALOM_FRAME_FIELDS,
@@ -38,6 +44,12 @@ import {
 } from "./slalom-commentary";
 import { slalomDisplayFontStack } from "./slalom-fonts";
 import {
+  drawSlalomPhoto,
+  getSlalomPhoto,
+  getSlalomPhotoShot,
+  type SlalomPhoto,
+} from "./slalom-photo";
+import {
   createSlalomRenderer,
   fitSlalomCanvas,
   getSlalomFollowTop,
@@ -52,10 +64,11 @@ import { formatSlalomPoints } from "./use-slalom";
 
 // The course feed: the chase-camera canvas and the broadcast HUD over it.
 // Every animation frame turns the clock into a scene (the start signal, then
-// the race on its playback plan, then the result) and paints it with the
-// canvas renderer; the HUD's text and positions follow in the same frame,
-// while its pieces (the clock's tag, a split, the callouts, the signal
-// plate, the result board) change through React only when they appear or go.
+// the race on its playback plan, a photo-finish review for a race decided by
+// a whisker, then the result) and paints it with the canvas renderer; the
+// HUD's text and positions follow in the same frame, while its pieces (the
+// clock's tag, a split, the callouts, the signal plate, the photo-finish
+// panel, the result board) change through React only when they appear or go.
 
 export type SlalomRun = {
   // Run again from its seed, frames and all.
@@ -89,7 +102,8 @@ export type SlalomStageProps = {
 };
 
 // When the run's result is in on screen (Date.now() epoch ms): the race
-// decided, as the device's finishedAt for a stored race.
+// decided, or its photo-finish review over, as the device's finishedAt for a
+// stored race.
 export function getSlalomRunRevealMs(run: SlalomRun) {
   return run.skipped
     ? run.goMs
@@ -113,7 +127,8 @@ type StageScene = {
   t: number;
   rate: number;
   signal: SlalomSignalState | null;
-  // The winner is across the line (or the second rider out) on screen.
+  // The result is in on screen: the winner across the line (or the second
+  // rider out), or for a race under a photo-finish review, the review over.
   decided: boolean;
   // The result board is up.
   board: boolean;
@@ -139,6 +154,8 @@ const raceCamera: SlalomCamera = { anchor: RACE_ANCHOR };
 // is up, to keep the riders past the line in the upper part of the view,
 // clear of the board.
 const BOARD_KEEP = 0.4;
+// The photo-finish panel goes as the result board comes up, over this long.
+const REVIEW_LEAVE = 0.3;
 // The trail behind a rider: as far back as this (m), at most 10 s of it.
 const TRAIL_BACK = 19;
 const TRAIL_STEPS = 600;
@@ -166,8 +183,8 @@ function getScene(run: SlalomRun | null, nowMs: number): StageScene {
   if (run.skipped) {
     return {
       phase: "end",
-      // past every callout and camera move
-      wall: plan.endWall + CALLOUT_LIFE + 10,
+      // past every callout, camera move, and the photo-finish review
+      wall: Math.max(plan.endWall, plan.decidedWall) + CALLOUT_LIFE + 10,
       t: plan.end,
       rate: 1,
       signal: null,
@@ -242,11 +259,17 @@ type RunInfo = {
   out: Record<SlalomSide, { t: number; label: "DSQ" | "DNF" } | null>;
   // The clock once the race is decided.
   finishClock: string;
+  // A race under a photo-finish review: its frames, and the race time the
+  // first board reaches the line, from when the clock stops (on the first
+  // time, whoever's it is) and the gantry reads PHOTO until the result is in.
+  photo: SlalomPhoto | null;
+  photoFrom: number | null;
 };
 
 function describeRun(run: SlalomRun): RunInfo {
   const { race, plan } = run;
   const out: RunInfo["out"] = { RED: null, BLUE: null };
+  const photo = plan.reviewWall !== null ? getSlalomPhoto(race) : null;
 
   for (const event of race.events) {
     if ((event.type === "dsq" || event.type === "dnf") && !out[event.side]) {
@@ -282,6 +305,8 @@ function describeRun(run: SlalomRun): RunInfo {
     finishClock: formatSlalomClock(
       race.riders[race.winner].time ?? race.decidedAt,
     ),
+    photo,
+    photoFrom: photo ? race.decidedAt : null,
   };
 }
 
@@ -307,9 +332,14 @@ type Hud = {
   } | null;
   rate: number | null;
   callouts: HudCallout[];
+  // The photo-finish panel: stepping through the frames, on the decisive
+  // frame, the result in, then going as the result board comes up.
+  review: ReviewStage | null;
   board: boolean;
   lanes: boolean;
 };
+
+type ReviewStage = "frames" | "decisive" | "verdict" | "leaving";
 
 const idleHud: Hud = {
   runId: null,
@@ -318,6 +348,7 @@ const idleHud: Hud = {
   split: null,
   rate: null,
   callouts: [],
+  review: null,
   board: false,
   lanes: true,
 };
@@ -348,11 +379,38 @@ function getActiveCallouts(info: RunInfo, wall: number): ActiveCallout[] {
   return active.filter((entry) => entry.level < 2);
 }
 
+// The photo-finish panel's stage at `wall`, or null when it is not up. A run
+// skipped to its end never shows it; `still` (reduced motion) shows the
+// decisive frame without stepping.
+function getReviewStage(
+  run: SlalomRun,
+  info: RunInfo,
+  wall: number,
+  still: boolean,
+): ReviewStage | null {
+  const { plan, photo } = info;
+
+  if (run.skipped || !photo || plan.reviewWall === null) return null;
+  if (wall < plan.reviewWall) return null;
+  if (wall < plan.decidedWall) {
+    return getSlalomPhotoShot(photo, wall - plan.reviewWall, still).stage;
+  }
+
+  const since = wall - plan.decidedWall;
+
+  if (since < slalomPlaybackRules.resultBoard) return "verdict";
+
+  return since < slalomPlaybackRules.resultBoard + REVIEW_LEAVE
+    ? "leaving"
+    : null;
+}
+
 function getHud(
   run: SlalomRun | null,
   info: RunInfo | null,
   scene: StageScene,
   active: readonly ActiveCallout[],
+  still: boolean,
 ): Hud {
   if (!run || !info) return idleHud;
 
@@ -378,10 +436,13 @@ function getHud(
     flag: callout.flag,
   }));
 
+  // Over the riders from the photo-finish slow motion; a review's panel
+  // takes over from it.
   if (
     info.race.photoT !== null &&
     info.plan.photoWall !== null &&
-    scene.wall >= info.plan.photoWall
+    scene.wall >= info.plan.photoWall &&
+    (info.plan.reviewWall === null || scene.wall < info.plan.reviewWall)
   ) {
     callouts.push({
       key: "photo",
@@ -400,6 +461,8 @@ function getHud(
     split,
     rate: scene.phase === "race" && scene.rate !== 1 ? scene.rate : null,
     callouts,
+    review:
+      scene.phase === "end" ? getReviewStage(run, info, scene.wall, still) : null,
     board: scene.board,
     lanes: !scene.board,
   };
@@ -491,7 +554,8 @@ function fillTrail(
 
 // The timing board on the finish gantry: a running clock for a rider still
 // racing, the time once across the line, DSQ or DNF once called; the final
-// result once the result board is up.
+// result once the result board is up. Under a photo-finish review both read
+// PHOTO from the first board across the line until the result is in.
 function getBoardTime(
   info: RunInfo,
   side: SlalomSide,
@@ -499,6 +563,10 @@ function getBoardTime(
 ): number | string | null {
   const rider = info.race.riders[side];
   const out = info.out[side];
+
+  if (info.photoFrom !== null && !scene.decided && scene.t >= info.photoFrom) {
+    return "PHOTO";
+  }
 
   if (out && (scene.t >= out.t || scene.board)) return out.label;
   if (rider.time !== null && (scene.t >= rider.time || scene.board)) {
@@ -517,6 +585,7 @@ export function SlalomStage(props: SlalomStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const clockRef = useRef<HTMLTimeElement>(null);
   const calloutLayerRef = useRef<HTMLDivElement>(null);
+  const photoRef = useRef<HTMLCanvasElement>(null);
   const latest = useRef(props);
   const [loopHud, setHud] = useState<Hud>(idleHud);
 
@@ -563,6 +632,10 @@ export function SlalomStage(props: SlalomStageProps) {
     const stackTop: Record<SlalomSide, number> = { RED: 0, BLUE: 0 };
     let info: RunInfo | null = null;
     let lastHud = "";
+    // What the photo-finish canvas last showed, so it is painted only when
+    // its frame, the result, its size, or the fonts change.
+    let photoCanvas: HTMLCanvasElement | null = null;
+    let photoKey = "";
     let frameId = 0;
     // What the sound has played for the run on screen.
     let soundRunId = Number.NaN;
@@ -668,11 +741,6 @@ export function SlalomStage(props: SlalomStageProps) {
           photoCheered = true;
           audio.cheer(0.7, 2.2);
         }
-
-        if (scene.decided && !lastDecided) {
-          audio.horn();
-          audio.cheer(0.95, 3);
-        }
       } else if (scene.phase === "signal") {
         // Both riders stand in the gates: no carving left over from the
         // last run.
@@ -681,6 +749,17 @@ export function SlalomStage(props: SlalomStageProps) {
         // The boards stop with the replay; the crowd settles a little later.
         if (scene.wall >= info.plan.decidedWall + 3) goQuiet();
         else audio.carve(0, 0);
+      }
+
+      // The horn and the big cheer with the result: as the winner crosses
+      // the line, or once a photo-finish review is over.
+      if (
+        (scene.phase === "race" || scene.phase === "end") &&
+        scene.decided &&
+        !lastDecided
+      ) {
+        audio.horn();
+        audio.cheer(0.95, 3);
       }
 
       lastT = scene.t;
@@ -779,6 +858,52 @@ export function SlalomStage(props: SlalomStageProps) {
       }
     };
 
+    // The photo-finish panel's frame, once React has put its canvas up.
+    const drawPhoto = (
+      run: SlalomRun | null,
+      current: RunInfo | null,
+      scene: StageScene,
+    ) => {
+      const target = photoRef.current;
+
+      if (!run || !current || !target) return;
+
+      const { plan, photo } = current;
+
+      if (!photo || plan.reviewWall === null) return;
+
+      const photoCtx = target.getContext("2d");
+
+      if (!photoCtx) return;
+
+      const size = fitSlalomCanvas(target);
+      const shot = getSlalomPhotoShot(
+        photo,
+        scene.wall - plan.reviewWall,
+        reduceMotion,
+      );
+      const verdict = scene.decided;
+      const fonts =
+        typeof document !== "undefined" && document.fonts
+          ? document.fonts.status
+          : "loaded";
+      const key = `${run.runId}|${shot.index}|${verdict}|${size.width}x${size.height}@${size.dpr}|${fonts}`;
+
+      if (target === photoCanvas && key === photoKey) return;
+
+      photoCanvas = target;
+      photoKey = key;
+      drawSlalomPhoto(
+        photoCtx,
+        size,
+        current.race,
+        photo,
+        shot,
+        verdict,
+        slalomDisplayFontStack,
+      );
+    };
+
     const loop = () => {
       frameId = requestAnimationFrame(loop);
 
@@ -795,7 +920,7 @@ export function SlalomStage(props: SlalomStageProps) {
       const racing = scene.phase === "race" || scene.phase === "end";
       const active =
         current && racing ? getActiveCallouts(current, scene.wall) : [];
-      const nextHud = getHud(run, current, scene, active);
+      const nextHud = getHud(run, current, scene, active, reduceMotion);
       const key = hudKey(nextHud);
 
       if (key !== lastHud) {
@@ -869,9 +994,13 @@ export function SlalomStage(props: SlalomStageProps) {
       const clock = clockRef.current;
 
       if (clock && current) {
-        const text = scene.decided
-          ? current.finishClock
-          : formatSlalomClock(scene.t);
+        // Under a photo-finish review the clock stops on the first time
+        // across the line, whoever's it is.
+        const text =
+          scene.decided ||
+          (current.photoFrom !== null && scene.t >= current.photoFrom)
+            ? current.finishClock
+            : formatSlalomClock(scene.t);
 
         if (clock.textContent !== text) clock.textContent = text;
       }
@@ -912,6 +1041,7 @@ export function SlalomStage(props: SlalomStageProps) {
       });
 
       placeHud(frame, scene, active, nextHud);
+      drawPhoto(run, current, scene);
     };
 
     frameId = requestAnimationFrame(loop);
@@ -1043,6 +1173,10 @@ export function SlalomStage(props: SlalomStageProps) {
             </div>
           ) : null}
 
+          {hud.review && run ? (
+            <PhotoReview canvasRef={photoRef} run={run} stage={hud.review} />
+          ) : null}
+
           {hud.board && run ? (
             <div className={styles.boardRow}>
               <ResultBoard run={run} />
@@ -1093,9 +1227,71 @@ function SignalPlate({
   );
 }
 
-// The result board, up 0.5 s after the race is decided on screen: both
-// times and the gap (or DSQ and DNF), the photo-finish badge, and how the
-// pick did.
+// The photo-finish review, once the replay of a race decided by a whisker
+// stops: the two riders at the finish line frame by frame (painted on the
+// canvas by the frame loop, see drawSlalomPhoto), then the result.
+function PhotoReview({
+  run,
+  stage,
+  canvasRef,
+}: {
+  run: SlalomRun;
+  stage: ReviewStage;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
+}) {
+  const { race } = run;
+  const winner = race.winner;
+  const loser = getOtherSlalomSide(winner);
+  const won = race.riders[winner].time;
+  const lost = race.riders[loser].time;
+  const deadHeat = race.margin === 0;
+  const done = stage === "verdict" || stage === "leaving";
+  const name = (
+    <b className={`${styles.photoWinner} ${sideClass[winner]}`}>
+      {slalomSideNames[winner]} 승
+    </b>
+  );
+  let foot: ReactNode = "보드 앞코가 결승선에 먼저 닿는 쪽이 이겨요";
+
+  if (done && deadHeat) {
+    foot = <>1/1000초까지 동착 · 사진 판정 {name}</>;
+  } else if (done) {
+    foot = (
+      <>
+        {name} ·{" "}
+        {won !== null && lost !== null
+          ? `${formatSlalomGapBetween(won, lost, 3)}초 차`
+          : null}
+      </>
+    );
+  } else if (stage === "decisive" && deadHeat) {
+    foot = "1/1000초까지 동착 · 사진으로 가려요";
+  }
+
+  return (
+    <div
+      className={`${styles.photoRow} ${stage === "leaving" ? styles.photoLeaving : ""}`}
+    >
+      <div className={styles.photo}>
+        <div className={styles.photoHead}>
+          <span className={styles.boardBadge}>
+            <i className={`${styles.ico} ${styles.icoCamera}`} />
+            PHOTO FINISH
+          </span>
+          <small className={done ? styles.photoDone : undefined}>
+            {done ? "판독 완료" : "결승선 판독 중"}
+          </small>
+        </div>
+        <canvas className={styles.photoCanvas} ref={canvasRef} />
+        <p className={styles.photoFoot}>{foot}</p>
+      </div>
+    </div>
+  );
+}
+
+// The result board, up 0.5 s after the result is in on screen: both times
+// and the gap (or DSQ and DNF), the photo-finish badge, and how the pick
+// did.
 function ResultBoard({ run }: { run: SlalomRun }) {
   const { race } = run;
   const winner = race.winner;

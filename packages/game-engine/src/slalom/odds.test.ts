@@ -94,8 +94,9 @@ describe("BK Slalom odds", () => {
   }, 60_000);
 
   // From the start signal to the result on screen: about 29 s
-  // in the design; the model's 25 s median makes it about 28.
-  it("takes about 28 s from the start signal to the result", () => {
+  // in the design; the model's 25 s median makes it about 28, and the
+  // photo-finish review, about 6 s on about one race in ten, about 28.7.
+  it("takes about 28.7 s from the start signal to the result", () => {
     let total = 0;
     const races = 1000;
 

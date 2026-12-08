@@ -925,14 +925,24 @@ function softShadow(ctx: CanvasRenderingContext2D): CanvasGradient {
   return g;
 }
 
-// Draws a rider whose board centre on the snow is at (x, y) px.
-export function drawSlalomRider(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  opts: SlalomRiderOptions = {},
-): SlalomRiderAnchors {
-  const C = sideColors(opts.side);
+// A rider's pose solved and turned to its heading, in metres about the
+// board's centre on the snow (x across, y down the slope, z up): the joints,
+// the board's frame, and a point on the board by its own (a, b, z).
+type RiderRig = {
+  S: number;
+  P: Pose;
+  J: Joints;
+  W: (p: Vec3) => Vec3;
+  bst: number;
+  bwk: number;
+  bc: Vec3;
+  bax: Vec3;
+  bnm: Vec3;
+  bac: Vec3;
+  bpt: (a: number, b: number, z: number) => Vec3;
+};
+
+function rigRider(opts: SlalomRiderOptions): RiderRig {
   const S = opts.scale || 15;
   const pose: SlalomPose = opts.pose ?? "tuck";
   const stance = opts.stance === "goofy" ? -1 : 1;
@@ -941,7 +951,6 @@ export function drawSlalomRider(
   const carve = pose === "carveToe" || pose === "carveHeel";
   const lean = clamp(opts.lean ?? (carve ? 0.75 : 0), 0, 1);
   const t = opts.t || 0;
-  const persp = opts.persp || 0;
   let P = buildPose(pose, lean, t, opts.turn, opts.skid, stance);
   if (opts.blendPose && opts.blend && opts.blend > 0) {
     P = mixPose(P, buildPose(opts.blendPose, lean, t, opts.turn, opts.skid, stance), opts.blend);
@@ -965,19 +974,11 @@ export function drawSlalomRider(
   const Tx = -cH * stance;
   const Ty = sH * stance;
   const W = (p: Vec3): Vec3 => [p[0] * sH + p[1] * Tx, p[0] * cH + p[1] * Ty, p[2]];
-  const scr = (q: Vec3): Pt => [x + (q[0] + q[2] * persp) * S, y + (q[1] - q[2] * VZ) * S];
-  const gnd = (q: Vec3): Pt => [x + (q[0] + q[2] * SUN.x) * S, y + (q[1] + q[2] * SUN.y) * S];
-  const dep = (q: Vec3) => q[1] + q[2] * DEPTH_Z;
   const bst = boostFor(S);
-  const ol = Math.max(0.85, S * 0.026);
-  const pw = (m: number) => m * S * bst;
-  const w = {} as Record<BodyJoint, Vec3>;
-  for (const k of BODY_JOINTS) w[k] = W(J[k]);
   const bc = W(J.bc);
   const bax = W(J.bax);
   const bnm = W(J.bnm);
   const bac = W(J.bac);
-  const face = W(J.face);
   const bwk = 1 + (bst - 1) * 0.55;
   // bc + bax·a + bac·(b·bwk) + bnm·z, summed in that order, in one array
   const bpt = (a: number, b: number, z: number): Vec3 => {
@@ -988,6 +989,42 @@ export function drawSlalomRider(
       bc[2] + bax[2] * a + bac[2] * bb + bnm[2] * z,
     ];
   };
+  return { S, P, J, W, bst, bwk, bc, bax, bnm, bac, bpt };
+}
+
+// How far below the board's centre on the snow (px, at opts.scale) the
+// board's lowest painted point lies, its outline included: where its leading
+// tip reaches down the slope on screen, as drawSlalomRider draws it.
+export function getSlalomBoardLead(opts: SlalomRiderOptions = {}): number {
+  const { S, bpt } = rigRider(opts);
+  let low = -Infinity;
+  for (const p of BOARD_OUT) {
+    const q = bpt(p[0], p[1], 0);
+    low = Math.max(low, (q[1] - q[2] * VZ) * S);
+  }
+  const edge = Math.max(0.7, S * 0.013);
+  const ol = Math.max(0.85, S * 0.026);
+  return low + (opts.outline === false ? edge : edge + ol * 2) / 2;
+}
+
+// Draws a rider whose board centre on the snow is at (x, y) px.
+export function drawSlalomRider(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  opts: SlalomRiderOptions = {},
+): SlalomRiderAnchors {
+  const C = sideColors(opts.side);
+  const { S, P, J, W, bst, bwk, bc, bax, bnm, bac, bpt } = rigRider(opts);
+  const persp = opts.persp || 0;
+  const scr = (q: Vec3): Pt => [x + (q[0] + q[2] * persp) * S, y + (q[1] - q[2] * VZ) * S];
+  const gnd = (q: Vec3): Pt => [x + (q[0] + q[2] * SUN.x) * S, y + (q[1] + q[2] * SUN.y) * S];
+  const dep = (q: Vec3) => q[1] + q[2] * DEPTH_Z;
+  const ol = Math.max(0.85, S * 0.026);
+  const pw = (m: number) => m * S * bst;
+  const w = {} as Record<BodyJoint, Vec3>;
+  for (const k of BODY_JOINTS) w[k] = W(J[k]);
+  const face = W(J.face);
   const boardW = BOARD_OUT.map((p) => bpt(p[0], p[1], 0));
   const boardS = boardW.map(scr);
   const topVis = vdot(bnm, CAM) >= 0;

@@ -7,6 +7,7 @@ import {
   getSlalomReadyFrame,
   getSlalomSignalLength,
   getSlalomSignalState,
+  hasSlalomPhotoReview,
   isSlalomPhotoFinish,
   planSlalomPlayback,
   sampleSlalomFrame,
@@ -25,16 +26,19 @@ import {
 const rules = slalomPlaybackRules;
 const h = rules.step;
 
-// A race with only what the plan reads: its events, decision and photo.
+// A race with only what the plan reads: its events, decision and photo, and
+// the winner's margin across the line (RED wins; null leaves BLUE without a
+// time).
 function planned(
   events: SlalomRaceEvent[],
   decidedAt: number,
   photoT: number | null = null,
+  margin: number | null = null,
 ): SlalomRace {
-  const rider = (side: SlalomSide) => ({
+  const rider = (side: SlalomSide, time: number | null) => ({
     side,
-    status: "finished" as const,
-    time: decidedAt,
+    status: time === null ? ("dnf" as const) : ("finished" as const),
+    time,
     falls: 0,
     gates: 20,
     splits: [null, null, null],
@@ -48,9 +52,12 @@ function planned(
     decidedBy: "finish",
     decidedAt,
     endTime: decidedAt + 1.5,
-    margin: null,
+    margin,
     photoT,
-    riders: { RED: rider("RED"), BLUE: rider("BLUE") },
+    riders: {
+      RED: rider("RED", decidedAt),
+      BLUE: rider("BLUE", margin === null ? null : decidedAt + margin),
+    },
     events,
     steps: Math.ceil((decidedAt + 1.5) / SLALOM_DT) + 1,
     frames: null,
@@ -199,13 +206,22 @@ describe("BK Slalom playback", () => {
         expect(plan.decidedAt).toBe(race.decidedAt);
         expect(plan.end).toBe(race.endTime);
         expect(getSlalomPlaybackTime(plan, 0)).toBe(0);
-        expect(getSlalomPlaybackTime(plan, plan.decidedWall)).toBeCloseTo(race.decidedAt, 9);
         expect(getSlalomPlaybackTime(plan, plan.endWall)).toBeCloseTo(race.endTime, 9);
         expect(getSlalomPlaybackTime(plan, plan.endWall + 10)).toBe(plan.end);
-        expect(plan.endWall).toBeGreaterThan(plan.decidedWall);
+
+        if (plan.reviewWall === null) {
+          expect(getSlalomPlaybackTime(plan, plan.decidedWall)).toBeCloseTo(race.decidedAt, 9);
+          expect(plan.endWall).toBeGreaterThan(plan.decidedWall);
+        } else {
+          // A photo finish under review (seed 4): the result is in once the
+          // review has run, after the replay stops.
+          expect(plan.reviewWall).toBe(plan.endWall);
+          expect(plan.decidedWall).toBeCloseTo(plan.endWall + rules.review, 9);
+          expect(getSlalomPlaybackTime(plan, plan.decidedWall)).toBe(plan.end);
+        }
 
         let last = 0;
-        for (let wall = 0; wall <= plan.endWall + 0.5; wall += 0.05) {
+        for (let wall = 0; wall <= Math.max(plan.endWall, plan.decidedWall) + 0.5; wall += 0.05) {
           const time = getSlalomPlaybackTime(plan, wall);
 
           expect(time).toBeGreaterThanOrEqual(last - 1e-9);
@@ -326,5 +342,86 @@ describe("BK Slalom playback", () => {
     expect(plan.photoWall).toBeCloseTo(24.8, 1);
     expect(plan.decidedWall).toBeCloseTo(24.8 + 0.2 / rules.photoRate, 1);
     expect(plan.endWall).toBeCloseTo(24.8 + rules.photoSlow + (26.5 - (24.8 + 0.36)), 1);
+    expect(plan.reviewWall).toBeNull();
+  });
+});
+
+describe("BK Slalom photo-finish review", () => {
+  it("reviews a race decided at the line by less than 0.05 s, a dead heat included", () => {
+    expect(rules.reviewGap).toBe(0.05);
+
+    for (const margin of [0, 0.001, 0.016, 0.049]) {
+      const race = planned([], 25, 24.8, margin);
+      const plan = planSlalomPlayback(race, null);
+
+      expect(hasSlalomPhotoReview(race)).toBe(true);
+      expect(plan.reviewWall).toBe(plan.endWall);
+      expect(plan.decidedWall).toBe(plan.endWall + rules.review);
+    }
+
+    for (const margin of [0.05, 0.12, null]) {
+      const race = planned([], 25, 24.8, margin);
+      const plan = planSlalomPlayback(race, null);
+
+      expect(hasSlalomPhotoReview(race)).toBe(false);
+      expect(plan.reviewWall).toBeNull();
+      expect(plan.decidedWall).toBeLessThan(plan.endWall);
+    }
+  });
+
+  it("runs once the replay stops, long enough to read a dozen frames", () => {
+    const reviewed = planSlalomPlayback(planned([], 25, 24.8, 0.02), "RED");
+    const clear = planSlalomPlayback(planned([], 25, 24.8, 0.08), "RED");
+
+    expect(rules.review).toBeGreaterThanOrEqual(3);
+    expect(rules.review).toBeLessThanOrEqual(4);
+    // The replay plays and stops as it would without a review...
+    expect(reviewed.segments).toEqual(clear.segments);
+    expect(reviewed.endWall).toBe(clear.endWall);
+    expect(reviewed.photoWall).toBe(clear.photoWall);
+    // ...and the result, in as the winner crosses the line without one,
+    // waits for the review to run from the stop.
+    expect(clear.decidedWall).toBeLessThan(clear.endWall);
+    expect(reviewed.decidedWall).toBe(clear.endWall + rules.review);
+
+    // Nothing moves in the review: the race holds its last frame.
+    for (let wall = reviewed.endWall; wall <= reviewed.decidedWall + 1; wall += 0.25) {
+      expect(getSlalomPlaybackTime(reviewed, wall)).toBe(reviewed.end);
+      expect(getSlalomPlaybackRate(reviewed, wall)).toBe(1);
+      expect(isSlalomPhotoFinish(reviewed, wall)).toBe(false);
+    }
+  });
+
+  it("reviews only races decided at the line", () => {
+    // A rider out decides the race, however close the finish would have been.
+    const out: SlalomRace = { ...planned([], 25, 24.8, 0.02), decidedBy: "dsq" };
+
+    expect(hasSlalomPhotoReview(out)).toBe(false);
+    expect(planSlalomPlayback(out, null).reviewWall).toBeNull();
+
+    // A DSQ and a DNF.
+    for (const index of [7, 57]) {
+      const race = runSlalomRace(getSlalomPracticeSeed(index));
+
+      expect(race.decidedBy).not.toBe("finish");
+      expect(hasSlalomPhotoReview(race)).toBe(false);
+      expect(planSlalomPlayback(race, "RED").reviewWall).toBeNull();
+    }
+  });
+
+  it("reviews practice race 4, decided by 0.016 s, after both riders are across", () => {
+    const race = runSlalomRace(getSlalomPracticeSeed(4));
+
+    for (const pick of [null, "RED", "BLUE"] as const) {
+      const plan = planSlalomPlayback(race, pick);
+
+      expect(race.margin).toBe(0.016);
+      expect(hasSlalomPhotoReview(race)).toBe(true);
+      expect(plan.reviewWall).toBe(plan.endWall);
+      expect(plan.decidedWall - plan.endWall).toBeCloseTo(rules.review, 9);
+      // The second rider crosses in the replay, well before it stops.
+      expect(race.decidedAt + race.margin!).toBeLessThan(getSlalomPlaybackTime(plan, plan.reviewWall!));
+      expect(isSlalomPhotoFinish(plan, plan.reviewWall!)).toBe(false);
+    }
   });
 });

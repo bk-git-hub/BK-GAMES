@@ -16,10 +16,12 @@ import {
 // once the gates open, the race plays back from its recorded frames on a
 // fixed plan: a fall drops to slow motion, a photo finish gets a slower one,
 // and once a rider is out the other one's run is fast-forwarded to the
-// decision. The plan depends only on the race and the side backed, so the
-// device knows from the start exactly when the race is decided on screen and
-// the result goes up. Times here are seconds: wall time is real time on
-// screen, race time is the race's own clock.
+// decision. A race decided at the line by a whisker then goes to a
+// photo-finish review once the replay stops, and its result is in only when
+// the review ends. The plan depends only on the race and the side backed, so
+// the device knows from the start exactly when the result goes up on screen.
+// Times here are seconds: wall time is real time on screen, race time is the
+// race's own clock.
 
 export type SlalomRiderFrame = {
   side: SlalomSide;
@@ -200,8 +202,15 @@ export const slalomPlaybackRules = {
   // the fast-forward.
   fastForward: 2,
   fastForwardAfterOut: 1,
-  // The result board goes up 0.5 s after the decision on screen; the race
-  // runs on for 1.5 s of race time after it, then the replay stops.
+  // A race decided at the line by less than reviewGap (s), a dead heat to
+  // the 1/1000 s included, goes to a photo-finish review once the replay
+  // stops: `review` seconds of the finish line read frame by frame, and the
+  // result is in on screen only when it ends.
+  reviewGap: 0.05,
+  review: 4,
+  // The result board goes up 0.5 s after the result is in on screen. The
+  // race runs on for 1.5 s of race time after the decision, then the replay
+  // stops.
   resultBoard: 0.5,
 } as const;
 
@@ -215,21 +224,40 @@ export type SlalomPlaybackSegment = {
 
 export type SlalomPlaybackPlan = {
   segments: SlalomPlaybackSegment[];
-  // Wall time after the gates open when the race is decided on screen (the
-  // winner crosses the line, or the second rider is out): the result is in.
+  // Wall time after the gates open when the result is in on screen: when
+  // the race is decided on screen (the winner crosses the line, or the
+  // second rider is out), or, for a race under a photo-finish review, when
+  // the review ends (after the replay has stopped).
   decidedWall: number;
   // Wall time after the gates open when the replay stops.
   endWall: number;
   // Wall time after the gates open when the photo-finish slow motion
   // began, if one did.
   photoWall: number | null;
+  // Wall time after the gates open when the photo-finish review begins:
+  // endWall for a race that gets one (see hasSlalomPhotoReview), null for
+  // any other. It runs to decidedWall.
+  reviewWall: number | null;
   // Race time of the decision, and when the replay stops.
   decidedAt: number;
   end: number;
 };
 
+// Whether `race` goes to a photo-finish review: decided at the line, both
+// riders with a time, by less than reviewGap (a dead heat to the 1/1000 s
+// included).
+export function hasSlalomPhotoReview(race: SlalomRace): boolean {
+  return (
+    race.decidedBy === "finish" &&
+    race.riders.RED.time !== null &&
+    race.riders.BLUE.time !== null &&
+    race.margin !== null &&
+    race.margin < slalomPlaybackRules.reviewGap
+  );
+}
+
 // The plan for playing `race` back, for a bet on `pick` (or none). It needs
-// only the race's events, not its frames.
+// only the race's events and result, not its frames.
 export function planSlalomPlayback(
   race: SlalomRace,
   pick: SlalomSide | null,
@@ -304,11 +332,17 @@ export function planSlalomPlayback(
     if (sim >= end) endWall = wall + (end - before) / rate;
   }
 
+  // The replay plays and stops the same either way; a review only holds the
+  // result back until it has run.
+  const reviewWall = hasSlalomPhotoReview(race) ? endWall : null;
+
   return {
     segments,
-    decidedWall: decidedWall ?? 0,
+    decidedWall:
+      reviewWall === null ? (decidedWall ?? 0) : reviewWall + rules.review,
     endWall,
     photoWall,
+    reviewWall,
     decidedAt,
     end,
   };

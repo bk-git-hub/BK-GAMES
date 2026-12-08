@@ -498,6 +498,22 @@ Lesson:
 
 - When a replay holds its last frame, every animation still running on a clock has to say whether it comes from the riding, which stops, or from the people, who go on.
 
+### Slalom Photo-Finish Review (2026-12-08)
+
+Problem:
+
+- A BK Slalom race decided by a whisker gave its result away the moment the first board crossed the line: the finish board lit the winner's time and gold 1, the horn and the big cheer went off, the winner began to celebrate, and the 중계 printed both finish lines, while the two riders were still too close to tell apart. A close finish should stay open until a photo settles it, and the photo should be there to look at frame by frame; a dead heat to the 1/1000 s that just named a winner beside two equal times read as rigged.
+
+Correction:
+
+- `planSlalomPlayback` sends a race decided at the line by less than 0.05 s, a dead heat included (`hasSlalomPhotoReview`, 9.53% of 10,000 practice races), to a 4-second review once the replay stops. `reviewWall` is the replay's stop, and `decidedWall`, when the result is in on screen, moves to the review's end; the replay itself plays and stops as before. The device's `finishedAt` follows `decidedWall`, so the result, the held winnings, and the recent-results strip wait for the review. The start signal to the result now averages 28.72 s instead of 28.16 s.
+- Until then nothing names the winner: both finish-board cells read PHOTO, the clock stops on the first time without saying whose, the 중계 holds both finish lines back, both riders skid to a stop, and the horn and the big cheer wait. With the result the winner's celebration blends in over 0.6 s.
+- `slalom-photo.ts` builds the review from the recorded frames: RED's and BLUE's finish lines side by side at the same race time, 12 to 14 steps from just before the first board reaches the line to just after the second, each stamped to 1/1000 s, then the decisive frame with the gap the other board is short by. Each crossing is found by bisection on the frames, and each crop draws its line where the board's tip touches it at that instant, so the photo agrees with the official time: over all 953 reviews the frames' crossings land within 0.5 ms of it, in the same order wherever the times differ. A skipped race never shows the review, a replay shows it again, and reduced motion shows only the decisive frame.
+
+Lesson:
+
+- Hiding a close result means holding back everything on screen that reacts to the winner, the board, the clock, the feed, the sound, and the riders, until one shared moment, and the evidence shown then has to come from the same frames and the same instant as the official time, or the photo and the clock will disagree.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

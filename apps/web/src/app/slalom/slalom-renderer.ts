@@ -38,6 +38,7 @@ import {
   type SlalomBounds,
   type SlalomPose,
   type SlalomPoseMix,
+  type SlalomRiderOptions,
   type SlalomView,
 } from "./slalom-art";
 
@@ -104,7 +105,9 @@ export type SlalomFinishBoard = {
   // tie them.
   digits?: 2 | 3;
   // The gold "1" on the board, and who celebrates once across the line.
-  // Left out: the lower of two times; null: nobody yet.
+  // Left out: the lower of two times; null: nobody yet, so a rider across
+  // the line skids to a stop, and turns into the winner (or the loser) over
+  // 0.6 s once one is given.
   winner?: SlalomSide | null;
 };
 
@@ -203,6 +206,9 @@ const TRAIL_M = 18;
 const SKID_ON = 0.4;
 // Seconds a change of state takes to blend.
 const FADE_S = 0.25;
+// Seconds a rider already across the line takes to turn into the winner (or
+// the loser) when the result comes in after them: a photo-finish review.
+const REVEAL_FADE = 0.6;
 // Seconds the spray takes to fade out once the replay stops.
 const SPRAY_SETTLE = 0.4;
 const MAX_POINTS = 1024;
@@ -457,11 +463,46 @@ function resolveLook(
 
 type Memory = {
   state: SlalomRiderState | null;
+  // The winner the last frame was drawn for.
+  winner: SlalomSide | null | undefined;
   changedAt: number;
+  // Seconds the last change blends over.
+  fade: number;
   lastTime: number;
   last: Look;
   from: Look;
 };
+
+// How the course view draws `rider` (its pose, the mix, the heading and the
+// lean), to draw them the same way elsewhere: the photo-finish review draws
+// its frames with it. `winner` as SlalomFinishBoard's; `time` as
+// SlalomFrame's.
+export function getSlalomRiderLook(
+  rider: SlalomDrawRider,
+  options: {
+    stance?: "regular" | "goofy";
+    time?: number;
+    winner?: SlalomSide | null;
+  } = {},
+): SlalomRiderOptions {
+  const look = newLook();
+  const stance = options.stance ?? "regular";
+
+  resolveLook(look, rider, stance, options.time, undefined, options.winner ?? null);
+
+  return {
+    side: rider.side,
+    pose: look.pose,
+    blendPose: look.blendPose,
+    blend: look.blend,
+    heading: look.heading,
+    lean: look.lean,
+    stance,
+    t: look.t,
+    turn: look.turn,
+    skid: look.skid,
+  };
+}
 
 const KIND_HOUSE = 0;
 const KIND_GATE = 1;
@@ -507,8 +548,8 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
   const wornXY = new Float64Array(2 * 64);
   const look = newLook();
   const memory: Record<SlalomSide, Memory> = {
-    RED: { state: null, changedAt: -Infinity, lastTime: 0, last: newLook(), from: newLook() },
-    BLUE: { state: null, changedAt: -Infinity, lastTime: 0, last: newLook(), from: newLook() },
+    RED: newMemory(),
+    BLUE: newMemory(),
   };
   const fromMix: SlalomPoseMix = { pose: "tuck" };
   const startPos = { x: 0, y: 0 };
@@ -766,7 +807,8 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     const side = r.side;
     const st = stance[side];
     resolveLook(look, r, st, frameTime, frameStopped, frameWinner);
-    // blend from the last state's look after a change of state
+    // blend from the last state's look after a change of state, or from a
+    // rider's look across the line when the result comes in after them
     const mem = memory[side];
     const time = frameTime;
     if (time === undefined || mem.state === null || time < mem.lastTime || time - mem.lastTime > 0.5) {
@@ -774,11 +816,17 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     } else if (r.state !== mem.state) {
       copyLook(mem.from, mem.last);
       mem.changedAt = time;
+      mem.fade = FADE_S;
+    } else if (r.state === "finished" && frameWinner !== mem.winner) {
+      copyLook(mem.from, mem.last);
+      mem.changedAt = time;
+      mem.fade = REVEAL_FADE;
     }
     mem.state = r.state;
+    mem.winner = frameWinner;
     mem.lastTime = time ?? 0;
     copyLook(mem.last, look);
-    const fw = time === undefined ? 0 : 1 - smooth(0, FADE_S, time - mem.changedAt);
+    const fw = time === undefined ? 0 : 1 - smooth(0, mem.fade, time - mem.changedAt);
     let heading = look.heading;
     if (fw > 0) {
       const f = mem.from;
@@ -1154,6 +1202,18 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
   }
 
   return { draw, invalidate, dispose };
+}
+
+function newMemory(): Memory {
+  return {
+    state: null,
+    winner: undefined,
+    changedAt: -Infinity,
+    fade: FADE_S,
+    lastTime: 0,
+    last: newLook(),
+    from: newLook(),
+  };
 }
 
 function blankRiderInfo(side: SlalomSide): SlalomRiderInfo {

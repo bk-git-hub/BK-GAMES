@@ -4,9 +4,11 @@ import { test } from "node:test";
 import {
   createSlalomSeedFromKey,
   getSlalomSignalLength,
+  hasSlalomPhotoReview,
   planSlalomPlayback,
   runSlalomRace,
   slalomEngineVersion,
+  slalomPlaybackRules,
   type SlalomSide,
 } from "@bk-games/game-engine";
 
@@ -75,6 +77,19 @@ function seedWonBy(side: SlalomSide, skip = 0) {
   }
 
   throw new Error(`No test seed is won by ${side}.`);
+}
+
+// A seed whose race goes to a photo-finish review, decided by at least
+// 1/1000 s.
+function seedReviewed() {
+  for (let index = 0; index < 500; index += 1) {
+    const seed = seedOf(`photo-${index}`);
+    const race = runSlalomRace(seed);
+
+    if (hasSlalomPhotoReview(race) && race.margin !== 0) return seed;
+  }
+
+  throw new Error("No test seed goes to a photo-finish review.");
 }
 
 // Runs races one after another, each once the last one's result is in, with
@@ -232,6 +247,42 @@ test("the gates open after the signal, and the result is in when the race is dec
   assert.deepEqual(after.lastRace, record);
   assert.deepEqual(after.recent.races, [{ raceNo: 1, winner: "BLUE" }]);
   assert.equal(after.walletBalance, "10097");
+});
+
+test("a photo finish keeps the result and the winnings back until the review ends", () => {
+  const seed = seedReviewed();
+  const race = runSlalomRace(seed);
+  const pick = race.winner;
+  const raced = start(context(), { commandId: "race-1", raceNo: 1, pick, amount: "500" }, seed);
+  const record = raced.slalom.races[0];
+  const plan = planSlalomPlayback(race, pick);
+  const startedAtMs = nowMs + 3000;
+  const stoppedAtMs = startedAtMs + Math.ceil(plan.endWall * 1000);
+  const finishedAtMs = Date.parse(record.finishedAt);
+
+  // The replay stops, then the review runs before the result is in.
+  assert.equal(plan.reviewWall, plan.endWall);
+  assert.equal(plan.decidedWall, plan.endWall + slalomPlaybackRules.review);
+  assert.equal(finishedAtMs, startedAtMs + Math.ceil(plan.decidedWall * 1000));
+  assert.equal(getSlalomLocalRevealAt(record), finishedAtMs);
+  assert.ok(stoppedAtMs < finishedAtMs);
+
+  for (const at of [stoppedAtMs, finishedAtMs - 1]) {
+    const view = getSlalomLocalView(raced, at);
+
+    assert.equal(view.liveRace?.raceNo, 1);
+    assert.equal("result" in (view.liveRace ?? {}), false);
+    assert.equal(view.lastRace, null);
+    assert.equal(view.walletBalance, "9500");
+    assert.deepEqual(getSlalomLocalHeldWinnings(raced.slalom, at), { amount: "985", until: finishedAtMs });
+  }
+
+  const after = getSlalomLocalView(raced, finishedAtMs);
+
+  assert.equal(after.liveRace, null);
+  assert.equal(after.lastRace?.result.winner, pick);
+  assert.equal(after.walletBalance, "10485");
+  assert.equal(getSlalomLocalHeldWinnings(raced.slalom, finishedAtMs), null);
 });
 
 test("the next race waits for the result unless the player skips ahead", () => {

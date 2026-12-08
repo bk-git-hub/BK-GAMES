@@ -123,9 +123,9 @@ export type SlalomFrame = {
   // arms) and smooths changes of state. Left out: a still frame.
   time?: number;
   // Seconds on the same clock since the replay stopped, the riders held
-  // where they are. Their boards stop with it: the snow in the air dies
-  // away over the first 0.4 s and a wobble holds still, while the rest
-  // (a celebration, the judges' flags) goes on. Left out: the riders are
+  // where they are. Their boards stop with it: the spray fades out over
+  // the first 0.4 s and a wobble holds still, while the rest (a
+  // celebration, the judges' flags) goes on. Left out: the riders are
   // moving.
   stopped?: number;
 };
@@ -200,7 +200,7 @@ const TRAIL_M = 18;
 const SKID_ON = 0.4;
 // Seconds a change of state takes to blend.
 const FADE_S = 0.25;
-// Seconds the snow in the air takes to die away once the boards stop.
+// Seconds the spray takes to fade out once the replay stops.
 const SPRAY_SETTLE = 0.4;
 const MAX_POINTS = 1024;
 
@@ -433,9 +433,9 @@ function resolveLook(
       L.t = 0.6;
       L.lean = 0;
       break;
-    case "finished":
+    case "finished": {
+      const won = !!winner && winner === r.side;
       if (winner) {
-        const won = winner === r.side;
         L.blendPose = won ? "celebrate" : "dsq";
         L.blend = won ? smooth(0.1, 0.4, p) : smooth(0.2, 0.5, p);
         if (won) L.t = clock * 1.6;
@@ -443,9 +443,12 @@ function resolveLook(
         L.blendPose = carvePose;
         L.blend = smooth(0.1, 0.3, lean);
       }
+      // the winner celebrates instead of skidding to a stop, so throws no
+      // snow; the other rider's skid stop does
       L.spray = SPRAY_STOP;
-      L.sprayAmount = engineSpray;
+      L.sprayAmount = won ? 0 : engineSpray;
       break;
+    }
   }
 }
 
@@ -792,8 +795,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     const by = V.sy(r.y) - z * SLALOM_VZ * S;
     const seedR = side === "RED" ? 21 : 22;
     const amt = look.sprayAmount;
-    // once the replay stops the boards throw no more snow, and what is in
-    // the air dies away
+    // once the replay stops the spray fades out, then is gone
     const settle = frameStopped === undefined ? 1 : 1 - smooth(0, SPRAY_SETTLE, frameStopped);
     const sprayOn = amt > 0.01 && settle > 0;
     if (sprayOn && look.spray === SPRAY_CARVE) {

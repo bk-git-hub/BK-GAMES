@@ -487,10 +487,12 @@ Lesson:
 Problem:
 
 - When a BK Slalom replay stopped, the screen held its last frame but kept the clock for the moving parts running, so the winner went on celebrating. The snow off the boards ran on that clock too, and a winner held in the middle of the skid stop kept throwing snow for as long as the result stayed up, as did a race skipped to its result. The board sound already stopped with the replay.
+- Before the stop, too, the winner threw a growing skid-stop spray while already celebrating, at its biggest just as the replay stopped.
 
 Correction:
 
-- The stage now tells the renderer how long the replay has been stopped. The snow in the air dies away over 0.4 s and no more is drawn, and a rider held in a wobble holds still. The celebration and the judges' flags keep moving. Neither the race nor its recorded frames changed.
+- The stage now tells the renderer how long the replay has been stopped. The spray fades out over 0.4 s and no more is drawn, and a rider held in a wobble holds still. The celebration and the judges' flags keep moving.
+- The winner celebrates instead of skidding to a stop, so their board throws no snow once across the line; the other rider's skid stop still throws it. Neither the race nor its recorded frames changed.
 
 Lesson:
 

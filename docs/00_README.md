@@ -42,6 +42,7 @@ Boxing은 현재 visible game list, web route, game-server module, DB transactio
 | `21_PPR_FINAL_PERFORMANCE_REPORT.md` | PPR 최종 성능 보고서 |
 | `22_BK_UNDERGROUND_DESIGN.md` | BK Underground(지하 격투장) 설계: 하룻밤 다섯 경기, 조합 슬립, 숨은 능력치와 특성, 전적 배당, 공개 시점, 다시보기, 백로그(하이라이트) |
 | `23_BK_BMX_DESIGN.md` | BK BMX 설계: 트랙, 라이더 8명, 레이스 모델, 연습 레이스 400번의 고정 배당, 단승 베팅, 게이트 콜과 재생 계획, 공개 시점, 다시 보기, 프로토타입과 다른 점 |
+| `24_BK_SLALOM_DESIGN.md` | BK Slalom(스노보드 평행대회전, 가칭) 설계 초안, 구현 전: 선수 엔트리 없이 레드와 블루 두 코스, 양쪽 ×1.97 고정 배당, 코스 추첨으로 보장하는 50:50, 레이스 모델, 재생 계획, 공개 시점, 정할 것 |
 
 `02`, `04`~`11`은 첫 테이블 게임이었던 블랙잭을 예시로 쓴 초기 문서다. 서버 권위, 지갑/원장 멱등성, 환불 규칙은 서버 경로(휴면 카드 게임 서버, 휴면 서버 경마)에 그대로 적용된다. 지금의 다섯 게임(BK Derby, BK Underground, BK BMX, 블랙잭, 바카라)은 가입 없이 기기 안에서 정산하는 싱글플레이라 서버 권위 원칙의 예외이고, 멱등성과 전부-아니면-전무 처리는 기기 안에서 지킨다. `15_HORSE_RACING_BACKEND_SPEC.md`는 구현 전에 쓴 멀티플레이 경마 설계 스펙이다. 실제 구현과 다른 부분은 코드와 `17_BACKEND_TECHNICAL_OVERVIEW.md`가 우선한다.
 

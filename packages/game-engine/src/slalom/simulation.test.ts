@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { SLALOM_FENCE_X, slalomSides, type SlalomSide } from "./course";
+import {
+  SLALOM_FENCE_X,
+  SLALOM_FINISH_Y,
+  SLALOM_GATE_COUNT,
+  SLALOM_LANE_GAP,
+  getSlalomGateX,
+  getSlalomIdealLine,
+  slalomSides,
+  type SlalomSide,
+} from "./course";
 import { getSlalomPracticeSeed } from "./odds";
 import { createSlalomSeedFromKey } from "./random";
 import {
@@ -66,6 +75,46 @@ describe("BK Slalom race simulation", () => {
     expect(getOtherSlalomSide("BLUE")).toBe("RED");
   });
 
+  it("sets both courses the same way, side by side, as a parallel event does", () => {
+    for (let n = 1; n <= SLALOM_GATE_COUNT; n += 1) {
+      expect(getSlalomGateX("BLUE", n) - getSlalomGateX("RED", n)).toBe(
+        SLALOM_LANE_GAP,
+      );
+    }
+
+    for (let y = 0; y <= SLALOM_FINISH_Y; y += 2.5) {
+      const red = getSlalomIdealLine("RED", y);
+      const blue = getSlalomIdealLine("BLUE", y);
+
+      expect(blue.x - red.x).toBeCloseTo(SLALOM_LANE_GAP, 9);
+      expect(blue.heading).toBe(red.heading);
+      expect(blue.turn).toBe(red.turn);
+      expect(blue.curvature).toBe(red.curvature);
+    }
+
+    // So the riders turn the same way at the same moment: in a clean race
+    // their turn fields agree frame by frame while both are carving.
+    const race = runSlalomRace(photoSeed, { record: true });
+    const frames = race.frames!;
+    const fields = SLALOM_FRAME_FIELDS;
+    let agree = 0;
+    let checked = 0;
+
+    for (let step = 0; step <= race.steps; step += 1) {
+      const red = step * 2 * fields;
+      const blue = red + fields;
+      const y = Math.min(frames[red + 1], frames[blue + 1]);
+
+      if (y > 30 && y < SLALOM_FINISH_Y - 20) {
+        checked += 1;
+        agree += frames[red + 3] === frames[blue + 3] ? 1 : 0;
+      }
+    }
+
+    expect(checked).toBeGreaterThan(100);
+    expect(agree / checked).toBeGreaterThan(0.85);
+  });
+
   it("swaps only the colours when the course draw flips", () => {
     const other = (side: SlalomSide) => getOtherSlalomSide(side);
 
@@ -87,8 +136,9 @@ describe("BK Slalom race simulation", () => {
         race.events.map((event) => ({ ...event, side: other(event.side) })),
       );
 
-      // On screen, each rider is the other's mirror image: x, heading and
-      // turn change sign, the rest stays.
+      // On screen, each rider runs the other's run on the other course,
+      // which is set the same way: x moves across by the lane gap, and the
+      // rest, heading and turn included, stays.
       const a = race.frames!;
       const b = flipped.frames!;
       const fields = SLALOM_FRAME_FIELDS;
@@ -98,10 +148,12 @@ describe("BK Slalom race simulation", () => {
         for (let r = 0; r < 2; r += 1) {
           const at = (step * 2 + r) * fields;
           const from = (step * 2 + (1 - r)) * fields;
+          // Into the red slot from blue's, or into blue's from red's.
+          const across = r === 0 ? -SLALOM_LANE_GAP : SLALOM_LANE_GAP;
 
-          for (let o = 0; o < fields; o += 1) {
-            const mirrored = o === 0 || o === 2 || o === 3;
-            expect(b[at + o]).toBe(mirrored ? -a[from + o] : a[from + o]);
+          expect(b[at]).toBeCloseTo(a[from] + across, 4);
+          for (let o = 1; o < fields; o += 1) {
+            expect(b[at + o]).toBe(a[from + o]);
           }
         }
       }

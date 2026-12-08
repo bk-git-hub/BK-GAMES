@@ -61,7 +61,7 @@ export function getSlalomReadyFrame(): SlalomRiderFrame[] {
     x: getSlalomLaneX(side),
     y: SLALOM_START_Y,
     heading: 0,
-    turn: side === "RED" ? 1 : -1,
+    turn: 1,
     lean: 0,
     speed: 0,
     state: "ready",

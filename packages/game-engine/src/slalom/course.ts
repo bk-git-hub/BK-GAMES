@@ -1,9 +1,11 @@
-// BK Slalom's course: two mirrored parallel giant slalom courses side by
-// side. Units are metres. Y runs down the fall line from the start line (0)
-// to the finish line (420); X runs across the slope, negative on the left of
-// the screen. RED is the left course and BLUE the right; gates with the same
-// number sit at the same height, mirrored about X = 0, so a run on one course
-// is the mirror image of the same run on the other.
+// BK Slalom's course: two parallel giant slalom courses side by side, set
+// the same way, as a parallel event sets them. Units are metres. Y runs down
+// the fall line from the start line (0) to the finish line (420); X runs
+// across the slope, negative on the left of the screen. RED is the left
+// course and BLUE the right; BLUE is RED moved SLALOM_LANE_GAP to the right,
+// so gates with the same number sit at the same height and on the same side
+// of their lane, both riders turn the same way at the same moment, and a run
+// on one course is the same run on the other, moved across.
 
 export type SlalomSide = "RED" | "BLUE";
 
@@ -60,19 +62,15 @@ export function getSlalomLaneX(side: SlalomSide): number {
   return side === "RED" ? -SLALOM_LANE_GAP / 2 : SLALOM_LANE_GAP / 2;
 }
 
-// The turning pole of gate n. Odd gates stand on the outer side of the lane
-// (towards the fence), even gates on the inner side; BLUE mirrors RED.
+// The turning pole of gate n. On both courses odd gates stand on the left
+// of the lane and even gates on the right.
 export function getSlalomGateX(side: SlalomSide, n: number): number {
-  const outward = side === "RED" ? -1 : 1;
-
-  return (
-    getSlalomLaneX(side) + outward * SLALOM_GATE_OFFSET * (n % 2 === 1 ? 1 : -1)
-  );
+  return getSlalomLaneX(side) - SLALOM_GATE_OFFSET * (n % 2 === 1 ? 1 : -1);
 }
 
-// The same point on the other course.
-export function mirrorSlalomX(x: number): number {
-  return -x;
+// A point on RED's course, at the same place on `side`'s course.
+export function getSlalomCourseX(side: SlalomSide, redX: number): number {
+  return redX + getSlalomLaneX(side) - getSlalomLaneX("RED");
 }
 
 export function getSlalomSection(y: number): SlalomSection {
@@ -104,23 +102,20 @@ const exitDrift = 1.5;
 
 // The ideal racing line: off the ramp it eases into gate 1, then swings as a
 // cosine of ±SLALOM_TURN_AMP with its apex at each gate's height, half a
-// metre outside the pole, and straightens after gate 20. BLUE's line is the
-// mirror image of RED's. `start` is where the rider leaves the ramp.
+// metre outside the pole, and straightens after gate 20. BLUE's line is
+// RED's, moved across to its lane. `start` is where the rider leaves the ramp.
 export function getSlalomIdealLine(
   side: SlalomSide,
   y: number,
   start: number = SLALOM_START_RAMP,
 ): SlalomLinePoint {
-  const mirror = side === "RED" ? 1 : -1;
   const [offset, slope, bend] = getRedOffset(y, start);
-  const dx = mirror * slope;
-  const ddx = mirror * bend;
 
   return {
-    x: getSlalomLaneX(side) + mirror * offset,
-    heading: Math.atan(dx),
-    turn: ddx >= 0 ? 1 : -1,
-    curvature: ddx / Math.pow(1 + dx * dx, 1.5),
+    x: getSlalomLaneX(side) + offset,
+    heading: Math.atan(slope),
+    turn: bend >= 0 ? 1 : -1,
+    curvature: bend / Math.pow(1 + slope * slope, 1.5),
   };
 }
 

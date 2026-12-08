@@ -381,8 +381,8 @@ function BmxHelmetArt() {
 }
 
 // BK Slalom's card: a groomed slope under a winter sky, ringed by snowy
-// pines, with two riders carving side by side down the red and blue courses
-// through their gates.
+// pines, with two riders carving the same way down the red and blue courses,
+// set the same way side by side as in a parallel event, through their gates.
 function SlalomSlopeArt() {
   return (
     <svg
@@ -467,7 +467,7 @@ function SlalomSlopeArt() {
           strokeWidth="1.8"
         />
         <path
-          d="M252.1 135.1 L250.4 134.7 L247.1 133.7 L242.9 132.5 L238.2 131 L233.4 129.3 L228.8 127.6 L224.9 125.7 L222 123.8 L220.6 121.9 L220.5 119.9 L221.9 118 L224.5 116 L228.4 114.1 L233.3 112.3 L238.6 110.5 L244 108.7 L248.8 107 L252.5 105.3 L254.6 103.7 L254.6 102.2 L252.6 100.7 L249.5 99.3 L245.5 97.9 L240.7 96.6 L235.3 95.4 L229.8 94.2 L224.3 93 L219.3 91.9 L215.1 90.8 L212 89.8 L210.2 88.8 L209.7 87.9 L210 87 L210.9 86.1 L212.4 85.3 L214.3 84.5 L216.4 83.8 L218.7 83 L221 82.3 L223 81.7 L224.7 81 L225.8 80.4 L226.4 79.8 L226.3 79.3 L225.5 78.7 L224.5 78.2 L223.1 77.7 L221.5 77.2 L219.7 76.7 L217.8 76.2 L215.7 75.8 L213.7 75.4 L211.7 75 L209.9 74.6 L208.3 74.2 L206.9 73.8 L205.9 73.5 L205.1 73.2 L204.8 72.8 L204.7 72.5 L204.8 72.2 L205.1 71.9 L205.5 71.6 L206 71.3 L206.6 71.1 L207.3 70.8 L208.1 70.5 L208.8 70.3 L209.6 70 L210.3 69.8 L211 69.6 L211.6 69.4 L212.1 69.2 L212.5 69 L212.8 68.8 L212.9 68.6 L212.8 68.4 L207.9 68.2 L207.8 68 L207.7 67.8"
+          d="M243.1 110.4 L242.2 110.2 L240.3 109.8 L237.7 109.3 L234.7 108.6 L231.4 107.9 L227.9 107.1 L224.4 106.2 L221.2 105.3 L218.3 104.4 L216 103.4 L214.5 102.4 L214 101.4 L214.1 100.4 L214.8 99.4 L216 98.4 L217.7 97.4 L219.9 96.5 L222.5 95.5 L225.3 94.6 L228.3 93.6 L231.1 92.7 L233.6 91.9 L235.7 91 L237.2 90.1 L237.9 89.3 L237.7 88.5 L236.7 87.8 L235.3 87 L233.4 86.3 L231.1 85.6 L228.6 84.9 L225.8 84.2 L222.8 83.6 L219.9 82.9 L217 82.3 L214.3 81.8 L211.9 81.2 L209.8 80.6 L208.3 80.1 L207.3 79.6 L206.8 79.1 L206.8 78.6 L207 78.1 L207.5 77.7 L208.3 77.2 L209.2 76.8 L210.3 76.4 L211.4 76 L212.7 75.6 L213.9 75.2 L215.1 74.9 L216.2 74.5 L217.1 74.2 L217.8 73.8 L218.3 73.5 L218.5 73.2 L218.4 72.9 L218.1 72.6 L217.6 72.3 L217 72 L216.2 71.8 L215.4 71.5 L214.5 71.3 L213.5 71 L212.5 70.8 L211.5 70.5 L210.4 70.3 L209.3 70.1 L208.3 69.9 L207.3 69.7 L206.4 69.5 L205.6 69.3 L204.9 69.1 L204.3 68.9 L203.8 68.7 L203.5 68.5 L203.3 68.3 L207.9 68.2 L207.8 68 L207.7 67.8"
           stroke="#bfd1ea"
           strokeWidth="1.8"
         />
@@ -492,7 +492,7 @@ function SlalomSlopeArt() {
       </g>
       <g>
         <ellipse
-          cx="210.5"
+          cx="205.5"
           cy="68.4"
           fill="#c9d9ee"
           opacity=".8"
@@ -500,13 +500,13 @@ function SlalomSlopeArt() {
           ry="0.3"
         />
         <path
-          d="M211.5 68.3V65.1M209.6 68.3V67.1"
+          d="M204.5 68.3V65.1M206.4 68.3V67.1"
           stroke="#2c3a52"
           strokeLinecap="round"
           strokeWidth="0.8"
         />
-        <path d="M211.5 65.3L209.6 67.3L211.5 67.3Z" fill="#1f5fd1" />
-        <path d="M211.5 67.3L209.6 67.3" stroke="#123d8f" strokeWidth="0.6" />
+        <path d="M204.5 65.3L206.4 67.3L204.5 67.3Z" fill="#1f5fd1" />
+        <path d="M204.5 67.3L206.4 67.3" stroke="#123d8f" strokeWidth="0.6" />
       </g>
       <g>
         <ellipse
@@ -528,7 +528,7 @@ function SlalomSlopeArt() {
       </g>
       <g>
         <ellipse
-          cx="207.9"
+          cx="215.1"
           cy="72.9"
           fill="#c9d9ee"
           opacity=".8"
@@ -536,13 +536,13 @@ function SlalomSlopeArt() {
           ry="0.5"
         />
         <path
-          d="M206.5 72.8V68.3M209.3 72.8V71.1"
+          d="M216.5 72.8V68.3M213.8 72.8V71.1"
           stroke="#2c3a52"
           strokeLinecap="round"
           strokeWidth="0.8"
         />
-        <path d="M206.5 68.5L209.3 71.4L206.5 71.4Z" fill="#1f5fd1" />
-        <path d="M206.5 71.4L209.3 71.4" stroke="#123d8f" strokeWidth="0.6" />
+        <path d="M216.5 68.5L213.8 71.4L216.5 71.4Z" fill="#1f5fd1" />
+        <path d="M216.5 71.4L213.8 71.4" stroke="#123d8f" strokeWidth="0.6" />
       </g>
       <g>
         <ellipse
@@ -564,7 +564,7 @@ function SlalomSlopeArt() {
       </g>
       <g>
         <ellipse
-          cx="221.6"
+          cx="211.3"
           cy="79.3"
           fill="#c9d9ee"
           opacity=".8"
@@ -572,13 +572,13 @@ function SlalomSlopeArt() {
           ry="0.7"
         />
         <path
-          d="M223.6 79.1V72.6M219.6 79.1V76.8"
+          d="M209.3 79.1V72.6M213.2 79.1V76.8"
           stroke="#2c3a52"
           strokeLinecap="round"
           strokeWidth="0.8"
         />
-        <path d="M223.6 73L219.6 77.1L223.6 77.1Z" fill="#1f5fd1" />
-        <path d="M223.6 77.1L219.6 77.1" stroke="#123d8f" strokeWidth="0.6" />
+        <path d="M209.3 73L213.2 77.1L209.3 77.1Z" fill="#1f5fd1" />
+        <path d="M209.3 77.1L213.2 77.1" stroke="#123d8f" strokeWidth="0.6" />
       </g>
       <g>
         <ellipse
@@ -600,7 +600,7 @@ function SlalomSlopeArt() {
       </g>
       <g>
         <ellipse
-          cx="216.2"
+          cx="231"
           cy="88.6"
           fill="#c9d9ee"
           opacity=".8"
@@ -608,13 +608,13 @@ function SlalomSlopeArt() {
           ry="1"
         />
         <path
-          d="M213.3 88.3V79M219 88.3V84.9"
+          d="M233.8 88.3V79M228.2 88.3V84.9"
           stroke="#2c3a52"
           strokeLinecap="round"
           strokeWidth="0.8"
         />
-        <path d="M213.3 79.5L219 85.4L213.3 85.4Z" fill="#1f5fd1" />
-        <path d="M213.3 85.4L219 85.4" stroke="#123d8f" strokeWidth="0.6" />
+        <path d="M233.8 79.5L228.2 85.4L233.8 85.4Z" fill="#1f5fd1" />
+        <path d="M233.8 85.4L228.2 85.4" stroke="#123d8f" strokeWidth="0.6" />
       </g>
       <g>
         <ellipse
@@ -636,7 +636,7 @@ function SlalomSlopeArt() {
       </g>
       <g>
         <ellipse
-          cx="244.8"
+          cx="223.3"
           cy="102.1"
           fill="#c9d9ee"
           opacity=".8"
@@ -644,13 +644,13 @@ function SlalomSlopeArt() {
           ry="1.5"
         />
         <path
-          d="M248.9 101.7V88.4M240.7 101.7V96.9"
+          d="M219.3 101.7V88.4M227.4 101.7V96.9"
           stroke="#2c3a52"
           strokeLinecap="round"
           strokeWidth="0.8"
         />
-        <path d="M248.9 89.1L240.7 97.6L248.9 97.6Z" fill="#1f5fd1" />
-        <path d="M248.9 97.6L240.7 97.6" stroke="#123d8f" strokeWidth="0.7" />
+        <path d="M219.3 89.1L227.4 97.6L219.3 97.6Z" fill="#1f5fd1" />
+        <path d="M219.3 97.6L227.4 97.6" stroke="#123d8f" strokeWidth="0.7" />
       </g>
       <g>
         <ellipse
@@ -672,7 +672,7 @@ function SlalomSlopeArt() {
       </g>
       <g>
         <ellipse
-          cx="234.1"
+          cx="265.4"
           cy="122.4"
           fill="#c9d9ee"
           opacity=".8"
@@ -680,13 +680,13 @@ function SlalomSlopeArt() {
           ry="2.2"
         />
         <path
-          d="M228.1 121.8V102.3M240 121.8V114.8"
+          d="M271.4 121.8V102.3M259.5 121.8V114.8"
           stroke="#2c3a52"
           strokeLinecap="round"
           strokeWidth="1.2"
         />
-        <path d="M228.1 103.4L240 115.8L228.1 115.8Z" fill="#1f5fd1" />
-        <path d="M228.1 115.8L240 115.8" stroke="#123d8f" strokeWidth="1.1" />
+        <path d="M271.4 103.4L259.5 115.8L271.4 115.8Z" fill="#1f5fd1" />
+        <path d="M271.4 115.8L259.5 115.8" stroke="#123d8f" strokeWidth="1.1" />
       </g>
       <g>
         <ellipse
@@ -708,7 +708,7 @@ function SlalomSlopeArt() {
       </g>
       <g>
         <ellipse
-          cx="310"
+          cx="257.3"
           cy="166.4"
           fill="#c9d9ee"
           opacity=".8"
@@ -716,15 +716,15 @@ function SlalomSlopeArt() {
           ry="3.6"
         />
         <path
-          d="M320 165.3V132.5M300 165.3V153.5"
+          d="M247.3 165.3V132.5M267.3 165.3V153.5"
           stroke="#2c3a52"
           strokeLinecap="round"
           strokeWidth="2"
         />
-        <path d="M320 134.4L300 155.3L320 155.3Z" fill="#1f5fd1" />
-        <path d="M320 155.3L300 155.3" stroke="#123d8f" strokeWidth="1.8" />
+        <path d="M247.3 134.4L267.3 155.3L247.3 155.3Z" fill="#1f5fd1" />
+        <path d="M247.3 155.3L267.3 155.3" stroke="#123d8f" strokeWidth="1.8" />
       </g>
-      <g transform="translate(252.1 135.1) scale(-0.7 0.7)">
+      <g transform="translate(243.1 110.4) scale(0.5 0.5)">
         <ellipse cx="2" cy="2.5" fill="#bcd0ea" opacity=".75" rx="25" ry="5" />
         <g fill="#c3d5ee">
           <circle cx="15.6" cy="-1.1" r="6.1" />

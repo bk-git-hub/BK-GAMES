@@ -3,13 +3,14 @@ import {
   SLALOM_FINISH_Y as FINISH,
   SLALOM_GATE_COUNT as GATES,
   SLALOM_GATE_SPACING,
+  SLALOM_LANE_GAP,
   SLALOM_SPLIT_GATES,
   SLALOM_START_Y,
+  getSlalomCourseX,
   getSlalomGateY as gateY,
   getSlalomIdealLine,
   getSlalomLaneX,
   getSlalomSection,
-  mirrorSlalomX,
   slalomRolls,
   type SlalomSectionId,
   type SlalomSide,
@@ -27,9 +28,10 @@ import { rollSlalomKey as rnd, rollSlalomRange as range } from "./random.js";
 // Both riders run in RED's course frame, so the course they race on can
 // never touch the race: the seed's last character only decides which course
 // rider A takes (the course draw: even is RED, odd is BLUE), and the rider on
-// BLUE is mirrored onto the right-hand course at the end. Since the race
-// reads the first 63 characters alone and the last one is a fair coin, RED
-// wins exactly half the races, however the model favours A or B.
+// BLUE is moved across onto the right-hand course, set the same way as RED's,
+// at the end. Since the race reads the first 63 characters alone and the last
+// one is a fair coin, RED wins exactly half the races, however the model
+// favours A or B.
 
 // Bumped whenever a change would run a stored seed differently.
 export const slalomEngineVersion = "slalom-v1";
@@ -1162,19 +1164,30 @@ function lineX(r: Rider, y: number) {
   return getSlalomIdealLine("RED", y).x + markOffset(r, y);
 }
 
-// The B-net fences stand at X = ±SLALOM_FENCE_X. A rider thrown wide (an
-// edge catch or a late line at a fence-side gate, a slide after a fall)
-// eases in towards the net past FENCE_KNEE and never gets nearer to it than
-// 0.25 m. The clean line swings 10 m out at most and is never touched.
-const FENCE_KNEE = SLALOM_FENCE_X - 0.55;
+// The B-net fences stand at X = ±SLALOM_FENCE_X, as far from each lane's
+// centre. Every rider runs in RED's frame, and the rider on BLUE is moved
+// across at the end, so a rider thrown wide (an edge catch or a late line, a
+// slide after a fall) is held inside both: RED's fence on the -X side of the
+// lane and BLUE's, moved into RED's frame, on the +X side. Past FENCE_KNEE
+// from the lane centre the rider eases in towards the net and never gets
+// nearer to it than 0.25 m. The clean line swings 4 m either side of the
+// lane centre and is never touched.
+const FENCE_REACH = SLALOM_FENCE_X - SLALOM_LANE_GAP / 2;
+const FENCE_KNEE = FENCE_REACH - 0.55;
 const FENCE_SOFT = 0.3;
 
-// A position across the slope in RED's frame, whose fence is on the -X
-// side, held inside the fence.
+// A position across the slope in RED's frame, held inside the fences on
+// both sides of the lane.
 function insideFence(x: number) {
-  const over = -x - FENCE_KNEE;
+  const lane = getSlalomLaneX("RED");
+  const off = x - lane;
+  const over = Math.abs(off) - FENCE_KNEE;
 
-  return over > 0 ? -FENCE_KNEE - FENCE_SOFT * Math.tanh(over / FENCE_SOFT) : x;
+  return over > 0
+    ? lane +
+        Math.sign(off) *
+          (FENCE_KNEE + FENCE_SOFT * Math.tanh(over / FENCE_SOFT))
+    : x;
 }
 
 // The replay's look of the rider: where they are across the slope, how they
@@ -1310,7 +1323,7 @@ function visual(r: Rider, t: number) {
         V.dsqH = V.heading;
       }
 
-      // Off the course to the fence side of the lane, then stop.
+      // Off the course to the left of the lane, then stop.
       const target = getSlalomLaneX("RED") - 3.8;
       const reach = Math.max(8, (r.modeDur * r.modeDur * DSQ_DECEL) / 2);
       const p = smooth((y - V.dsqY) / reach);
@@ -1343,10 +1356,10 @@ function writeFrame(
     const o = base + (blue ? FIELDS : 0);
     const V = r.vis;
 
-    buf[o] = blue ? mirrorSlalomX(V.x) : V.x;
+    buf[o] = blue ? getSlalomCourseX("BLUE", V.x) : V.x;
     buf[o + 1] = r.y;
-    buf[o + 2] = blue ? -V.heading : V.heading;
-    buf[o + 3] = blue ? -V.turn : V.turn;
+    buf[o + 2] = V.heading;
+    buf[o + 3] = V.turn;
     buf[o + 4] = V.lean;
     buf[o + 5] = r.v;
     buf[o + 6] = V.state;

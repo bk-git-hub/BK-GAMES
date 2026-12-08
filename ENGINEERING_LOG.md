@@ -467,6 +467,21 @@ Lesson:
 
 - A result one screen hides is still given away by every other screen that shows its effect. When outcomes are decided before they are shown, keep what is hidden in the shared code that knows each game's reveal moment, and let spending follow the same rule as the balance on screen.
 
+### Parallel Slalom Courses (2026-12-08)
+
+Problem:
+
+- BK Slalom set its two courses as mirror images, so the riders turned towards each other and apart again. A parallel event sets both courses the same way side by side, and its riders turn the same way at the same moment.
+
+Correction:
+
+- BLUE's course is now RED's moved 12 m to the right (`getSlalomCourseX` replaces `mirrorSlalomX`): the same gates and ideal line, and the rider on BLUE keeps RED-frame heading and turn instead of having them flipped. The race still runs in RED's frame, so no result, odds, or the 50:50 changes; a stored race replays the same, on parallel courses.
+- The fence easing now holds a rider inside both sides of the lane, since RED's inner side is where BLUE's fence stands once the run is moved across. The lobby card's art was regenerated with the blue course and rider set the same way as red's.
+
+Lesson:
+
+- When two copies of a course must be fair, check which symmetry the real sport uses before picking one: a mirror and a translation are both fair, but only one looks right.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

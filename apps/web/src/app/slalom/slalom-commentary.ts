@@ -85,6 +85,8 @@ export type SlalomOutcome = {
   decidedBy: SlalomDecision;
   // To 1/1000 s; null for a rider out of the race.
   times: Record<SlalomSide, number | null>;
+  // Gates passed, 0 to 20.
+  gates: Record<SlalomSide, number>;
 };
 
 // How the race was won, in a few words: "0.03초 차", "블루 실격", "블루
@@ -95,6 +97,8 @@ export function describeSlalomWin(outcome: SlalomOutcome) {
   const lost = outcome.times[loser];
 
   if (won === null) return "두 선수 모두 완주 못 함";
+  // A dead heat to 1/1000 s goes to one of them by the rules.
+  if (lost === won) return "1/1000초까지 같은 기록";
   if (lost !== null) {
     return `${formatSlalomGapBetween(won, lost, getSlalomTimeDigits(won, lost))}초 차`;
   }
@@ -110,10 +114,18 @@ export function describeSlalomLoss(outcome: SlalomOutcome, pick: SlalomSide) {
   const won = outcome.times[outcome.winner];
   const lost = outcome.times[pick];
 
+  if (won !== null && lost === won) {
+    return `1/1000초까지 같은 기록이었지만 ${name(outcome.winner)}가 이겼어요`;
+  }
   if (won !== null && lost !== null) {
     return `${name(outcome.winner)}가 ${formatSlalomGapBetween(won, lost, getSlalomTimeDigits(won, lost))}초 먼저 들어왔어요`;
   }
-  if (won === null) return "둘 다 완주 못 했고 기문 수에서 졌어요";
+  if (won === null) {
+    // Both out: more gates passed wins, then the earlier through the last.
+    return outcome.gates[outcome.winner] === outcome.gates[pick]
+      ? "둘 다 완주 못 했고 같은 기문 수에서 늦게 지나 졌어요"
+      : "둘 다 완주 못 했고 기문 수에서 졌어요";
+  }
   if (outcome.decidedBy === "dsq") return `${name(pick)}가 실격됐어요`;
 
   return `${name(pick)}가 완주하지 못했어요`;
@@ -145,9 +157,18 @@ function describeFinish(race: SlalomRace, event: SlalomRaceEvent): string {
 
   if (side === race.winner) {
     if (them.time === null) {
-      const out = them.status === "dsq" ? "실격" : "미완주";
+      const line = `결승! ${name(side)}가 ${formatSlalomTime(time)}초로 들어왔어요`;
+      // The other rider can still be on the course and go out after this:
+      // that is told when it happens on screen.
+      const exit = race.events.find(
+        (candidate) =>
+          (candidate.type === "dsq" || candidate.type === "dnf") &&
+          candidate.side === other,
+      );
 
-      return `결승! ${name(side)}가 ${formatSlalomTime(time)}초로 들어왔어요 · ${name(other)} ${out}`;
+      if (!exit || exit.t > event.t) return line;
+
+      return `${line} · ${name(other)} ${exit.type === "dsq" ? "실격" : "미완주"}`;
     }
     if (race.margin === 0) {
       return `결승! 1/1000초까지 같은 기록, ${name(side)}가 이겼어요`;
@@ -185,7 +206,9 @@ function describe(
   switch (event.type) {
     case "start": {
       const reaction = event.reaction ?? event.t;
-      const seconds = reaction.toFixed(2);
+      // Truncated like every time on the boards, so a fast start never
+      // reads 0.10.
+      const seconds = formatSlalomTime(reaction);
 
       if (reaction < SLALOM_FAST_START) {
         return { text: `${n} 빠른 스타트! 반응 ${seconds}초`, tone: "plain" };
@@ -215,8 +238,22 @@ function describe(
       return { text: `${n}, 기문 ${gate}에서 엣지가 걸렸어요!`, tone: "alert" };
     case "fall":
       return { text: `${n}, 기문 ${gate}에서 넘어졌어요!`, tone: "alert" };
-    case "getUp":
-      return { text: `${n}, 다시 일어나 내려가요`, tone: "plain" };
+    case "getUp": {
+      // A rider who slid over the line after a fall gets up past it.
+      const crossed = race.events.some(
+        (other) =>
+          other.type === "finish" &&
+          other.side === event.side &&
+          other.t <= event.t,
+      );
+
+      return {
+        text: crossed
+          ? `${n}, 결승선을 지나 다시 일어났어요`
+          : `${n}, 다시 일어나 내려가요`,
+        tone: "plain",
+      };
+    }
     case "miss":
       return {
         text: `${n}, 기문 ${withObject(gate)} 놓쳤어요!`,

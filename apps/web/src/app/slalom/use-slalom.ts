@@ -88,15 +88,40 @@ export function useSlalom() {
       return;
     }
 
-    const timer = window.setTimeout(
-      reload,
-      Math.max(0, revealAt - Date.now()) + 30,
-    );
+    let timer: number | undefined;
+    // The result is due by the device clock, which the course on screen
+    // follows too, but timers keep their own time: after a clock correction
+    // or a phone asleep the two disagree. So look at least once a second,
+    // and load the view once the device clock says the result is in; a race
+    // still on screen after that keeps being checked.
+    const check = () => {
+      const wait = revealAt - Date.now();
+
+      if (wait <= 0) {
+        const next = loadLocalSlalom();
+
+        setView(next);
+
+        if (
+          !next.liveRace ||
+          getSlalomLocalRevealAt(next.liveRace) !== revealAt
+        ) {
+          return;
+        }
+      }
+
+      schedule(wait);
+    };
+    const schedule = (wait: number) => {
+      timer = window.setTimeout(check, Math.min(Math.max(wait, 0), 1000) + 30);
+    };
+
+    schedule(revealAt - Date.now());
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [revealAt, reload]);
+  }, [revealAt]);
 
   const run = useCallback(
     async <T>(command: () => Promise<T>): Promise<T | null> => {
@@ -152,7 +177,11 @@ export function useClockUntil(
   intervalMs: number,
   markMs: number | null = null,
 ) {
-  const [nowMs, setNowMs] = useState<number | null>(null);
+  // Each tick belongs to the stretch it was taken for: a new `untilMs` (a
+  // new run) starts with no time rather than the last run's.
+  const [tick, setTick] = useState<{ untilMs: number; nowMs: number } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (untilMs === null) {
@@ -168,7 +197,7 @@ export function useClockUntil(
 
       const now = Date.now();
 
-      setNowMs(now);
+      setTick({ untilMs, nowMs: now });
 
       if (now >= untilMs && timer !== undefined) {
         window.clearInterval(timer);
@@ -191,5 +220,5 @@ export function useClockUntil(
     };
   }, [untilMs, intervalMs, markMs]);
 
-  return nowMs;
+  return tick !== null && tick.untilMs === untilMs ? tick.nowMs : null;
 }

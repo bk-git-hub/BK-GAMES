@@ -226,7 +226,8 @@ type TimedSplit = {
   wall: number;
   n: number;
   gate: number;
-  trailing: SlalomSide;
+  // The side behind; null when both passed together.
+  trailing: SlalomSide | null;
   gap: number;
 };
 
@@ -272,7 +273,8 @@ function describeRun(run: SlalomRun): RunInfo {
         wall: getWallAt(plan, event.t),
         n: event.split ?? index + 1,
         gate: event.gate ?? 0,
-        trailing: getOtherSlalomSide(event.side),
+        trailing:
+          (event.gap ?? 0) < 0.0005 ? null : getOtherSlalomSide(event.side),
         gap: event.gap ?? 0,
       })),
     missed: getSlalomMissedGates(race),
@@ -293,9 +295,16 @@ type HudCallout = {
 // The HUD's pieces that come and go; their text and positions within a
 // frame are written straight to the page.
 type Hud = {
+  // The run it was worked out for (null with no run).
+  runId: number | null;
   tag: "live" | "replay" | "finish" | null;
   signal: { stage: SlalomSignalStage; lights: number } | null;
-  split: { n: number; gate: number; trailing: SlalomSide; gap: number } | null;
+  split: {
+    n: number;
+    gate: number;
+    trailing: SlalomSide | null;
+    gap: number;
+  } | null;
   rate: number | null;
   callouts: HudCallout[];
   board: boolean;
@@ -303,6 +312,7 @@ type Hud = {
 };
 
 const idleHud: Hud = {
+  runId: null,
   tag: null,
   signal: null,
   split: null,
@@ -382,6 +392,7 @@ function getHud(
   }
 
   return {
+    runId: run.runId,
     tag: scene.decided ? "finish" : run.replay ? "replay" : "live",
     signal: scene.signal
       ? { stage: scene.signal.stage, lights: scene.signal.lights }
@@ -507,7 +518,7 @@ export function SlalomStage(props: SlalomStageProps) {
   const clockRef = useRef<HTMLTimeElement>(null);
   const calloutLayerRef = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
-  const [hud, setHud] = useState<Hud>(idleHud);
+  const [loopHud, setHud] = useState<Hud>(idleHud);
 
   useEffect(() => {
     latest.current = props;
@@ -557,6 +568,7 @@ export function SlalomStage(props: SlalomStageProps) {
     let soundRunId = Number.NaN;
     let lastLights = 0;
     let lastT = 0;
+    let lastWall = 0;
     let lastDecided = false;
     let photoCheered = false;
     let quiet = false;
@@ -592,15 +604,10 @@ export function SlalomStage(props: SlalomStageProps) {
 
       const lights = scene.phase === "signal" ? (scene.signal?.lights ?? 0) : 4;
 
-      if (run.runId !== soundRunId) {
-        // A new run, or one already under way when the page opened: only
-        // what happens from here on sounds.
+      const isNewRun = run.runId !== soundRunId;
+
+      if (isNewRun) {
         soundRunId = run.runId;
-        lastLights = lights;
-        lastT = scene.t;
-        lastDecided = scene.decided;
-        photoCheered =
-          info.plan.photoWall !== null && scene.wall >= info.plan.photoWall;
         quiet = false;
       }
 
@@ -608,6 +615,19 @@ export function SlalomStage(props: SlalomStageProps) {
         goQuiet();
         return;
       }
+
+      // A new run, one already under way when the page opened, or a big
+      // jump (the tab coming back after a while): only what happens from
+      // here on sounds, so nothing missed plays late.
+      if (isNewRun || Math.abs(scene.wall - lastWall) > 0.5) {
+        lastLights = lights;
+        lastT = scene.t;
+        lastDecided = scene.decided;
+        photoCheered =
+          info.plan.photoWall !== null && scene.wall >= info.plan.photoWall;
+      }
+
+      lastWall = scene.wall;
 
       if (lights > lastLights) {
         if (lights >= 4) audio.beep(true);
@@ -653,6 +673,10 @@ export function SlalomStage(props: SlalomStageProps) {
           audio.horn();
           audio.cheer(0.95, 3);
         }
+      } else if (scene.phase === "signal") {
+        // Both riders stand in the gates: no carving left over from the
+        // last run.
+        audio.carve(0, 0);
       } else if (scene.phase === "end") {
         // The boards stop with the replay; the crowd settles a little later.
         if (scene.wall >= info.plan.decidedWall + 3) goQuiet();
@@ -883,6 +907,10 @@ export function SlalomStage(props: SlalomStageProps) {
 
   const { run, className } = props;
   const lanePick = run ? run.pick : props.idlePick;
+  // The frame loop picks up a new run only at its next frame, so until then
+  // its HUD is still the last run's: shown against the new run, the last
+  // run's result board would show the new race's result at its start.
+  const hud = loopHud.runId === (run ? run.runId : null) ? loopHud : idleHud;
 
   return (
     <section

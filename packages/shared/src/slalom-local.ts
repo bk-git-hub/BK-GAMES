@@ -232,7 +232,7 @@ export type SlalomLocalView = {
   // The wallet as the screen may show it: a winning bet is paid on the
   // device at the start, but its payout stays out of this balance until
   // the race's result is in (see getSlalomLocalHeldWinnings). Other games'
-  // held winnings are still in it.
+  // held winnings are still in it. Never below 0.
   walletBalance: string;
   // The race the next bet is for.
   nextRaceNo: number;
@@ -683,13 +683,19 @@ function isOnScreen(race: SlalomLocalRaceRecord, nowMs: number) {
   return nowMs < getSlalomLocalRevealAt(race);
 }
 
-// The wallet less the winnings of the race on screen, if it won.
+// The wallet less the winnings of the race on screen, if it won. Never below
+// 0: the card tables spend without asking what is held, and so did every
+// game before winnings were held.
 function getShownBalance(context: SlalomLocalContext, nowMs: number) {
   const held = getSlalomLocalHeldWinnings(context.slalom, nowMs);
 
-  return held
-    ? (BigInt(context.balance) - BigInt(held.amount)).toString()
-    : context.balance;
+  if (!held) {
+    return context.balance;
+  }
+
+  const shown = BigInt(context.balance) - BigInt(held.amount);
+
+  return (shown > BigInt(0) ? shown : BigInt(0)).toString();
 }
 
 // Winnings held until their result is shown, as a start's options carry

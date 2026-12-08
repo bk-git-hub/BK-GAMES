@@ -605,3 +605,27 @@ test("a retried start returns its race whatever is held now", () => {
   assert.deepEqual(again.slalom, first.slalom);
   assert.deepEqual(again.response.race, first.response.race);
 });
+
+test("the balance the screen may show never goes below 0", () => {
+  const request = {
+    commandId: "race-1",
+    raceNo: 1,
+    pick: "RED",
+    amount: "1000",
+  };
+  const raced = start(context("1000"), request, seedWonBy("RED"));
+  // A card table, or a tab still on an older version, spent the winnings
+  // while the race was on screen.
+  const spent = context("100", raced.slalom);
+
+  assert.equal(getSlalomLocalHeldWinnings(spent.slalom, nowMs)?.amount, "1970");
+  assert.equal(getSlalomLocalView(spent, nowMs).walletBalance, "0");
+
+  const again = startSlalomLocalRace(spent, request, {
+    nowMs,
+    createSeed: () => seedOf("unused"),
+  });
+
+  assert.equal(again.response.replayed, true);
+  assert.equal(again.response.walletBalance, "0");
+});

@@ -1114,3 +1114,65 @@ test("a slip or a pick may not spend winnings held on a screen", () => {
   assert.equal(boughtAgain.state, bought.state);
   assert.deepEqual(boughtAgain.response.tip, bought.response.tip);
 });
+
+test("a race still running stays held when another tab starts the next one", () => {
+  // A win ticket on every horse: exactly one of them wins.
+  const everyHorse = [1, 2, 3, 4, 5, 6].map((number) => ({
+    betType: "WIN" as const,
+    entryNumbers: [number],
+    amount: "100",
+  }));
+  const paidOf = (race: { tickets: Array<{ payoutAmount: string }> }) =>
+    race.tickets.reduce(
+      (total, ticket) => total + BigInt(ticket.payoutAmount),
+      0n,
+    );
+  const first = startRacingLocalRace(
+    withBalance("2000"),
+    { commandId: "tab-a", raceNo: 1, tickets: everyHorse },
+    {
+      nowMs: startMs,
+      createSeed: () => "a".repeat(64),
+      createRaceId: () => "tab-a",
+    },
+  );
+  // Five seconds in, a second tab starts race 2 on the quick countdown.
+  const second = startRacingLocalRace(
+    first.state,
+    { commandId: "tab-b", raceNo: 2, tickets: everyHorse },
+    {
+      nowMs: startMs + 5_000,
+      createSeed: () => "b".repeat(64),
+      createRaceId: () => "tab-b",
+      countdown: "quick",
+    },
+  );
+  const firstPaid = paidOf(first.response.race);
+  const secondPaid = paidOf(second.response.race);
+  const firstFinishMs = Date.parse(first.response.race.finishedAt ?? "");
+  const secondFinishMs = Date.parse(second.response.race.finishedAt ?? "");
+
+  // Race 2 is shorter and started on the quick countdown: it finishes first.
+  assert.ok(firstPaid > 0n && secondPaid > 0n);
+  assert.ok(secondFinishMs < firstFinishMs);
+
+  // While both run, both are held, until the first of them finishes.
+  assert.deepEqual(getRacingLocalHeldWinnings(second.state, startMs + 6_000), {
+    amount: (firstPaid + secondPaid).toString(),
+    until: secondFinishMs,
+  });
+
+  // Race 2 is over on screen and race 1 is not: the history still leaves
+  // race 1 out, and its winnings stay held until its own finish.
+  assert.deepEqual(
+    listRacingLocalRaces(second.state, secondFinishMs).map(
+      (race) => race.raceNo,
+    ),
+    [2],
+  );
+  assert.deepEqual(getRacingLocalHeldWinnings(second.state, secondFinishMs), {
+    amount: firstPaid.toString(),
+    until: firstFinishMs,
+  });
+  assert.equal(getRacingLocalHeldWinnings(second.state, firstFinishMs), null);
+});

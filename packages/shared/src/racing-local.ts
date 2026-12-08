@@ -256,9 +256,10 @@ export type RacingLocalStartOptions = {
   held?: string;
 };
 
-// The winnings of a race whose result is not on screen yet: paid on the
+// The winnings of races whose result is not on screen yet: paid on the
 // device at the start, but no screen shows them and no game may spend them
-// until `until` (epoch ms), when the last horse crosses the line.
+// until each race's last horse crosses the line. `until` (epoch ms) is the
+// first of those finishes, when the amount drops.
 export type RacingLocalHeldWinnings = {
   // Points, as a decimal string.
   amount: string;
@@ -473,33 +474,44 @@ export function getRacingLocalStateResponse(
   };
 }
 
-// The winnings of the race still running on screen, the sum of its winning
-// tickets, held until its last horse crosses the line; null when nothing is
-// held. Only the latest race can be running: the screen starts the next race
-// only once a race is over.
+// The winnings of the races still running on screen, the sum of their
+// winning tickets, each race's held until its own last horse crosses the
+// line; `until` is the first of those finishes. Null when nothing is held.
+// A screen starts the next race only once its race is over, but a second tab
+// can start one while the first still runs, and a quick countdown or a
+// shorter race can finish first; so every race counts by its own finish, as
+// the race history does.
 export function getRacingLocalHeldWinnings(
   state: Pick<RacingLocalState, "races">,
   nowMs: number,
 ): RacingLocalHeldWinnings | null {
-  const latest = state.races[state.races.length - 1]?.race;
-  const until = latest?.finishedAt ? Date.parse(latest.finishedAt) : NaN;
+  let amount = BigInt(0);
+  let until: number | null = null;
 
-  if (
-    !latest ||
-    latest.status !== "SETTLED" ||
-    !Number.isFinite(until) ||
-    nowMs >= until
-  ) {
-    return null;
+  for (const { race } of state.races) {
+    const finishedAtMs = race.finishedAt ? Date.parse(race.finishedAt) : NaN;
+
+    if (
+      race.status !== "SETTLED" ||
+      !Number.isFinite(finishedAtMs) ||
+      nowMs >= finishedAtMs
+    ) {
+      continue;
+    }
+
+    const won = race.tickets.reduce(
+      (total, ticket) =>
+        ticket.status === "WON" ? total + BigInt(ticket.payoutAmount) : total,
+      BigInt(0),
+    );
+
+    if (won > BigInt(0)) {
+      amount += won;
+      until = until === null ? finishedAtMs : Math.min(until, finishedAtMs);
+    }
   }
 
-  const amount = latest.tickets.reduce(
-    (total, ticket) =>
-      ticket.status === "WON" ? total + BigInt(ticket.payoutAmount) : total,
-    BigInt(0),
-  );
-
-  return amount > BigInt(0) ? { amount: amount.toString(), until } : null;
+  return until === null ? null : { amount: amount.toString(), until };
 }
 
 // Places the slip, runs the race and settles it in one step. The slip may

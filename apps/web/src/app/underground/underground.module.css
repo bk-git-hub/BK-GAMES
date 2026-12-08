@@ -1761,16 +1761,31 @@
     white-space: normal;
   }
 
+  /* The name and the odds stay on one line: both scale with the row's width
+     (each button is half of it, less 25px of gap, padding and border), so
+     every ring name fits on a 360px phone. A name that still runs out of
+     room (narrower phones, double-digit odds) ends in an ellipsis. */
+  .oddsRow {
+    container-type: inline-size;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
   .oddsButton {
-    padding: 8px 10px;
+    gap: 6px;
+    padding: 8px;
   }
 
   .oddsButton span {
-    font-size: 0.72rem;
+    min-width: 0;
+    overflow: hidden;
+    font-size: clamp(0.56rem, calc(3.7cqi - 1.85px), 0.72rem);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .oddsButton strong {
-    font-size: 1.05rem;
+    flex: none;
+    font-size: clamp(0.8rem, calc(4.8cqi - 2.4px), 1.05rem);
   }
 
   .portrait {

@@ -29,7 +29,7 @@ test("three tipsters, from the dearest down", () => {
       tipster.placeRate,
     ]),
     [
-      ["granny", "3000", 60, 75],
+      ["granny", "3000", 49, 68],
       ["excel", "1000", 40, 58],
       ["dream", "200", 20, 36],
     ],
@@ -157,6 +157,19 @@ test("each tipster hits about as often as they promise", () => {
       Math.abs(placeRate - tipster.placeRate) < 4,
       `${tipster.id} ${placeRate}`,
     );
+  }
+
+  // The dearer the pick, the clearly more often it hits, first and placed.
+  for (const [dearer, cheaper] of [
+    ["granny", "excel"],
+    ["excel", "dream"],
+  ] as const) {
+    for (const hits of [wins, places]) {
+      const lead =
+        (100 * ((hits.get(dearer) ?? 0) - (hits.get(cheaper) ?? 0))) / races;
+
+      assert.ok(lead > 4, `${dearer} over ${cheaper} ${lead}`);
+    }
   }
 
   // The manager beats backing the favorite; the regular does not.

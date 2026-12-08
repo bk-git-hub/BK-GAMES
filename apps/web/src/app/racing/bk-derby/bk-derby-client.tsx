@@ -1059,7 +1059,7 @@ export function BkDerbyClient() {
     showFeedback({
       detail: outcome.replayed
         ? "이미 산 픽입니다. 포인트는 다시 나가지 않았습니다."
-        : `${tipster.name}의 예상 1·2·3착이 열렸습니다.`,
+        : `${tipster.name}의 예상 1·2·3등이 열렸습니다.`,
       title: "픽 도착",
       tone: "success",
     });
@@ -1113,6 +1113,27 @@ export function BkDerbyClient() {
     );
   };
 
+  // On a phone the track sits above the ticket window: once a race is set to
+  // go, bring the track into view so its countdown and start can be seen.
+  const revealTrack = () => {
+    const track = trackRef.current;
+
+    if (!track) {
+      return;
+    }
+
+    const box = track.getBoundingClientRect();
+
+    if (box.top < 0 || box.bottom > window.innerHeight) {
+      track.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
+    }
+  };
+
   const handleStartRace = async () => {
     if (startValidationReason) {
       return;
@@ -1129,6 +1150,7 @@ export function BkDerbyClient() {
 
       if (outcome.ok) {
         setBetFeedback(null);
+        revealTrack();
       } else {
         showFeedback({
           detail: outcome.message,
@@ -1173,6 +1195,7 @@ export function BkDerbyClient() {
     setSlip([]);
     setSelectedBetNumbers([]);
     setBetFeedback(null);
+    revealTrack();
   };
 
   return (
@@ -2108,7 +2131,7 @@ function TipsterPanel({
   return (
     <section className={styles.tipsterPanel} aria-label="Tipsters">
       <div className={styles.ticketListHeader}>
-        <span>픽스터 · Race {raceNo} 예상 1·2·3착</span>
+        <span>픽스터 · Race {raceNo} 예상 1·2·3등</span>
         <strong title="이번 경주에 산 픽">
           {tipsters.filter((tipster) => tipster.tip).length}
         </strong>
@@ -2150,10 +2173,10 @@ function TipsterPanel({
               </div>
               {tip ? (
                 <>
-                  <ol className={styles.tipsterPick} aria-label="예상 1·2·3착">
+                  <ol className={styles.tipsterPick} aria-label="예상 1·2·3등">
                     {tip.entryNumbers.map((entryNumber, index) => (
                       <li key={entryNumber}>
-                        <small>{index + 1}착</small>
+                        <small>{index + 1}등</small>
                         <span
                           className={`${styles.raceCardNumber} ${
                             styles[getHistoryHorseColor(entryNumber)]
@@ -2268,7 +2291,7 @@ function RaceCardPanel({ card }: { card: SoloRaceCard | null }) {
           <strong>Race {card.raceNo} 출전표</strong>
         </div>
         <div className={styles.raceCardMeta}>
-          <em title="거리마다 강한 말이 다릅니다. 거리별 평균 착순을 참고하세요.">
+          <em title="거리마다 강한 말이 다릅니다. 거리별 평균 등수를 참고하세요.">
             {formatPoints(card.distanceM)}m {bandLabel}
           </em>
           <em title={pace.detail}>{pace.label}</em>
@@ -2329,11 +2352,11 @@ function RaceCardPanel({ card }: { card: SoloRaceCard | null }) {
                       {form.starts}전 {form.wins}승
                     </dd>
                   </div>
-                  <div title="통산 평균 착순">
+                  <div title="통산 평균 등수">
                     <dt>평균</dt>
                     <dd>{formatAverageRank(form.rankTotal, form.starts)}</dd>
                   </div>
-                  <div title={`${bandLabel} ${form.bandStarts}전 평균 착순`}>
+                  <div title={`${bandLabel} ${form.bandStarts}전 평균 등수`}>
                     <dt>{bandLabel}</dt>
                     <dd>
                       {formatAverageRank(form.bandRankTotal, form.bandStarts)}
@@ -4135,7 +4158,7 @@ function formatRank(rank: number | null) {
 }
 
 function formatAverageRank(rankTotal: number, starts: number) {
-  return starts > 0 ? `${(rankTotal / starts).toFixed(1)}착` : "-";
+  return starts > 0 ? `${(rankTotal / starts).toFixed(1)}등` : "-";
 }
 
 // The crowd's favorite first: the lower the win odds, the more popular.

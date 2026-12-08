@@ -457,6 +457,7 @@
   inset: 0;
   overflow: hidden;
   position: absolute;
+  scroll-margin-top: 12px;
 }
 
 .trackWithBetting {

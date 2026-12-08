@@ -2,9 +2,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Club } from "lucide-react";
 
-import { bmxRoster } from "@bk-games/shared/src/bmx-local";
-
-import { getUndergroundPortraitUri } from "../underground/underground-art";
+import {
+  getUndergroundArenaMarkup,
+  getUndergroundSpriteMarkup,
+} from "../underground/underground-art";
 
 type Game = {
   description: string;
@@ -62,6 +63,28 @@ const games: Game[] = [
 ];
 
 const listedGames = games.filter((game) => !game.hidden);
+
+// BK Underground's card: two fighters squaring off in the game's own basement
+// arena (brick wall, chain-link cage, hanging lamps, the crowd). The arena is
+// drawn on a 1000 x 560 stage whose floor line is y 470.
+const undergroundCardArt =
+  getUndergroundArenaMarkup("lobby-arena") +
+  `<ellipse cx="400" cy="472" rx="66" ry="13" fill="#000" opacity=".38"/>` +
+  `<ellipse cx="600" cy="472" rx="66" ry="13" fill="#000" opacity=".38"/>` +
+  `<g transform="translate(400 470)">${getUndergroundSpriteMarkup({
+    fighterId: "taxi",
+    build: "chubby",
+    corner: "RED",
+    pose: "guard",
+    idPrefix: "lobby-red",
+  })}</g>` +
+  `<g transform="translate(600 470) scale(-1 1)">${getUndergroundSpriteMarkup({
+    fighterId: "nyang",
+    build: "small",
+    corner: "BLUE",
+    pose: "guard",
+    idPrefix: "lobby-blue",
+  })}</g>`;
 
 export function GameList() {
   return (
@@ -146,59 +169,22 @@ function GameVisual({ game }: { game: Game }) {
 
   if (game.kind === "underground") {
     return (
-      <div className="relative grid h-44 place-items-center overflow-hidden rounded-2xl bg-[#171d29]">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(255,230,168,0.34),transparent_55%)]" />
-        <div className="relative flex items-center gap-3">
-          <Image
-            alt=""
-            className="h-auto w-20 rounded-xl border-[3px] border-[#d8323a]"
-            height={128}
-            src={getUndergroundPortraitUri("taxi", "chubby")}
-            unoptimized
-            width={120}
-          />
-          <span className="text-2xl font-black text-[#f5c95f] italic">VS</span>
-          <Image
-            alt=""
-            className="h-auto w-20 rounded-xl border-[3px] border-[#2f6fd6]"
-            height={128}
-            src={getUndergroundPortraitUri("nyang", "small")}
-            unoptimized
-            width={120}
-          />
-        </div>
+      <div className="relative h-44 overflow-hidden rounded-2xl bg-[#111722]">
+        <svg
+          aria-hidden="true"
+          className="absolute inset-0 size-full"
+          dangerouslySetInnerHTML={{ __html: undergroundCardArt }}
+          preserveAspectRatio="xMidYMid slice"
+          viewBox="50 44 900 440"
+        />
       </div>
     );
   }
 
   if (game.kind === "bmx") {
     return (
-      <div className="relative h-44 overflow-hidden rounded-2xl bg-[linear-gradient(180deg,#232a52_0%,#8c4e78_68%,#d98b5f_100%)]">
-        <svg
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-24 w-full"
-          preserveAspectRatio="none"
-          viewBox="0 0 400 96"
-        >
-          <path
-            d="M0 96V58q34 0 58-20h26q22 26 52 26 30 0 52-34h26q26 38 64 38 28 0 46-14 22-14 76-10v52Z"
-            fill="#b26d40"
-          />
-          <path d="M0 96V76q100-8 200 0t200-2v22Z" fill="#7a4523" />
-          <path d="M318 96V28h4v68Z" fill="#f4f6fb" />
-          <path d="M322 28h26l-6 8 6 8h-26Z" fill="#c8272e" />
-        </svg>
-        <div className="absolute inset-x-4 top-6 mx-auto grid max-w-[18.5rem] grid-cols-8 gap-1.5">
-          {bmxRoster.map((rider) => (
-            <span
-              className="grid aspect-square place-items-center rounded-md text-base font-black italic shadow-[inset_0_-3px_0_rgba(0,0,0,0.22)]"
-              key={rider.id}
-              style={{ background: rider.color, color: rider.ink }}
-            >
-              {rider.id}
-            </span>
-          ))}
-        </div>
+      <div className="relative h-44 overflow-hidden rounded-2xl bg-[#8c4e78]">
+        <BmxHelmetArt />
       </div>
     );
   }
@@ -246,5 +232,134 @@ function GameVisual({ game }: { game: Game }) {
         />
       </div>
     </div>
+  );
+}
+
+// BK BMX's card: a BK full-face race helmet (peak, goggles, chin bar) resting
+// on the dirt hills at dusk, beside the start flag.
+function BmxHelmetArt() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="absolute inset-0 size-full"
+      preserveAspectRatio="xMidYMid slice"
+      viewBox="0 0 400 200"
+    >
+      <defs>
+        <linearGradient id="bmx-card-sky" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="#232a52" />
+          <stop offset=".68" stopColor="#8c4e78" />
+          <stop offset="1" stopColor="#d98b5f" />
+        </linearGradient>
+        <radialGradient cx=".5" cy=".5" id="bmx-card-sun" r=".5">
+          <stop offset="0" stopColor="#ffd98c" stopOpacity=".85" />
+          <stop offset="1" stopColor="#ffd98c" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="bmx-card-lens" x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0" stopColor="#ffe08a" />
+          <stop offset=".5" stopColor="#e5684f" />
+          <stop offset="1" stopColor="#3f2a78" />
+        </linearGradient>
+        <linearGradient id="bmx-card-shell" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="#e3363d" />
+          <stop offset="1" stopColor="#b01f29" />
+        </linearGradient>
+      </defs>
+      <rect fill="url(#bmx-card-sky)" height="200" width="400" />
+      <circle cx="292" cy="132" fill="url(#bmx-card-sun)" r="74" />
+      <path
+        d="M0 200V146q34 0 58-20h26q22 26 52 26 30 0 52-34h26q26 38 64 38 28 0 46-14 22-14 76-10v58Z"
+        fill="#b26d40"
+      />
+      <path d="M0 200V178q100-8 200 0t200-2v24Z" fill="#7a4523" />
+      <path d="M318 200V122h4v78Z" fill="#f4f6fb" />
+      <path d="M322 122h24l-6 8 6 8h-24Z" fill="#c8272e" />
+      <ellipse cx="200" cy="181" fill="#3b1f10" opacity=".5" rx="84" ry="7" />
+      <g
+        stroke="#111827"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="4.5"
+        transform="translate(90 38) scale(0.82) rotate(-4 133 90)"
+      >
+        {/* shell */}
+        <path
+          d="M34 158C14 132 8 84 30 54 52 22 104 6 150 12 186 17 208 36 214 62L218 108 246 118C252 122 252 130 248 134L236 154C232 162 224 166 214 166L120 172C80 174 50 170 34 158Z"
+          fill="url(#bmx-card-shell)"
+        />
+        {/* chin bar and its vents */}
+        <path
+          d="M190 112L218 108 246 118C252 122 252 130 248 134L236 154C232 162 224 166 214 166L192 167C184 150 183 128 190 112Z"
+          fill="#fff8ed"
+        />
+        <path d="M222 122l15 5M220 133l15 5M218 144l13 5" strokeWidth="3.5" />
+        {/* crown stripe and shine */}
+        <path d="M58 40C98 22 150 22 198 46" fill="none" strokeWidth="12" />
+        <path
+          d="M58 40C98 22 150 22 198 46"
+          fill="none"
+          stroke="#f5c95f"
+          strokeWidth="6"
+        />
+        <path
+          d="M40 74C46 56 58 44 74 36"
+          fill="none"
+          opacity=".6"
+          stroke="#fff8ed"
+          strokeWidth="5"
+        />
+        {/* goggle strap and goggles */}
+        <path
+          d="M20 98C68 84 128 78 180 74L180 98C130 100 72 108 24 124Z"
+          fill="#0b3b73"
+        />
+        <text
+          fill="#f5c95f"
+          fontSize="18"
+          fontStyle="italic"
+          fontWeight="900"
+          stroke="none"
+          transform="rotate(-6 70 100)"
+          x="70"
+          y="104"
+        >
+          BK
+        </text>
+        <path
+          d="M174 68C174 63 178 60 184 60H222C230 60 236 66 236 74V100C236 108 230 113 222 113H184C178 113 174 109 174 103Z"
+          fill="#1f2937"
+        />
+        <path
+          d="M182 71C182 68 184 67 187 67H221C225 67 228 70 228 74V99C228 103 225 106 221 106H187C184 106 182 104 182 101Z"
+          fill="url(#bmx-card-lens)"
+          strokeWidth="2.5"
+        />
+        <path
+          d="M189 76h13M191 85h25"
+          opacity=".8"
+          stroke="#fff8ed"
+          strokeWidth="3"
+        />
+        {/* peak */}
+        <path
+          d="M148 30C182 26 222 30 258 40L250 53C224 55 196 58 176 62 160 56 150 46 148 30Z"
+          fill="#0b3b73"
+        />
+        <circle cx="164" cy="44" fill="#f5c95f" r="3.4" strokeWidth="2.2" />
+        {/* race number */}
+        <text
+          fill="#fff8ed"
+          fontSize="32"
+          fontStyle="italic"
+          fontWeight="900"
+          paintOrder="stroke"
+          strokeWidth="3"
+          x="92"
+          y="152"
+        >
+          99
+        </text>
+      </g>
+    </svg>
   );
 }

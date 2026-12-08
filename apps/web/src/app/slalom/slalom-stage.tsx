@@ -808,6 +808,7 @@ export function SlalomStage(props: SlalomStageProps) {
       let lights = 0;
       let gatesOpen = 0;
       let time: number;
+      let stopped: number | undefined;
       let board: SlalomFinishBoard | undefined;
       let camera = raceCamera;
 
@@ -828,11 +829,17 @@ export function SlalomStage(props: SlalomStageProps) {
         }
 
         gatesOpen = clamp(scene.wall / GATES_OPEN, 0, 1);
-        // A steady clock for the moving parts: the race clock, then the
-        // wall clock once the playback stops.
-        time = run.skipped
-          ? scene.t + performance.now() / 1000
-          : scene.t + Math.max(0, scene.wall - current.plan.endWall);
+        // How long the playback has been stopped, the riders held where
+        // they are; a run skipped to its end stopped before the page's own
+        // clock began.
+        stopped =
+          scene.phase === "end"
+            ? Math.max(0, scene.wall - current.plan.endWall) +
+              (run.skipped ? performance.now() / 1000 : 0)
+            : undefined;
+        // A steady clock for the moving parts: the race clock, then on
+        // from there while the playback is stopped.
+        time = scene.t + (stopped ?? 0);
         board = {
           redTime: getBoardTime(current, "RED", scene),
           blueTime: getBoardTime(current, "BLUE", scene),
@@ -891,6 +898,7 @@ export function SlalomStage(props: SlalomStageProps) {
         gatesOpen,
         board,
         time,
+        stopped,
       });
 
       placeHud(frame, scene, active, nextHud);

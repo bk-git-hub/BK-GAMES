@@ -482,6 +482,20 @@ Lesson:
 
 - When two copies of a course must be fair, check which symmetry the real sport uses before picking one: a mirror and a translation are both fair, but only one looks right.
 
+### Slalom Snow Stops With The Replay (2026-12-08)
+
+Problem:
+
+- When a BK Slalom replay stopped, the screen held its last frame but kept the clock for the moving parts running, so the winner went on celebrating. The snow off the boards ran on that clock too, and a winner held in the middle of the skid stop kept throwing snow for as long as the result stayed up, as did a race skipped to its result. The board sound already stopped with the replay.
+
+Correction:
+
+- The stage now tells the renderer how long the replay has been stopped. The snow in the air dies away over 0.4 s and no more is drawn, and a rider held in a wobble holds still. The celebration and the judges' flags keep moving. Neither the race nor its recorded frames changed.
+
+Lesson:
+
+- When a replay holds its last frame, every animation still running on a clock has to say whether it comes from the riding, which stops, or from the people, who go on.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

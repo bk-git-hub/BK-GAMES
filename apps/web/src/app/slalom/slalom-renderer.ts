@@ -122,6 +122,12 @@ export type SlalomFrame = {
   // the moving parts (snow spray, a rocking rider in the gate, flailing
   // arms) and smooths changes of state. Left out: a still frame.
   time?: number;
+  // Seconds on the same clock since the replay stopped, the riders held
+  // where they are. Their boards stop with it: the snow in the air dies
+  // away over the first 0.4 s and a wobble holds still, while the rest
+  // (a celebration, the judges' flags) goes on. Left out: the riders are
+  // moving.
+  stopped?: number;
 };
 
 export type SlalomRiderInfo = {
@@ -194,6 +200,8 @@ const TRAIL_M = 18;
 const SKID_ON = 0.4;
 // Seconds a change of state takes to blend.
 const FADE_S = 0.25;
+// Seconds the snow in the air takes to die away once the boards stop.
+const SPRAY_SETTLE = 0.4;
 const MAX_POINTS = 1024;
 
 function clamp(v: number, a: number, b: number) {
@@ -338,12 +346,15 @@ function resolveLook(
   r: SlalomDrawRider,
   stance: "regular" | "goofy",
   time: number | undefined,
+  stopped: number | undefined,
   winner: SlalomSide | null | undefined,
 ) {
   const p = clamp(r.stateT || 0, 0, 1);
   const lean = clamp(r.lean || 0, 0, 1);
   const turn = r.turn < 0 ? -1 : 1;
   const clock = time ?? 0;
+  // the riding itself (a wobble) holds still once the replay stops
+  const ride = clock - Math.max(0, stopped ?? 0);
   const carvePose = getSlalomCarvePose(turn, stance);
   const engineSpray = clamp(r.spray || 0, 0, 1);
   L.pose = "tuck";
@@ -376,7 +387,7 @@ function resolveLook(
       L.pose = "wobble";
       // the board slews round with the slip: 0.62 rad at a full catch
       L.skid = turn * 0.62 * Math.min(1, Math.max(0, r.skid || 0) / 0.8);
-      L.t = 0.2 + (time === undefined ? 0 : time * 2.4);
+      L.t = 0.2 + (time === undefined ? 0 : ride * 2.4);
       L.spray = SPRAY_WOBBLE;
       L.sprayAmount = engineSpray > 0.02 ? engineSpray : 0.7;
       break;
@@ -516,6 +527,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
   let S = 15;
   let open = 0;
   let frameTime: number | undefined;
+  let frameStopped: number | undefined;
   let frameRiders: readonly SlalomDrawRider[] = [];
   let frameHits: readonly SlalomGateHit[] | undefined;
   let frameWinner: SlalomSide | null | undefined;
@@ -747,7 +759,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     const V = view;
     const side = r.side;
     const st = stance[side];
-    resolveLook(look, r, st, frameTime, frameWinner);
+    resolveLook(look, r, st, frameTime, frameStopped, frameWinner);
     // blend from the last state's look after a change of state
     const mem = memory[side];
     const time = frameTime;
@@ -780,7 +792,10 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     const by = V.sy(r.y) - z * SLALOM_VZ * S;
     const seedR = side === "RED" ? 21 : 22;
     const amt = look.sprayAmount;
-    const sprayOn = amt > 0.01;
+    // once the replay stops the boards throw no more snow, and what is in
+    // the air dies away
+    const settle = frameStopped === undefined ? 1 : 1 - smooth(0, SPRAY_SETTLE, frameStopped);
+    const sprayOn = amt > 0.01 && settle > 0;
     if (sprayOn && look.spray === SPRAY_CARVE) {
       // thrown out and back (the camera rides with the rider)
       drawSlalomSpray(ctx, bx - Math.sin(heading) * 0.55 * S, by - Math.cos(heading) * 0.55 * S, {
@@ -790,10 +805,18 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
         scale: S,
         seed: seedR,
         flow: time,
+        opacity: settle,
       });
     } else if (sprayOn && look.spray === SPRAY_UP) {
       // a fall throws a burst up round the rider
-      drawSlalomSpray(ctx, bx, by, { up: true, amount: amt, scale: S, seed: seedR + 20, flow: time });
+      drawSlalomSpray(ctx, bx, by, {
+        up: true,
+        amount: amt,
+        scale: S,
+        seed: seedR + 20,
+        flow: time,
+        opacity: settle,
+      });
     }
     const res = drawSlalomRider(ctx, bx, by, {
       side,
@@ -821,6 +844,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
         scale: S,
         seed: seedR + 10,
         flow: time,
+        opacity: settle,
       });
     } else if (sprayOn && look.spray === SPRAY_STOP) {
       // a board (or a body) sliding across throws snow on down the hill
@@ -831,6 +855,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
         scale: S,
         seed: seedR + 40,
         flow: time,
+        opacity: settle,
       });
     }
     const ri = riderInfo[side];
@@ -958,6 +983,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     const top = topDev / pxPerM;
     updateSlalomView(view, { x: 0, y: 0, w: W, h: H }, { scale: S, top });
     frameTime = frame.time;
+    frameStopped = frame.stopped;
     frameRiders = frame.riders;
     frameHits = frame.hits;
     // who celebrates: the board's winner, or as the board reads two times

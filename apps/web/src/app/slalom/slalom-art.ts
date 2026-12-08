@@ -1694,6 +1694,8 @@ export type SlalomSprayOptions = {
   // Seconds. When set the snow streams out of the burst over time, the same
   // look at every moment but alive; when left out the burst is a still.
   flow?: number;
+  // 0..1 over the whole burst, for snow dying away; default 1.
+  opacity?: number;
 };
 
 // Scratch space for spray particles (no allocation per frame).
@@ -1715,6 +1717,8 @@ export function drawSlalomSpray(
   y: number,
   opts: SlalomSprayOptions = {},
 ) {
+  const opacity = clamp(opts.opacity ?? 1, 0, 1);
+  if (!(opacity > 0)) return;
   const S = opts.scale || 15;
   const amount = clamp(opts.amount ?? 0.6, 0, 1);
   const ang = opts.angle || 0;
@@ -1772,6 +1776,7 @@ export function drawSlalomSpray(
     sprayOrder[j + 1] = k;
   }
   ctx.save();
+  ctx.globalAlpha *= opacity;
   shadowBegin(ctx);
   for (let i = 0; i < count; i += 1) {
     const p = sprayOrder[i];

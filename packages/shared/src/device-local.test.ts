@@ -29,6 +29,10 @@ import {
   type RacingLocalState,
 } from "./racing-local.js";
 import {
+  createSlalomLocalState,
+  startSlalomLocalRace,
+} from "./slalom-local.js";
+import {
   createUndergroundLocalState,
   startUndergroundLocalFight,
 } from "./underground-local.js";
@@ -74,6 +78,7 @@ test("a new device starts with no points and empty tables", () => {
   assert.deepEqual(device.underground, createUndergroundLocalState());
   assert.equal(device.underground.nextFight.fightNo, 1);
   assert.deepEqual(device.bmx, createBmxLocalState());
+  assert.deepEqual(device.slalom, createSlalomLocalState());
   assert.deepEqual(roundTrip(device), device);
 });
 
@@ -129,6 +134,7 @@ test("racing changes write back without touching the tables", () => {
   assert.deepEqual(updated.baccarat, device.baccarat);
   assert.deepEqual(updated.underground, device.underground);
   assert.deepEqual(updated.bmx, device.bmx);
+  assert.deepEqual(updated.slalom, device.slalom);
 });
 
 test("the daily reward pays once per Korea-time day across every game", () => {
@@ -168,6 +174,7 @@ test("the BK99 coupon adds 10,000 points every time it is redeemed", () => {
   assert.equal(first.state.balance, "10250");
   assert.deepEqual(first.state.racing, device.racing);
   assert.deepEqual(first.state.bmx, device.bmx);
+  assert.deepEqual(first.state.slalom, device.slalom);
   assert.deepEqual(roundTrip(first.state), first.state);
 
   // However it is typed, the code pays again each time: an unlimited refill.
@@ -312,6 +319,33 @@ test("a BK BMX race spends the shared points and reads back", () => {
   assert.equal(updated.bmx.nextRaceNo, 2);
   assert.deepEqual(updated.racing, device.racing);
   assert.deepEqual(updated.underground, device.underground);
+  assert.deepEqual(updated.slalom, device.slalom);
+  assert.deepEqual(roundTrip(updated), updated);
+});
+
+test("a BK Slalom race spends the shared points and reads back", () => {
+  const device = { ...createDeviceLocalState(), balance: "3000" };
+  const raced = startSlalomLocalRace(
+    { balance: device.balance, slalom: device.slalom },
+    { commandId: "slalom-1", raceNo: 1, pick: "BLUE", amount: "1000" },
+    { nowMs, createSeed: () => "c".repeat(64) },
+  );
+  const updated: DeviceLocalState = {
+    ...device,
+    balance: raced.balance,
+    slalom: raced.slalom,
+  };
+  const bet = updated.slalom.races[0].bet;
+
+  assert.equal(
+    updated.balance,
+    bet?.won ? (2000 + Number(bet.payout)).toString() : "2000",
+  );
+  assert.equal(updated.slalom.races.length, 1);
+  assert.equal(updated.slalom.nextRaceNo, 2);
+  assert.deepEqual(updated.racing, device.racing);
+  assert.deepEqual(updated.underground, device.underground);
+  assert.deepEqual(updated.bmx, device.bmx);
   assert.deepEqual(roundTrip(updated), updated);
 });
 
@@ -347,6 +381,13 @@ test("a damaged table or race history starts over; the points stay", () => {
   assert.equal(brokenBmx?.balance, device.balance);
   assert.deepEqual(brokenBmx?.underground, device.underground);
   assert.deepEqual(brokenBmx?.bmx, createBmxLocalState());
+
+  const brokenSlalom = parseDeviceLocalState({ ...stored, slalom: [] });
+
+  assert.equal(brokenSlalom?.balance, device.balance);
+  assert.deepEqual(brokenSlalom?.racing, device.racing);
+  assert.deepEqual(brokenSlalom?.bmx, device.bmx);
+  assert.deepEqual(brokenSlalom?.slalom, createSlalomLocalState());
 });
 
 test("a document from before BK Underground gets a new league", () => {
@@ -376,6 +417,26 @@ test("a document from before BK BMX gets a new race history", () => {
   assert.equal(device?.racing.races.length, 1);
   assert.deepEqual(device?.underground, stored.underground);
   assert.deepEqual(device?.bmx, createBmxLocalState());
+});
+
+test("a document from before BK Slalom gets a new race history", () => {
+  const device = { ...createDeviceLocalState(), balance: "3000" };
+  const raced = startBmxLocalRace(
+    { balance: device.balance, bmx: device.bmx },
+    { commandId: "bmx-1", raceNo: 1, pick: null, amount: null },
+    { nowMs, createSeed: () => "c".repeat(32) },
+  );
+  const stored = JSON.parse(
+    JSON.stringify({ ...device, bmx: raced.bmx }),
+  ) as Record<string, unknown>;
+
+  delete stored.slalom;
+
+  const parsed = parseDeviceLocalState(stored);
+
+  assert.equal(parsed?.balance, "3000");
+  assert.deepEqual(parsed?.bmx, raced.bmx);
+  assert.deepEqual(parsed?.slalom, createSlalomLocalState());
 });
 
 test("a document from when coupons paid once reads back, and BK99 pays", () => {

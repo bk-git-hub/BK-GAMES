@@ -26,6 +26,11 @@ import {
   type RacingLocalState,
 } from "./racing-local.js";
 import {
+  createSlalomLocalState,
+  parseSlalomLocalState,
+  type SlalomLocalState,
+} from "./slalom-local.js";
+import {
   createUndergroundLocalState,
   parseUndergroundLocalState,
   type UndergroundLocalState,
@@ -34,8 +39,8 @@ import {
 // Everything BK Games keeps on one device, in one document: the points and
 // daily reward every game shares, BK Derby's race history, horse records and
 // bought picks, the blackjack and baccarat tables, the BK Underground league,
-// and BK BMX's races. One document means one write per change, so a bet and
-// the points it spends can never be saved apart.
+// and BK BMX's and BK Slalom's races. One document means one write per
+// change, so a bet and the points it spends can never be saved apart.
 
 export const DEVICE_LOCAL_STATE_VERSION = 1;
 
@@ -67,6 +72,7 @@ export type DeviceLocalState = {
   baccarat: BaccaratLocalState;
   underground: UndergroundLocalState;
   bmx: BmxLocalState;
+  slalom: SlalomLocalState;
 };
 
 export type DeviceLocalDailyReward = RacingLocalDailyReward;
@@ -96,6 +102,7 @@ export function migrateRacingLocalState(
     baccarat: createBaccaratLocalState(),
     underground: createUndergroundLocalState(),
     bmx: createBmxLocalState(),
+    slalom: createSlalomLocalState(),
   };
 }
 
@@ -199,9 +206,9 @@ export function redeemDeviceLocalCoupon(
 // Reads a stored document back. Returns null only when the wallet itself is
 // unreadable; a damaged race history, table or league starts over on its
 // own, so the points survive it. A document from before BK Underground gets
-// a new league, and one from before BK BMX a new race history. The
-// redeemedCoupons list from when coupons paid once per device is left
-// behind.
+// a new league, and one from before BK BMX or BK Slalom a new race history
+// for that game. The redeemedCoupons list from when coupons paid once per
+// device is left behind.
 export function parseDeviceLocalState(value: unknown): DeviceLocalState | null {
   if (!isRecord(value) || value.version !== DEVICE_LOCAL_STATE_VERSION) {
     return null;
@@ -236,6 +243,7 @@ export function parseDeviceLocalState(value: unknown): DeviceLocalState | null {
       parseUndergroundLocalState(value.underground) ??
       createUndergroundLocalState(),
     bmx: parseBmxLocalState(value.bmx) ?? createBmxLocalState(),
+    slalom: parseSlalomLocalState(value.slalom) ?? createSlalomLocalState(),
   };
 }
 

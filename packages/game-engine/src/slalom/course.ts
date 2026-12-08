@@ -21,9 +21,13 @@ export const SLALOM_TURN_AMP = 4;
 export const SLALOM_GATE_OFFSET = 3.5;
 // Length of the start ramp below the start gates; riders run straight on it.
 export const SLALOM_START_RAMP = 4.2;
+// A rider waiting in the start gate stands with the board's centre this far
+// behind the start line, on the start deck.
+export const SLALOM_START_Y = -0.9;
 // The time gap between the riders is shown as they pass these gates.
 export const SLALOM_SPLIT_GATES: readonly number[] = [5, 10, 15];
-// The roll (a low bump) in the middle section.
+// The roll (a low bump) in the middle section: its crest stands at y and it
+// runs length / 2 either side.
 export const slalomRolls: readonly { y: number; length: number }[] = [
   { y: 190, length: 18 },
 ];

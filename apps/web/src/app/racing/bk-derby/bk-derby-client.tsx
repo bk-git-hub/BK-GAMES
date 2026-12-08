@@ -1113,6 +1113,27 @@ export function BkDerbyClient() {
     );
   };
 
+  // On a phone the track sits above the ticket window: once a race is set to
+  // go, bring the track into view so its countdown and start can be seen.
+  const revealTrack = () => {
+    const track = trackRef.current;
+
+    if (!track) {
+      return;
+    }
+
+    const box = track.getBoundingClientRect();
+
+    if (box.top < 0 || box.bottom > window.innerHeight) {
+      track.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
+    }
+  };
+
   const handleStartRace = async () => {
     if (startValidationReason) {
       return;
@@ -1129,6 +1150,7 @@ export function BkDerbyClient() {
 
       if (outcome.ok) {
         setBetFeedback(null);
+        revealTrack();
       } else {
         showFeedback({
           detail: outcome.message,
@@ -1173,6 +1195,7 @@ export function BkDerbyClient() {
     setSlip([]);
     setSelectedBetNumbers([]);
     setBetFeedback(null);
+    revealTrack();
   };
 
   return (

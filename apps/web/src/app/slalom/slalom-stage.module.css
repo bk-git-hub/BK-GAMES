@@ -695,11 +695,15 @@
 }
 
 .boardBet {
-  margin: 6px 0 0;
   padding-top: 8px;
   border-top: 1px solid rgb(255 255 255 / 12%);
   font-size: 13px;
   font-weight: 700;
+}
+
+/* A <p>: .board outranks the page's margin reset for p, which comes later. */
+.board .boardBet {
+  margin: 6px 0 0;
 }
 
 .boardBet.win {
@@ -774,10 +778,14 @@
 }
 
 .photoFoot {
-  margin: 8px 0 0;
   color: #e7ecf5;
   font: 700 13px/1.35 var(--ui);
   text-align: center;
+}
+
+/* A <p>: .photo outranks the page's margin reset for p, which comes later. */
+.photo .photoFoot {
+  margin: 8px 0 0;
 }
 
 .photoWinner {

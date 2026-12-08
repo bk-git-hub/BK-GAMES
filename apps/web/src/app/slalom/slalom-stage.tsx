@@ -154,7 +154,8 @@ const raceCamera: SlalomCamera = { anchor: RACE_ANCHOR };
 // is up, to keep the riders past the line in the upper part of the view,
 // clear of the board.
 const BOARD_KEEP = 0.4;
-// The photo-finish panel goes as the result board comes up, over this long.
+// The photo-finish panel fades over this long, gone as the result board
+// comes up (the photoOut animation in the style sheet).
 const REVIEW_LEAVE = 0.3;
 // The trail behind a rider: as far back as this (m), at most 10 s of it.
 const TRAIL_BACK = 19;
@@ -333,7 +334,7 @@ type Hud = {
   rate: number | null;
   callouts: HudCallout[];
   // The photo-finish panel: stepping through the frames, on the decisive
-  // frame, the result in, then going as the result board comes up.
+  // frame, the result in, then going before the result board comes up.
   review: ReviewStage | null;
   board: boolean;
   lanes: boolean;
@@ -381,7 +382,10 @@ function getActiveCallouts(info: RunInfo, wall: number): ActiveCallout[] {
 
 // The photo-finish panel's stage at `wall`, or null when it is not up. A run
 // skipped to its end never shows it; `still` (reduced motion) shows the
-// decisive frame without stepping.
+// decisive frame without stepping. Once the result is in, the panel has gone
+// by the time the result board comes up, so the two never overlap: it fades
+// over REVIEW_LEAVE before then, or with reduced motion goes as the board
+// comes up.
 function getReviewStage(
   run: SlalomRun,
   info: RunInfo,
@@ -397,12 +401,11 @@ function getReviewStage(
   }
 
   const since = wall - plan.decidedWall;
+  const board = slalomPlaybackRules.resultBoard;
 
-  if (since < slalomPlaybackRules.resultBoard) return "verdict";
+  if (since < board - (still ? 0 : REVIEW_LEAVE)) return "verdict";
 
-  return since < slalomPlaybackRules.resultBoard + REVIEW_LEAVE
-    ? "leaving"
-    : null;
+  return since < board ? "leaving" : null;
 }
 
 function getHud(
@@ -436,13 +439,15 @@ function getHud(
     flag: callout.flag,
   }));
 
-  // Over the riders from the photo-finish slow motion; a review's panel
-  // takes over from it.
+  // Over the riders from the photo-finish slow motion of a race that goes to
+  // the review, until the review's panel takes over. A close finish short of
+  // the review gets the slow motion with its rate tag, never a promise of a
+  // photo it will not show.
   if (
-    info.race.photoT !== null &&
+    info.plan.reviewWall !== null &&
     info.plan.photoWall !== null &&
     scene.wall >= info.plan.photoWall &&
-    (info.plan.reviewWall === null || scene.wall < info.plan.reviewWall)
+    scene.wall < info.plan.reviewWall
   ) {
     callouts.push({
       key: "photo",
@@ -972,11 +977,16 @@ export function SlalomStage(props: SlalomStageProps) {
           redTime,
           blueTime,
           // thousandths only once both are in, so a running clock never
-          // flickers into them
+          // flickers into them; after a photo-finish review, as the photo
+          // read them
           digits:
             redTime === current.race.riders.RED.time &&
             blueTime === current.race.riders.BLUE.time
-              ? getSlalomTimeDigits(redTime, blueTime)
+              ? getSlalomTimeDigits(
+                  redTime,
+                  blueTime,
+                  current.plan.reviewWall !== null,
+                )
               : 2,
           winner: scene.decided ? current.race.winner : null,
         };
@@ -1290,8 +1300,9 @@ function PhotoReview({
 }
 
 // The result board, up 0.5 s after the result is in on screen: both times
-// and the gap (or DSQ and DNF), the photo-finish badge, and how the pick
-// did.
+// and the gap (or DSQ and DNF), and how the pick did. A race that went to
+// the photo-finish review carries its badge and reads to 1/1000 s, as the
+// photo did.
 function ResultBoard({ run }: { run: SlalomRun }) {
   const { race } = run;
   const winner = race.winner;
@@ -1299,7 +1310,8 @@ function ResultBoard({ run }: { run: SlalomRun }) {
   const won = race.riders[winner];
   const lost = race.riders[loser];
   const missed = getSlalomMissedGates(race);
-  const digits = getSlalomTimeDigits(won.time, lost.time);
+  const photoReview = run.plan.reviewWall !== null;
+  const digits = getSlalomTimeDigits(won.time, lost.time, photoReview);
   const outOf = (side: SlalomSide) =>
     race.riders[side].status === "dsq" ? "DSQ" : "DNF";
   const gateOf = (side: SlalomSide) =>
@@ -1369,7 +1381,7 @@ function ResultBoard({ run }: { run: SlalomRun }) {
     <div className={styles.board}>
       <div className={styles.boardHead}>
         <b>RACE {run.raceNo} RESULT</b>
-        {race.photoT !== null ? (
+        {photoReview ? (
           <span className={styles.boardBadge}>
             <i className={`${styles.ico} ${styles.icoCamera}`} />
             PHOTO FINISH

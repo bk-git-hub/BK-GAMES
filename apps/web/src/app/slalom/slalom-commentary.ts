@@ -48,9 +48,18 @@ export function formatSlalomClock(seconds: number) {
 
 // Two times side by side read to hundredths, or to thousandths when the
 // hundredths alone would tie them: a dead heat to 1/1000 s reads as one too,
-// never as two equal hundredths.
-export function getSlalomTimeDigits(a: number | null, b: number | null): 2 | 3 {
-  return a !== null && b !== null && truncate(a, 2) === truncate(b, 2)
+// never as two equal hundredths. A race that goes to the photo-finish review
+// (`photoReview`, the plan's reviewWall set) reads to thousandths throughout,
+// so the boards, the 중계 and the card give the times and the gap the photo
+// gave.
+export function getSlalomTimeDigits(
+  a: number | null,
+  b: number | null,
+  photoReview = false,
+): 2 | 3 {
+  return a !== null &&
+    b !== null &&
+    (photoReview || truncate(a, 2) === truncate(b, 2))
     ? 3
     : 2;
 }
@@ -87,9 +96,10 @@ export type SlalomOutcome = {
   gates: Record<SlalomSide, number>;
 };
 
-// How the race was won, in a few words: "0.03초 차", "블루 실격", "블루
-// 미완주", or "두 선수 모두 완주 못 함".
-export function describeSlalomWin(outcome: SlalomOutcome) {
+// How the race was won, in a few words: "0.13초 차", "0.016초 차" after a
+// photo-finish review (`photoReview`), "블루 실격", "블루 미완주", or "두
+// 선수 모두 완주 못 함".
+export function describeSlalomWin(outcome: SlalomOutcome, photoReview = false) {
   const loser = getOtherSlalomSide(outcome.winner);
   const won = outcome.times[outcome.winner];
   const lost = outcome.times[loser];
@@ -98,7 +108,7 @@ export function describeSlalomWin(outcome: SlalomOutcome) {
   // A dead heat to 1/1000 s goes to one of them by the rules.
   if (lost === won) return "1/1000초까지 같은 기록";
   if (lost !== null) {
-    return `${formatSlalomGapBetween(won, lost, getSlalomTimeDigits(won, lost))}초 차`;
+    return `${formatSlalomGapBetween(won, lost, getSlalomTimeDigits(won, lost, photoReview))}초 차`;
   }
   if (outcome.decidedBy === "dsq") return `${name(loser)} 실격`;
   if (outcome.decidedBy === "dnf") return `${name(loser)} 미완주`;
@@ -106,9 +116,13 @@ export function describeSlalomWin(outcome: SlalomOutcome) {
   return `${name(loser)} 완주 못 함`;
 }
 
-// How the backed side lost: "블루가 0.21초 먼저 들어왔어요", "레드가
-// 실격됐어요".
-export function describeSlalomLoss(outcome: SlalomOutcome, pick: SlalomSide) {
+// How the backed side lost: "블루가 0.21초 먼저 들어왔어요" (to 1/1000 s
+// after a photo-finish review, `photoReview`), "레드가 실격됐어요".
+export function describeSlalomLoss(
+  outcome: SlalomOutcome,
+  pick: SlalomSide,
+  photoReview = false,
+) {
   const won = outcome.times[outcome.winner];
   const lost = outcome.times[pick];
 
@@ -116,7 +130,7 @@ export function describeSlalomLoss(outcome: SlalomOutcome, pick: SlalomSide) {
     return `1/1000초까지 같은 기록이었지만 ${name(outcome.winner)}가 이겼어요`;
   }
   if (won !== null && lost !== null) {
-    return `${name(outcome.winner)}가 ${formatSlalomGapBetween(won, lost, getSlalomTimeDigits(won, lost))}초 먼저 들어왔어요`;
+    return `${name(outcome.winner)}가 ${formatSlalomGapBetween(won, lost, getSlalomTimeDigits(won, lost, photoReview))}초 먼저 들어왔어요`;
   }
   if (won === null) {
     // Both out: more gates passed wins, then the earlier through the last.
@@ -146,7 +160,14 @@ export type SlalomFeedItem = {
 // A start at least this quick is called a fast start.
 export const SLALOM_FAST_START = 0.1;
 
-function describeFinish(race: SlalomRace, event: SlalomRaceEvent): string {
+// A finish line: for a race under the photo-finish review (`photoReview`)
+// the times and the gap read to 1/1000 s and the winner's line says the
+// photo decided it.
+function describeFinish(
+  race: SlalomRace,
+  event: SlalomRaceEvent,
+  photoReview: boolean,
+): string {
   const side = event.side;
   const other = getOtherSlalomSide(side);
   const me = race.riders[side];
@@ -175,10 +196,10 @@ function describeFinish(race: SlalomRace, event: SlalomRaceEvent): string {
     const gap = formatSlalomGapBetween(
       time,
       them.time,
-      getSlalomTimeDigits(time, them.time),
+      getSlalomTimeDigits(time, them.time, photoReview),
     );
 
-    return race.photoT !== null
+    return photoReview
       ? `결승! 사진 판정 끝에 ${name(side)}가 ${gap}초 차로 이겼어요`
       : `결승! ${name(side)}가 ${gap}초 차로 이겼어요`;
   }
@@ -189,7 +210,7 @@ function describeFinish(race: SlalomRace, event: SlalomRaceEvent): string {
     return `${name(side)} 결승 · ${formatSlalomTime(time)}초`;
   }
 
-  const digits = getSlalomTimeDigits(best, time);
+  const digits = getSlalomTimeDigits(best, time, photoReview);
 
   return `${name(side)} 결승 · ${formatSlalomTime(time, digits)}초 (+${formatSlalomGapBetween(best, time, digits)})`;
 }
@@ -197,6 +218,7 @@ function describeFinish(race: SlalomRace, event: SlalomRaceEvent): string {
 function describe(
   race: SlalomRace,
   event: SlalomRaceEvent,
+  photoReview: boolean,
 ): { text: string; tone: SlalomTone } | null {
   const n = name(event.side);
   const gate = event.gate ?? 0;
@@ -264,16 +286,21 @@ function describe(
       return { text: `${n}, 일어나지 못해요. 미완주(DNF)`, tone: "alert" };
     case "finish":
       return {
-        text: describeFinish(race, event),
+        text: describeFinish(race, event, photoReview),
         tone: event.side === race.winner ? "fin" : "plain",
       };
     default:
-      // photoFinish: told in the winner's finish line.
+      // photoFinish: a race that goes to the photo-finish review says so in
+      // the winner's finish line; a close finish short of it has no line.
       return null;
   }
 }
 
 export type SlalomFeedOptions = {
+  // The race goes to the photo-finish review (the plan's reviewWall set):
+  // its finish lines read to 1/1000 s, as the photo did, and the winner's
+  // says the photo decided it.
+  photoReview?: boolean;
   // Leave both finish lines out: a photo-finish review holds them back
   // until its result is in.
   holdFinishes?: boolean;
@@ -293,7 +320,7 @@ export function buildSlalomFeed(
     if (event.t > t) break;
     if (options.holdFinishes && event.type === "finish") continue;
 
-    const line = describe(race, event);
+    const line = describe(race, event, options.photoReview ?? false);
 
     if (line) {
       items.push({ key: String(index), t: event.t, side: event.side, ...line });
@@ -334,8 +361,8 @@ export type SlalomCallout = {
 
 // Every callout of the race, in time order: a fast start, an edge catch, a
 // fall, a disqualification, a rider staying down. A lead change has none,
-// like its line in the 중계 list. The photo finish has its own, over both
-// riders.
+// like its line in the 중계 list. A race that goes to the photo-finish
+// review has its own, over both riders (see the stage).
 export function getSlalomCallouts(race: SlalomRace): SlalomCallout[] {
   const callouts: SlalomCallout[] = [];
 

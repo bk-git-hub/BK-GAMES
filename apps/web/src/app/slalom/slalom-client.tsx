@@ -13,6 +13,7 @@ import {
   type SlalomLocalRaceRecord,
   type SlalomLocalRecent,
   type SlalomLocalReplay,
+  type SlalomPlaybackPlan,
   type SlalomSide,
 } from "@bk-games/shared/src/slalom-local";
 
@@ -93,6 +94,40 @@ function getReplay(record: SlalomLocalLiveRace | SlalomLocalRaceRecord) {
   return replayCache.get(key) ?? null;
 }
 
+// The plans of stored races that play without their photo-finish review.
+const storedPlans = new WeakMap<SlalomPlaybackPlan, SlalomPlaybackPlan>();
+
+// The plan a stored race plays on as it runs. Its result is in when the
+// device says (finishedAt), which for a race stored before the photo-finish
+// review existed is as the winner crosses the line, before the review would
+// even begin. Such a race plays without the review, so the screen shows its
+// result as the device does, not seconds after the strip and the balance.
+function getStoredPlan(
+  plan: SlalomPlaybackPlan,
+  record: SlalomLocalLiveRace | SlalomLocalRaceRecord,
+): SlalomPlaybackPlan {
+  if (plan.reviewWall === null) return plan;
+
+  const storedMs = Date.parse(record.finishedAt) - Date.parse(record.startedAt);
+
+  if (!(storedMs < plan.reviewWall * 1000)) return plan;
+
+  let stored = storedPlans.get(plan);
+
+  if (!stored) {
+    stored = {
+      ...plan,
+      reviewWall: null,
+      // Half a millisecond short, so the reveal, rounded up to the
+      // millisecond (getSlalomRunRevealMs), is the stored one.
+      decidedWall: (storedMs - 0.5) / 1000,
+    };
+    storedPlans.set(plan, stored);
+  }
+
+  return stored;
+}
+
 function getRunPhase(run: SlalomRun, nowMs: number): Exclude<Phase, "idle"> {
   if (run.skipped) return "result";
   if (nowMs < run.goMs) return "signal";
@@ -150,7 +185,8 @@ export function SlalomClient() {
     record && playback
       ? {
           race: playback.race,
-          plan: playback.plan,
+          // A replay runs on the screen's own clock, review and all.
+          plan: replayRun ? playback.plan : getStoredPlan(playback.plan, record),
           raceNo: record.raceNo,
           pick: record.pick,
           amount: Number(record.bet?.amount ?? 0),
@@ -192,11 +228,15 @@ export function SlalomClient() {
       : "idle";
   const isRacing = phase === "signal" || phase === "race";
   const shownT = run && phase !== "signal" ? getSlalomRunTime(run, nowMs) : 0;
-  // A photo-finish review keeps both finish lines back until its result.
+  // A race that goes to the photo-finish review reads to 1/1000 s once its
+  // result is in, as the photo did, and the review keeps both finish lines
+  // back until then.
+  const photoReview = run !== null && run.plan.reviewWall !== null;
   const feed =
     run && (phase === "race" || phase === "result")
       ? buildSlalomFeed(run.race, shownT, {
-          holdFinishes: run.plan.reviewWall !== null && phase !== "result",
+          photoReview,
+          holdFinishes: photoReview && phase !== "result",
         })
       : [];
   const isRewardClaimed = dailyReward.reward?.claimedToday ?? false;
@@ -451,6 +491,7 @@ export function SlalomClient() {
               error={game.error ?? notice}
               finished={showsResult ? finished : null}
               isReplay={isReplay}
+              photoReview={photoReview}
               pick={shownPick}
               stake={shownStake}
             />
@@ -522,6 +563,7 @@ function SlipLine({
   error,
   finished,
   isReplay,
+  photoReview,
   pick,
   stake,
 }: {
@@ -529,6 +571,8 @@ function SlipLine({
   // The race whose result the card shows.
   finished: SlalomLocalRaceRecord | null;
   isReplay: boolean;
+  // That race went to the photo-finish review: its gap reads to 1/1000 s.
+  photoReview: boolean;
   pick: SlalomSide | null;
   stake: Stake;
 }) {
@@ -554,7 +598,7 @@ function SlipLine({
 
     if (backed === null) {
       title = `${slalomSideNames[result.winner]} 우승`;
-      sub = `관전 · ${describeSlalomWin(result)}`;
+      sub = `관전 · ${describeSlalomWin(result, photoReview)}`;
       tone = styles.bannerPlain;
     } else if (amount !== null) {
       const payout = finished.bet?.payout ?? payoutFor(amount);
@@ -570,14 +614,14 @@ function SlipLine({
         </>
       );
       sub = won
-        ? `받은 포인트 ${formatSlalomPoints(payout)}P · ${describeSlalomWin(result)}`
-        : describeSlalomLoss(result, backed);
+        ? `받은 포인트 ${formatSlalomPoints(payout)}P · ${describeSlalomWin(result, photoReview)}`
+        : describeSlalomLoss(result, backed, photoReview);
       tone = won ? styles.bannerWin : styles.bannerLose;
     } else {
       title = won ? "적중!" : "아쉽네요";
       sub = won
         ? "구경만 · 포인트는 그대로예요"
-        : `구경만 · ${describeSlalomLoss(result, backed)}`;
+        : `구경만 · ${describeSlalomLoss(result, backed, photoReview)}`;
       tone = won ? styles.bannerWin : styles.bannerLose;
     }
 

@@ -473,3 +473,4 @@ Still worth improving:
 - Admin UI polish
 - More deterministic end-to-end scenario tests
 - Resuming a card-table replay after a reload mid-round, which now shows the finished table
+- Hiding a BK BMX or BK Slalom payout that is still on screen everywhere: only the game's own page leaves it out of the balance, so the lobby and the other games show the settled shared balance mid-race

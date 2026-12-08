@@ -451,6 +451,29 @@ test("the recent strip shows the latest 20 results and the side on a run", () =>
   assert.deepEqual(after.streak, { side: "BLUE", count: 1 });
 });
 
+test("the strip keeps every race whose result was in when the clock goes back", () => {
+  const { current } = raceAll([
+    seedWonBy("RED"),
+    seedWonBy("RED", 1),
+    seedWonBy("BLUE"),
+  ]);
+  // The device clock goes back into race 1. The latest race is on screen
+  // again, but races 1 and 2 had their results in before the next one could
+  // start: the strip and the run keep them, as lastRace does.
+  const view = getSlalomLocalView(current, nowMs + 10_000);
+
+  assert.equal(view.liveRace?.raceNo, 3);
+  assert.equal(view.lastRace?.raceNo, 2);
+  assert.deepEqual(view.recent, {
+    races: [
+      { raceNo: 1, winner: "RED" },
+      { raceNo: 2, winner: "RED" },
+    ],
+    counts: { RED: 2, BLUE: 0 },
+    streak: { side: "RED", count: 2 },
+  });
+});
+
 test("a run counts only within the 30 stored races", () => {
   const red = Array.from({ length: 33 }, (_, index) => seedWonBy("RED", index));
   const { current, at } = raceAll(red);

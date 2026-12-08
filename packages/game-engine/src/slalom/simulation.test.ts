@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { slalomSides, type SlalomSide } from "./course";
+import { SLALOM_FENCE_X, slalomSides, type SlalomSide } from "./course";
 import { getSlalomPracticeSeed } from "./odds";
 import { createSlalomSeedFromKey } from "./random";
 import {
@@ -252,6 +252,28 @@ describe("BK Slalom race simulation", () => {
     const mid = Math.floor(race.steps / 2) * 2 * SLALOM_FRAME_FIELDS;
     expect(race.frames![mid]).toBeLessThan(0);
     expect(race.frames![mid + SLALOM_FRAME_FIELDS]).toBeGreaterThan(0);
+  });
+
+  it("keeps both riders inside the fences, however wide they are thrown", () => {
+    let widest = 0;
+    let wide = 0;
+
+    for (let index = 0; index < 400; index += 1) {
+      const seed = getSlalomPracticeSeed(index);
+      const frames = runSlalomRace(seed, { record: true }).frames!;
+
+      for (let at = 0; at < frames.length; at += SLALOM_FRAME_FIELDS) {
+        const out = Math.abs(frames[at]);
+
+        if (out > 10.5) wide += 1;
+        if (out > widest) widest = out;
+      }
+    }
+
+    // Edge catches and late lines at the fence-side gates do get near the
+    // B-net, but a rider's centre stays 0.2 m or more inside it.
+    expect(wide).toBeGreaterThan(0);
+    expect(widest).toBeLessThanOrEqual(SLALOM_FENCE_X - 0.2);
   });
 
   it("takes only 64 lowercase hex characters as a seed", () => {

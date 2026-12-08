@@ -1,4 +1,5 @@
 import {
+  SLALOM_FENCE_X,
   SLALOM_FINISH_Y as FINISH,
   SLALOM_GATE_COUNT as GATES,
   SLALOM_GATE_SPACING,
@@ -151,7 +152,8 @@ const LEAD_HOLD = 1;
 
 // The recorded frames hold these numbers per rider per step:
 //
-//   0 x        across the slope (m): RED's lane centre is -6, BLUE's +6
+//   0 x        across the slope (m): RED's lane centre is -6, BLUE's +6;
+//              always 0.25 m or more inside the fences
 //   1 y        down the fall line (m): start line 0, finish line 420
 //   2 heading  direction of travel against the fall line (rad), + towards +X
 //   3 turn     which way the line bends: 1 towards +X, -1 towards -X
@@ -1160,6 +1162,21 @@ function lineX(r: Rider, y: number) {
   return getSlalomIdealLine("RED", y).x + markOffset(r, y);
 }
 
+// The B-net fences stand at X = ±SLALOM_FENCE_X. A rider thrown wide (an
+// edge catch or a late line at a fence-side gate, a slide after a fall)
+// eases in towards the net past FENCE_KNEE and never gets nearer to it than
+// 0.25 m. The clean line swings 10 m out at most and is never touched.
+const FENCE_KNEE = SLALOM_FENCE_X - 0.55;
+const FENCE_SOFT = 0.3;
+
+// A position across the slope in RED's frame, whose fence is on the -X
+// side, held inside the fence.
+function insideFence(x: number) {
+  const over = -x - FENCE_KNEE;
+
+  return over > 0 ? -FENCE_KNEE - FENCE_SOFT * Math.tanh(over / FENCE_SOFT) : x;
+}
+
 // The replay's look of the rider: where they are across the slope, how they
 // stand and what the snow does. The race never reads any of it.
 function visual(r: Rider, t: number) {
@@ -1240,7 +1257,7 @@ function visual(r: Rider, t: number) {
         stateT = clamp(since / 2.5, 0, 1);
       }
 
-      V.x = x;
+      V.x = insideFence(x);
       V.heading = heading;
       V.turn = line.turn;
       V.lean = lean;
@@ -1262,7 +1279,9 @@ function visual(r: Rider, t: number) {
         V.drift = clamp(V.drift, -2.4, 2.4);
       }
 
-      V.x = getSlalomIdealLine("RED", y).x + markOffset(r, y) + V.drift;
+      V.x = insideFence(
+        getSlalomIdealLine("RED", y).x + markOffset(r, y) + V.drift,
+      );
 
       if (r.mode === FALL) {
         if (entered) V.upHeading = V.heading;

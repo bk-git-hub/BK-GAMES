@@ -291,12 +291,17 @@ export function getSlalomLocalView(
 }
 
 // The recent-results strip at `nowMs`, from the stored races whose result is
-// in.
+// in. Only the latest race can still be on screen: a race starts only once
+// the one before it has its result in, so the rest stay in even if the
+// device clock goes back.
 export function getSlalomLocalRecent(
   state: SlalomLocalState,
   nowMs: number,
 ): SlalomLocalRecent {
-  const revealed = state.races.filter((race) => !isOnScreen(race, nowMs));
+  const stored = state.races;
+  const onScreen = stored[stored.length - 1];
+  const revealed =
+    onScreen && isOnScreen(onScreen, nowMs) ? stored.slice(0, -1) : stored;
   const races = revealed
     .slice(-slalomLocalRules.recentRaces)
     .map((race) => ({ raceNo: race.raceNo, winner: race.result.winner }));

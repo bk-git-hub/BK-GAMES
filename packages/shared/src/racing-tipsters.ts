@@ -23,9 +23,9 @@ import type { RacingBetType } from "./socket-events.js";
 // the card, which is also their pick for second and third.
 //
 // - The All-in Gentleman, the dearest, reads each horse's day and form in the
-//   paddock, which nobody else can see. His first pick wins about 60% of
-//   races and finishes in the first two (a place ticket) about 75% of the
-//   time.
+//   paddock, which nobody else can see. His first pick wins about 49% of
+//   races and finishes in the first two (a place ticket) about 68% of the
+//   time, still clearly ahead of the manager.
 // - Excel Manager Oh reads the records by distance: about 40% and 58%, where
 //   the crowd's favorite manages 27% and 49%.
 // - The Racetrack Regular, the cheapest, picks what he dreamt: about 20% and
@@ -94,8 +94,8 @@ export const RACING_TIPSTERS: readonly RacingTipster[] = [
     id: "granny",
     name: "올인 신사",
     price: "3000",
-    winRate: 60,
-    placeRate: 75,
+    winRate: 49,
+    placeRate: 68,
     motto: "언제든 끊을 수 있습니다. 이번 경주만 보고요.",
     realName: "전재산",
     profile: "49세 · 남은 건 양복 한 벌",
@@ -191,7 +191,7 @@ const dreamLines = [
 const tipsterReads: Record<RacingTipsterId, TipsterRead> = {
   // Each horse's day and form: its true strength.
   granny: {
-    winnerInsight: 0.41,
+    winnerInsight: 0.25,
     read: ({ card }) =>
       card.entries
         .slice()

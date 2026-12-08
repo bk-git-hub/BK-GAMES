@@ -13,7 +13,7 @@ type Game = {
   // here and public/sw.js leaves it out of the offline cache.
   hidden?: boolean;
   href: string;
-  kind: "cards" | "derby" | "underground" | "bmx" | "baccarat";
+  kind: "cards" | "derby" | "underground" | "bmx" | "slalom" | "baccarat";
   name: string;
   status: string;
 };
@@ -40,6 +40,14 @@ const games: Game[] = [
     href: "/bmx",
     kind: "bmx",
     name: "BK BMX",
+    status: "New",
+  },
+  {
+    description:
+      "Two riders on red and blue courses, side by side. Back a side at ×1.97 — first across the line wins.",
+    href: "/slalom",
+    kind: "slalom",
+    name: "BK Slalom",
     status: "New",
   },
   {
@@ -185,6 +193,14 @@ function GameVisual({ game }: { game: Game }) {
     return (
       <div className="relative h-44 overflow-hidden rounded-2xl bg-[#8c4e78]">
         <BmxHelmetArt />
+      </div>
+    );
+  }
+
+  if (game.kind === "slalom") {
+    return (
+      <div className="relative h-44 overflow-hidden rounded-2xl bg-[#dcebfa]">
+        <SlalomSlopeArt />
       </div>
     );
   }
@@ -359,6 +375,584 @@ function BmxHelmetArt() {
         >
           99
         </text>
+      </g>
+    </svg>
+  );
+}
+
+// BK Slalom's card: a groomed slope under a winter sky, ringed by snowy
+// pines, with two riders carving side by side down the red and blue courses
+// through their gates.
+function SlalomSlopeArt() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="absolute inset-0 size-full"
+      preserveAspectRatio="xMidYMid slice"
+      viewBox="0 0 400 176"
+    >
+      <defs>
+        <linearGradient id="slalom-card-sky" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="#86b6ea" />
+          <stop offset="1" stopColor="#dcebfa" />
+        </linearGradient>
+        <linearGradient id="slalom-card-snow" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="#eef4fb" />
+          <stop offset=".45" stopColor="#ffffff" />
+          <stop offset="1" stopColor="#f3f7fc" />
+        </linearGradient>
+        <radialGradient cx=".5" cy=".5" id="slalom-card-sun" r=".5">
+          <stop offset="0" stopColor="#fffef6" />
+          <stop offset=".45" stopColor="#fff9e4" stopOpacity=".9" />
+          <stop offset="1" stopColor="#fff9e4" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect fill="url(#slalom-card-sky)" height="176" width="400" />
+      <circle cx="338" cy="24" fill="url(#slalom-card-sun)" r="22" />
+      <circle cx="338" cy="24" fill="#fffef8" r="8.5" />
+      <path
+        d="M0 50L26 38L48 44L82 18L104 33L126 26L156 42L190 22L214 35L238 28L266 44L300 12L326 33L350 27L376 39L400 31V76H0Z"
+        fill="#a5bfe4"
+      />
+      <path
+        d="M74 25L82 18L92 27L86 26L82 30L78 26Z M183 28L190 22L198 29L193 28L190 31L186 28Z M290 21L300 12L311 22L305 21L300 25L295 21Z"
+        fill="#fff"
+      />
+      <path
+        d="M0 62L34 48L62 56L102 41L138 56L172 47L202 58L236 45L270 58L310 43L346 56L374 49L400 55V82H0Z"
+        fill="#6b8fc6"
+      />
+      <path
+        d="M94 46L102 41L111 48L106 47L102 50L98 47Z M228 50L236 45L244 51L239 50L236 53L232 50Z M302 48L310 43L319 49L314 48L310 51L306 48Z"
+        fill="#eef4fb"
+      />
+      <path
+        d="M0 70C110 58 290 58 400 70V176H0Z"
+        fill="url(#slalom-card-snow)"
+      />
+      <path d="M0 158C110 148 290 148 400 158V176H0Z" fill="#e4edf9" />
+      <g fill="#dde7f4">
+        <ellipse cx="47.5" cy="90" rx="6.8" ry="1.5" />
+        <ellipse cx="59.2" cy="86" rx="5.4" ry="1.2" />
+        <ellipse cx="35.3" cy="94" rx="5.8" ry="1.3" />
+        <ellipse cx="355.5" cy="90" rx="6.8" ry="1.5" />
+        <ellipse cx="343.2" cy="86" rx="5.4" ry="1.2" />
+        <ellipse cx="367.3" cy="94" rx="5.8" ry="1.3" />
+      </g>
+      <g fill="#24506b">
+        <path d="M46 71L49.5 77.8L47.9 77.5L50.9 83.5L49.1 83.2L51.9 88.1L46.9 88.1L46.9 90L45.1 90L45.1 88.1L40.1 88.1L42.9 83.2L41.1 83.5L44.1 77.5L42.5 77.8Z" />
+        <path d="M58 71L60.8 76.4L59.5 76.1L61.9 80.9L60.4 80.6L62.6 84.5L58.7 84.5L58.7 86L57.3 86L57.3 84.5L53.4 84.5L55.6 80.6L54.1 80.9L56.5 76.1L55.2 76.4Z" />
+        <path d="M34 78L37 83.8L35.6 83.4L38.2 88.6L36.6 88.2L39 92.4L34.8 92.4L34.8 94L33.2 94L33.2 92.4L29 92.4L31.4 88.2L29.8 88.6L32.4 83.4L31 83.8Z" />
+        <path d="M354 71L357.5 77.8L355.9 77.5L358.9 83.5L357.1 83.2L359.9 88.1L354.9 88.1L354.9 90L353.1 90L353.1 88.1L348.1 88.1L350.9 83.2L349.1 83.5L352.1 77.5L350.5 77.8Z" />
+        <path d="M342 71L344.8 76.4L343.5 76.1L345.9 80.9L344.4 80.6L346.6 84.5L342.7 84.5L342.7 86L341.3 86L341.3 84.5L337.4 84.5L339.6 80.6L338.1 80.9L340.5 76.1L339.2 76.4Z" />
+        <path d="M366 78L369 83.8L367.6 83.4L370.2 88.6L368.6 88.2L371 92.4L366.8 92.4L366.8 94L365.2 94L365.2 92.4L361 92.4L363.4 88.2L361.8 88.6L364.4 83.4L363 83.8Z" />
+      </g>
+      <g fill="#f4f8fd">
+        <path d="M46 71L47.6 74.2L46.6 73.7L46 74.6L45.3 73.7L44.4 74.2ZM46 77.8L48.4 79.5L46.8 79L46 79.9L45.1 79L43.6 79.5ZM46 83.2L49.2 84.7L47.1 84.1L46 85.1L44.7 84.1L42.8 84.7Z" />
+        <path d="M58 71L59.3 73.5L58.5 73.1L58 73.8L57.5 73.1L56.7 73.5ZM58 76.4L59.9 77.8L58.7 77.3L58 78L57.3 77.3L56.1 77.8ZM58 80.6L60.5 81.8L58.9 81.3L58 82.1L57 81.3L55.5 81.8Z" />
+        <path d="M34 78L35.4 80.7L34.5 80.2L34 81L33.4 80.2L32.6 80.7ZM34 83.8L36 85.2L34.7 84.7L34 85.5L33.2 84.7L32 85.2ZM34 88.2L36.7 89.5L34.9 89L34 89.8L32.9 89L31.3 89.5Z" />
+        <path d="M354 71L355.6 74.2L354.6 73.7L354 74.6L353.3 73.7L352.4 74.2ZM354 77.8L356.4 79.5L354.8 79L354 79.9L353.1 79L351.6 79.5ZM354 83.2L357.2 84.7L355.1 84.1L354 85.1L352.7 84.1L350.8 84.7Z" />
+        <path d="M342 71L343.3 73.5L342.5 73.1L342 73.8L341.5 73.1L340.7 73.5ZM342 76.4L343.9 77.8L342.7 77.3L342 78L341.3 77.3L340.1 77.8ZM342 80.6L344.5 81.8L342.9 81.3L342 82.1L341 81.3L339.5 81.8Z" />
+        <path d="M366 78L367.4 80.7L366.5 80.2L366 81L365.4 80.2L364.6 80.7ZM366 83.8L368 85.2L366.7 84.7L366 85.5L365.2 84.7L364 85.2ZM366 88.2L368.7 89.5L366.9 89L366 89.8L364.9 89L363.3 89.5Z" />
+      </g>
+      <g fill="none" stroke="#bccfea" strokeDasharray="3.5 3" strokeWidth="1.3">
+        <path d="M188.1 66.4L7 195.2" />
+        <path d="M211.9 66.4L393 195.2" />
+        <path d="M200 63V176" />
+      </g>
+      <g fill="none" strokeLinecap="round">
+        <path
+          d="M122.4 142.3 L124.4 141.7 L128.4 140.6 L133.8 139.1 L140.1 137.3 L147.1 135.4 L154.4 133.3 L161.5 131.1 L168.1 128.8 L173.5 126.5 L177.4 124.3 L179.4 122 L179.4 119.8 L177.8 117.6 L174.5 115.5 L169.9 113.5 L164.4 111.5 L158.6 109.5 L153.1 107.7 L148.6 105.9 L145.8 104.2 L145.2 102.6 L146.9 101 L149.9 99.5 L154 98.1 L159 96.7 L164.5 95.4 L170.3 94.1 L175.9 93 L181 91.8 L185.3 90.7 L188.3 89.7 L190 88.7 L190.3 87.7 L189.9 86.8 L188.8 85.9 L187.2 85.1 L185.1 84.3 L182.8 83.5 L180.5 82.8 L178.3 82.1 L176.3 81.4 L174.8 80.8 L173.9 80.2 L173.6 79.6 L174 79 L174.9 78.4 L176.2 77.9 L177.7 77.4 L179.4 76.9 L181.4 76.4 L183.4 76 L185.5 75.6 L187.5 75.1 L189.4 74.7 L191.2 74.3 L192.7 74 L193.8 73.6 L194.7 73.3 L195.2 72.9 L195.3 72.6 L195.2 72.3 L195 72 L194.6 71.7 L194.1 71.4 L193.5 71.1 L192.8 70.8 L192.1 70.6 L191.3 70.3 L190.5 70.1 L189.7 69.8 L189 69.6 L188.4 69.4 L187.9 69.2 L187.5 69 L187.2 68.8 L187.1 68.6 L187.2 68.4 L192.1 68.2 L192.2 68 L192.3 67.8"
+          stroke="#bfd1ea"
+          strokeWidth="1.8"
+        />
+        <path
+          d="M252.1 135.1 L250.4 134.7 L247.1 133.7 L242.9 132.5 L238.2 131 L233.4 129.3 L228.8 127.6 L224.9 125.7 L222 123.8 L220.6 121.9 L220.5 119.9 L221.9 118 L224.5 116 L228.4 114.1 L233.3 112.3 L238.6 110.5 L244 108.7 L248.8 107 L252.5 105.3 L254.6 103.7 L254.6 102.2 L252.6 100.7 L249.5 99.3 L245.5 97.9 L240.7 96.6 L235.3 95.4 L229.8 94.2 L224.3 93 L219.3 91.9 L215.1 90.8 L212 89.8 L210.2 88.8 L209.7 87.9 L210 87 L210.9 86.1 L212.4 85.3 L214.3 84.5 L216.4 83.8 L218.7 83 L221 82.3 L223 81.7 L224.7 81 L225.8 80.4 L226.4 79.8 L226.3 79.3 L225.5 78.7 L224.5 78.2 L223.1 77.7 L221.5 77.2 L219.7 76.7 L217.8 76.2 L215.7 75.8 L213.7 75.4 L211.7 75 L209.9 74.6 L208.3 74.2 L206.9 73.8 L205.9 73.5 L205.1 73.2 L204.8 72.8 L204.7 72.5 L204.8 72.2 L205.1 71.9 L205.5 71.6 L206 71.3 L206.6 71.1 L207.3 70.8 L208.1 70.5 L208.8 70.3 L209.6 70 L210.3 69.8 L211 69.6 L211.6 69.4 L212.1 69.2 L212.5 69 L212.8 68.8 L212.9 68.6 L212.8 68.4 L207.9 68.2 L207.8 68 L207.7 67.8"
+          stroke="#bfd1ea"
+          strokeWidth="1.8"
+        />
+      </g>
+      <g>
+        <ellipse
+          cx="189.5"
+          cy="68.4"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="1.4"
+          ry="0.3"
+        />
+        <path
+          d="M188.5 68.3V65.1M190.4 68.3V67.1"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M188.5 65.3L190.4 67.3L188.5 67.3Z" fill="#c8272e" />
+        <path d="M188.5 67.3L190.4 67.3" stroke="#8e1a20" strokeWidth="0.6" />
+      </g>
+      <g>
+        <ellipse
+          cx="210.5"
+          cy="68.4"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="1.4"
+          ry="0.3"
+        />
+        <path
+          d="M211.5 68.3V65.1M209.6 68.3V67.1"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M211.5 65.3L209.6 67.3L211.5 67.3Z" fill="#1f5fd1" />
+        <path d="M211.5 67.3L209.6 67.3" stroke="#123d8f" strokeWidth="0.6" />
+      </g>
+      <g>
+        <ellipse
+          cx="192.1"
+          cy="72.9"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="2.1"
+          ry="0.5"
+        />
+        <path
+          d="M193.5 72.8V68.3M190.8 72.8V71.1"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M193.5 68.5L190.8 71.4L193.5 71.4Z" fill="#c8272e" />
+        <path d="M193.5 71.4L190.8 71.4" stroke="#8e1a20" strokeWidth="0.6" />
+      </g>
+      <g>
+        <ellipse
+          cx="207.9"
+          cy="72.9"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="2.1"
+          ry="0.5"
+        />
+        <path
+          d="M206.5 72.8V68.3M209.3 72.8V71.1"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M206.5 68.5L209.3 71.4L206.5 71.4Z" fill="#1f5fd1" />
+        <path d="M206.5 71.4L209.3 71.4" stroke="#123d8f" strokeWidth="0.6" />
+      </g>
+      <g>
+        <ellipse
+          cx="178.4"
+          cy="79.3"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="2.9"
+          ry="0.7"
+        />
+        <path
+          d="M176.4 79.1V72.6M180.4 79.1V76.8"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M176.4 73L180.4 77.1L176.4 77.1Z" fill="#c8272e" />
+        <path d="M176.4 77.1L180.4 77.1" stroke="#8e1a20" strokeWidth="0.6" />
+      </g>
+      <g>
+        <ellipse
+          cx="221.6"
+          cy="79.3"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="2.9"
+          ry="0.7"
+        />
+        <path
+          d="M223.6 79.1V72.6M219.6 79.1V76.8"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M223.6 73L219.6 77.1L223.6 77.1Z" fill="#1f5fd1" />
+        <path d="M223.6 77.1L219.6 77.1" stroke="#123d8f" strokeWidth="0.6" />
+      </g>
+      <g>
+        <ellipse
+          cx="183.8"
+          cy="88.6"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="4.2"
+          ry="1"
+        />
+        <path
+          d="M186.7 88.3V79M181 88.3V84.9"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M186.7 79.5L181 85.4L186.7 85.4Z" fill="#c8272e" />
+        <path d="M186.7 85.4L181 85.4" stroke="#8e1a20" strokeWidth="0.6" />
+      </g>
+      <g>
+        <ellipse
+          cx="216.2"
+          cy="88.6"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="4.2"
+          ry="1"
+        />
+        <path
+          d="M213.3 88.3V79M219 88.3V84.9"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M213.3 79.5L219 85.4L213.3 85.4Z" fill="#1f5fd1" />
+        <path d="M213.3 85.4L219 85.4" stroke="#123d8f" strokeWidth="0.6" />
+      </g>
+      <g>
+        <ellipse
+          cx="155.2"
+          cy="102.1"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="6.1"
+          ry="1.5"
+        />
+        <path
+          d="M151.1 101.7V88.4M159.3 101.7V96.9"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M151.1 89.1L159.3 97.6L151.1 97.6Z" fill="#c8272e" />
+        <path d="M151.1 97.6L159.3 97.6" stroke="#8e1a20" strokeWidth="0.7" />
+      </g>
+      <g>
+        <ellipse
+          cx="244.8"
+          cy="102.1"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="6.1"
+          ry="1.5"
+        />
+        <path
+          d="M248.9 101.7V88.4M240.7 101.7V96.9"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="0.8"
+        />
+        <path d="M248.9 89.1L240.7 97.6L248.9 97.6Z" fill="#1f5fd1" />
+        <path d="M248.9 97.6L240.7 97.6" stroke="#123d8f" strokeWidth="0.7" />
+      </g>
+      <g>
+        <ellipse
+          cx="165.9"
+          cy="122.4"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="8.9"
+          ry="2.2"
+        />
+        <path
+          d="M171.9 121.8V102.3M160 121.8V114.8"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="1.2"
+        />
+        <path d="M171.9 103.4L160 115.8L171.9 115.8Z" fill="#c8272e" />
+        <path d="M171.9 115.8L160 115.8" stroke="#8e1a20" strokeWidth="1.1" />
+      </g>
+      <g>
+        <ellipse
+          cx="234.1"
+          cy="122.4"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="8.9"
+          ry="2.2"
+        />
+        <path
+          d="M228.1 121.8V102.3M240 121.8V114.8"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="1.2"
+        />
+        <path d="M228.1 103.4L240 115.8L228.1 115.8Z" fill="#1f5fd1" />
+        <path d="M228.1 115.8L240 115.8" stroke="#123d8f" strokeWidth="1.1" />
+      </g>
+      <g>
+        <ellipse
+          cx="90"
+          cy="166.4"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="15"
+          ry="3.6"
+        />
+        <path
+          d="M80 165.3V132.5M100 165.3V153.5"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="2"
+        />
+        <path d="M80 134.4L100 155.3L80 155.3Z" fill="#c8272e" />
+        <path d="M80 155.3L100 155.3" stroke="#8e1a20" strokeWidth="1.8" />
+      </g>
+      <g>
+        <ellipse
+          cx="310"
+          cy="166.4"
+          fill="#c9d9ee"
+          opacity=".8"
+          rx="15"
+          ry="3.6"
+        />
+        <path
+          d="M320 165.3V132.5M300 165.3V153.5"
+          stroke="#2c3a52"
+          strokeLinecap="round"
+          strokeWidth="2"
+        />
+        <path d="M320 134.4L300 155.3L320 155.3Z" fill="#1f5fd1" />
+        <path d="M320 155.3L300 155.3" stroke="#123d8f" strokeWidth="1.8" />
+      </g>
+      <g transform="translate(252.1 135.1) scale(-0.7 0.7)">
+        <ellipse cx="2" cy="2.5" fill="#bcd0ea" opacity=".75" rx="25" ry="5" />
+        <g fill="#c3d5ee">
+          <circle cx="15.6" cy="-1.1" r="6.1" />
+          <circle cx="21.6" cy="-6.1" r="5.5" />
+          <circle cx="27.6" cy="-1.6" r="4.9" />
+          <circle cx="25.6" cy="-12.1" r="4.5" />
+          <circle cx="32.6" cy="-7.1" r="4.1" />
+          <circle cx="36.6" cy="-14.1" r="3.5" />
+          <circle cx="30.6" cy="-19.1" r="3.3" />
+          <circle cx="39.6" cy="-2.1" r="3.1" />
+          <circle cx="20.6" cy="-16.1" r="3.7" />
+          <circle cx="42.6" cy="-10.1" r="2.7" />
+          <circle cx="35.6" cy="-23.1" r="2.5" />
+          <circle cx="45.6" cy="-17.1" r="2.2" />
+        </g>
+        <g fill="#fff">
+          <circle cx="15" cy="-2" r="5.2" />
+          <circle cx="21" cy="-7" r="4.6" />
+          <circle cx="27" cy="-2.5" r="4" />
+          <circle cx="25" cy="-13" r="3.6" />
+          <circle cx="32" cy="-8" r="3.2" />
+          <circle cx="36" cy="-15" r="2.6" />
+          <circle cx="30" cy="-20" r="2.4" />
+          <circle cx="39" cy="-3" r="2.2" />
+          <circle cx="20" cy="-17" r="2.8" />
+          <circle cx="42" cy="-11" r="1.8" />
+          <circle cx="35" cy="-24" r="1.6" />
+          <circle cx="45" cy="-18" r="1.3" />
+        </g>
+        <path
+          d="M8 -1 Q 26 -8 44 -26"
+          fill="none"
+          opacity=".95"
+          stroke="#dbe7f6"
+          strokeLinecap="round"
+          strokeWidth="7"
+        />
+        <g transform="rotate(-26)">
+          <rect
+            fill="#1d2433"
+            height="6.8"
+            rx="3.4"
+            transform="rotate(8)"
+            width="44"
+            x="-22"
+            y="-3.4"
+          />
+          <path
+            d="M-20.5 -2.6 L19.5 3.1"
+            stroke="#5f6f8c"
+            strokeLinecap="round"
+            strokeWidth="1.2"
+            transform="rotate(8)"
+          />
+          <path
+            d="M-9 -1.5 L-7.5 -13 L0 -21 M8 0.6 L8.5 -11.5 L0 -21"
+            fill="none"
+            stroke="#24304a"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="6.4"
+          />
+          <path
+            d="M0 -21 L-2.5 -35"
+            stroke="#1f5fd1"
+            strokeLinecap="round"
+            strokeWidth="10.5"
+          />
+          <path
+            d="M-1.2 -24 L-2.4 -31"
+            opacity=".55"
+            stroke="#123d8f"
+            strokeLinecap="round"
+            strokeWidth="3.2"
+          />
+          <path
+            d="M-3 -33 L-12.5 -25.5 L-19 -16.5"
+            fill="none"
+            stroke="#1f5fd1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="4.6"
+          />
+          <circle cx="-19.6" cy="-15.6" fill="#1d2433" r="2.6" />
+          <path
+            d="M-1.5 -33.5 L7.5 -31 L14.5 -33.5"
+            fill="none"
+            stroke="#1f5fd1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="4.6"
+          />
+          <circle cx="15.4" cy="-33.8" fill="#1d2433" r="2.6" />
+          <circle
+            cx="-3.6"
+            cy="-42.6"
+            fill="#fff"
+            r="6.2"
+            stroke="#1d2433"
+            strokeWidth="1.6"
+          />
+          <path
+            d="M-9.4 -42.2 Q-3.6 -39.4 2.2 -42.2 L2 -39.6 Q-3.6 -37 -9.2 -39.6Z"
+            fill="#1d2433"
+          />
+          <path
+            d="M-7 -40.6 Q-4.6 -39.6 -2.6 -40.4"
+            fill="none"
+            stroke="#f2c230"
+            strokeLinecap="round"
+            strokeWidth="1.3"
+          />
+        </g>
+      </g>
+      <g transform="translate(122.4 142.3) scale(0.8 0.8)">
+        <ellipse cx="2" cy="2.5" fill="#bcd0ea" opacity=".75" rx="25" ry="5" />
+        <g fill="#c3d5ee">
+          <circle cx="15.6" cy="-1.1" r="6.1" />
+          <circle cx="21.6" cy="-6.1" r="5.5" />
+          <circle cx="27.6" cy="-1.6" r="4.9" />
+          <circle cx="25.6" cy="-12.1" r="4.5" />
+          <circle cx="32.6" cy="-7.1" r="4.1" />
+          <circle cx="36.6" cy="-14.1" r="3.5" />
+          <circle cx="30.6" cy="-19.1" r="3.3" />
+          <circle cx="39.6" cy="-2.1" r="3.1" />
+          <circle cx="20.6" cy="-16.1" r="3.7" />
+          <circle cx="42.6" cy="-10.1" r="2.7" />
+          <circle cx="35.6" cy="-23.1" r="2.5" />
+          <circle cx="45.6" cy="-17.1" r="2.2" />
+        </g>
+        <g fill="#fff">
+          <circle cx="15" cy="-2" r="5.2" />
+          <circle cx="21" cy="-7" r="4.6" />
+          <circle cx="27" cy="-2.5" r="4" />
+          <circle cx="25" cy="-13" r="3.6" />
+          <circle cx="32" cy="-8" r="3.2" />
+          <circle cx="36" cy="-15" r="2.6" />
+          <circle cx="30" cy="-20" r="2.4" />
+          <circle cx="39" cy="-3" r="2.2" />
+          <circle cx="20" cy="-17" r="2.8" />
+          <circle cx="42" cy="-11" r="1.8" />
+          <circle cx="35" cy="-24" r="1.6" />
+          <circle cx="45" cy="-18" r="1.3" />
+        </g>
+        <path
+          d="M8 -1 Q 26 -8 44 -26"
+          fill="none"
+          opacity=".95"
+          stroke="#dbe7f6"
+          strokeLinecap="round"
+          strokeWidth="7"
+        />
+        <g transform="rotate(-26)">
+          <rect
+            fill="#1d2433"
+            height="6.8"
+            rx="3.4"
+            transform="rotate(8)"
+            width="44"
+            x="-22"
+            y="-3.4"
+          />
+          <path
+            d="M-20.5 -2.6 L19.5 3.1"
+            stroke="#5f6f8c"
+            strokeLinecap="round"
+            strokeWidth="1.2"
+            transform="rotate(8)"
+          />
+          <path
+            d="M-9 -1.5 L-7.5 -13 L0 -21 M8 0.6 L8.5 -11.5 L0 -21"
+            fill="none"
+            stroke="#24304a"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="6.4"
+          />
+          <path
+            d="M0 -21 L-2.5 -35"
+            stroke="#c8272e"
+            strokeLinecap="round"
+            strokeWidth="10.5"
+          />
+          <path
+            d="M-1.2 -24 L-2.4 -31"
+            opacity=".55"
+            stroke="#8e1a20"
+            strokeLinecap="round"
+            strokeWidth="3.2"
+          />
+          <path
+            d="M-3 -33 L-12.5 -25.5 L-19 -16.5"
+            fill="none"
+            stroke="#c8272e"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="4.6"
+          />
+          <circle cx="-19.6" cy="-15.6" fill="#1d2433" r="2.6" />
+          <path
+            d="M-1.5 -33.5 L7.5 -31 L14.5 -33.5"
+            fill="none"
+            stroke="#c8272e"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="4.6"
+          />
+          <circle cx="15.4" cy="-33.8" fill="#1d2433" r="2.6" />
+          <circle
+            cx="-3.6"
+            cy="-42.6"
+            fill="#fff"
+            r="6.2"
+            stroke="#1d2433"
+            strokeWidth="1.6"
+          />
+          <path
+            d="M-9.4 -42.2 Q-3.6 -39.4 2.2 -42.2 L2 -39.6 Q-3.6 -37 -9.2 -39.6Z"
+            fill="#1d2433"
+          />
+          <path
+            d="M-7 -40.6 Q-4.6 -39.6 -2.6 -40.4"
+            fill="none"
+            stroke="#f2c230"
+            strokeLinecap="round"
+            strokeWidth="1.3"
+          />
+        </g>
       </g>
     </svg>
   );

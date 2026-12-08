@@ -434,6 +434,23 @@ Lesson:
 
 - Slow motion and fast-forward move the moment the finish appears on screen, so the reveal time has to come from the same plan the screen plays, worked out once when the race starts. An odds table counted from simulation stays honest only while a test recounts it against the model.
 
+### BK Slalom Duels (2026-12-08)
+
+Problem:
+
+- The next game was to be a snowboard parallel giant slalom with no rider entries and fixed odds of x1.97 on both sides. With fixed odds a side is a free bet as soon as it wins more than 50.76% of races, and an imbalance that size comes from small details: who moves first in a step, who gets a tie, whether the two courses are truly identical, floating-point drift. BK Underground had already shown that odds that are fair on paper can pay one side 106% in simulation.
+
+Correction:
+
+- The 50:50 is structural rather than tuned. `packages/game-engine/src/slalom` races riders A and B, the same model with the same numbers, and the seed's last hex digit, which the race never reads, decides whether A takes the red course or the blue one. The race runs in the red course's frame and the rider on blue is mirrored at the end, so the colour can never change the race. Every roll hashes the seed, the rider, the gate, and what it decides, so one rider's mistake never moves the other's luck. Red's chance is exactly half whatever the model favours, and a test checks that flipping the last digit swaps only the colours, frame by frame.
+- The race is a 60 Hz model of 20 gates over 420 m: start reactions, the day's form, a line judged at every gate (clean, late, edge catch, fall, or a missed gate and a DSQ), and pressure that makes the rider behind faster and more error-prone. Over 10,000 practice races red wins 50.50%, 18.6% are decided by 0.10 s or less and 43.1% by 0.30 s, the lead changes after the splits in 43.6%, 14.9% are won from behind at gate 15, 13.7% have a fall, and 2.9% a DSQ or DNF, around a median winning time of 25.00 s. A test reruns the 10,000 races in about three seconds.
+- `packages/shared/src/slalom-local.ts` takes one bet a race on a side, 100 to 1,000 points or a pick for nothing, draws the seed only after the bet is checked, runs and settles the race at x1.97, and stores it under the device document's new `slalom` key with the latest 30 races. The playback plan (a three-second start signal, slow motion on falls and photo finishes, fast-forward after a DSQ) fixes when the winner crosses the line on screen, and the result, the payout, and the race's dot in the recent-results strip wait for that moment.
+- `/slalom` draws the duel on a canvas with a chase camera, split times, English callouts, Korean commentary, and Web Audio sound, and shows the last 20 races with the current streak. The lobby lists it as the fourth game, and the service worker caches it for offline play. The design is in `docs/24_BK_SLALOM_DESIGN.md`.
+
+Lesson:
+
+- When the odds are fixed and the game should be even, make the evenness a property of the setup instead of a number to tune: let the seed draw which identical rider takes which side, keep that draw out of the race, and test that flipping it changes nothing but the colours.
+
 ## Current Public Status
 
 Ready to show as portfolio material:
@@ -447,6 +464,7 @@ Ready to show as portfolio material:
 - On-device blackjack and baccarat with the server's rules, table screens, and pacing, sharing one device wallet (hidden from players since 2026-12-07)
 - On-device BK Underground fight nights with hidden fighter stats, record-based odds, and replays from the seed
 - On-device BK BMX races with public rider stats, fixed odds counted from 400 practice races, and a broadcast-style canvas replay
+- On-device BK Slalom duels at fixed x1.97 odds, with a 50:50 guaranteed by a course draw in the seed, checked over 10,000 races
 
 Still worth improving:
 

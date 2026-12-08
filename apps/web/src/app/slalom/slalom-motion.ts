@@ -48,13 +48,16 @@ export const SLALOM_SHUTTER = 1 / 30;
 // the leader alone as the gap grows FRAME_RELEASE metres more.
 const FRAME_RELEASE = 8;
 // Where the leader sits follows where the framing would put them at no more
-// than FRAME_DOWN of the fastest rider's speed going down the view (the view
+// than FRAME_DOWN of the faster rider's speed going down the view (the view
 // slowing for a rider falling back) and FRAME_UP going back up (the view
 // hurrying back to the leader alone), counted from at least FRAME_FLOOR
 // m/s, then averaged over the last FRAME_SMOOTH of race time to round off
-// the change. So however suddenly a rider falls back or goes down, the
+// the change. Each step of it moves by the slowest the faster rider gets
+// over the FRAME_SMOOTH it is averaged into, so a limit set while a rider
+// was fast never carries into frames where both have braked. So however
+// suddenly a rider falls back or goes down, or both brake at once, the
 // framing never runs the view faster than the leader by more than a fifth
-// of the fastest rider's speed, or slower by more than a quarter.
+// of the faster rider's speed, or slower by more than a quarter.
 const FRAME_DOWN = 0.25;
 const FRAME_UP = 0.2;
 const FRAME_FLOOR = 8;
@@ -198,7 +201,24 @@ export function getSlalomFrameTrack(
   const sum = new Float64Array(count);
   const a0 = framing.anchor * viewHeight;
   const most = Math.max(a0, framing.most * viewHeight);
+  // the faster rider's speed at each frame (m/s, at least FRAME_FLOOR), and
+  // how many frames on from a step its move is averaged into (readTrack),
+  // with one to spare
+  const fastest = new Float64Array(count);
+  const reach = Math.ceil(FRAME_SMOOTH / SLALOM_DT) + 1;
   let at = a0;
+
+  if (frames) {
+    for (let step = 0; step < count; step += 1) {
+      const o = step * 2 * fields;
+
+      fastest[step] = Math.max(
+        FRAME_FLOOR,
+        frames[o + 5],
+        frames[o + fields + 5],
+      );
+    }
+  }
 
   for (let step = 0; step < count; step += 1) {
     const o = step * 2 * fields;
@@ -225,10 +245,14 @@ export function getSlalomFrameTrack(
     if (step === 0) {
       at = want;
     } else {
-      const speed = frames
-        ? Math.max(FRAME_FLOOR, frames[o + 5], frames[o + fields + 5]) *
-          SLALOM_DT
-        : 0;
+      // the slowest the faster rider gets while this step's move shows
+      let slowest = fastest[step - 1];
+
+      for (let k = step; k <= Math.min(count - 1, step + reach); k += 1) {
+        slowest = Math.min(slowest, fastest[k]);
+      }
+
+      const speed = slowest * SLALOM_DT;
 
       at = clamp(want, at - FRAME_UP * speed, at + FRAME_DOWN * speed);
       sum[step] = sum[step - 1] + ((anchor[step - 1] + at) / 2) * SLALOM_DT;

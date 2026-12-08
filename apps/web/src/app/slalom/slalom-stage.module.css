@@ -378,6 +378,26 @@
   opacity: 0.9;
 }
 
+/* Narrow phones (the view under about 330px, as on a 320px phone or a
+   folding phone's cover screen): a label with 내 픽 and the readout would
+   run past its half of the view, so the readout stands on its own plate
+   over the label, at the same width. */
+@media (max-width: 359px) {
+  .lane .laneSpeed {
+    position: absolute;
+    bottom: calc(100% + 5px);
+    left: 50%;
+    height: 22px;
+    margin: 0;
+    padding: 4px 7px 0 6px;
+    border-radius: 7px;
+    box-shadow:
+      0 0 0 2px #fff,
+      0 3px 0 2px rgb(11 59 115 / 18%);
+    transform: translateX(-50%);
+  }
+}
+
 /* Callouts: placed over the riders every frame (see SlalomStage). */
 .callouts {
   position: absolute;

@@ -1178,6 +1178,11 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     const amt = look.sprayAmount;
     // once the replay stops the spray fades out (settle), then is gone
     const sprayOn = amt > 0.01 && settle > 0;
+    // The board's own heading at this race time. The speed lines and the
+    // scrub's fan go by it rather than by the pose's blend over a change of
+    // state, which runs from the screen frame that first showed the change,
+    // so a replay or a jump in time draws them the same.
+    const pathHeading = look.heading;
     // speed lines behind a rider riding fast along their path: long on the
     // drive out of a turn, gone in the scrub. They fade out over the last
     // metres to the finish line by position, so two riders reaching it
@@ -1185,7 +1190,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     if (time !== undefined && (r.state === "carve" || r.state === "tuck" || r.state === "wobble")) {
       const along = (r.speed ?? 0) / Math.max(Math.cos(r.heading), 0.8);
       const fast = smooth(SPEED_FROM, SPEED_FULL, along) * settle * (1 - smooth(FINISH_Y - 14, FINISH_Y - 3, r.y));
-      if (fast > 0.02) drawSpeedLines(ctx, r, bx, by, heading, fast);
+      if (fast > 0.02) drawSpeedLines(ctx, r, bx, by, pathHeading, fast);
     }
     if (sprayOn && look.spray === SPRAY_CARVE) {
       // braking round a pole (the scrub, where the engine's skid rises) fans
@@ -1194,9 +1199,9 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
       if (scrub > 0.01) {
         drawScrubFan(
           ctx,
-          bx - Math.sin(heading) * 0.25 * S,
-          by - Math.cos(heading) * 0.25 * S,
-          heading,
+          bx - Math.sin(pathHeading) * 0.25 * S,
+          by - Math.cos(pathHeading) * 0.25 * S,
+          pathHeading,
           look.turn,
           scrub,
           settle,

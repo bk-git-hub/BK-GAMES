@@ -79,6 +79,7 @@ Database smoke scripts require the appropriate local environment and PostgreSQL 
 
 - Add or update tests when behavior changes and a meaningful automated test is possible.
 - Run the narrowest relevant checks first; run repository-wide checks when the change is cross-cutting or the task explicitly requires them.
+- On-device game work (BK Derby, blackjack, baccarat) is verified with the web and shared checks, plus the engine's tests when its rules change; skip game-server checks and repository-wide runs and leave them out of the report, except the game server's typecheck when `packages/shared/src/socket-events.ts` changes.
 - Review the final diff for scope, regressions, accidental generated files, secrets, and contract changes.
 - Report changed files, commands run, results, and any skipped or blocked verification.
 - A change is not complete when required verification is failing for a reason introduced by the change.

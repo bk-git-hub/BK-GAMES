@@ -451,6 +451,22 @@ Lesson:
 
 - When the odds are fixed and the game should be even, make the evenness a property of the setup instead of a number to tune: let the seed draw which identical rider takes which side, keep that draw out of the race, and test that flipping it changes nothing but the colours.
 
+### Winnings Held Until Shown (2026-12-08)
+
+Problem:
+
+- BK Derby, BK Underground, BK BMX, and BK Slalom settle a bet when it starts and credit the shared balance at once, and only the game's own page left a payout out of its balance until the result appeared on screen. Opening the lobby or another game mid-race showed the settled balance and gave the result away, and a bet there could already spend the winnings.
+
+Correction:
+
+- Each of those games' modules says which of its winnings are still held and until when, by exactly its screen's reveal rule: BK Derby's winning tickets until the last horse crosses the line, a BK Underground slip until it is decided on screen, a BK BMX or BK Slalom bet until its result goes up. Skipping ahead ends the hold.
+- `device-local.ts` adds them up (`getDeviceLocalHeldWinnings`, with one game left out on request) and gives the balance to show (`getDeviceLocalShownBalance`). The lobby shows it; each game page shows its own screen-synced balance less the other games' held winnings, and reads again when the first of them is shown or another tab changes the device.
+- Every spend, BK Derby's slips and tipster picks and the other games' bets, takes the held amount and is refused with `INSUFFICIENT_BALANCE` when it is more than the balance less it. No points move, a retried command still returns what it made, and blackjack and baccarat are unchanged.
+
+Lesson:
+
+- A result one screen hides is still given away by every other screen that shows its effect. When outcomes are decided before they are shown, keep what is hidden in the shared code that knows each game's reveal moment, and let spending follow the same rule as the balance on screen.
+
 ## Current Public Status
 
 Ready to show as portfolio material:
@@ -473,4 +489,3 @@ Still worth improving:
 - Admin UI polish
 - More deterministic end-to-end scenario tests
 - Resuming a card-table replay after a reload mid-round, which now shows the finished table
-- Hiding a BK BMX or BK Slalom payout that is still on screen everywhere: only the game's own page leaves it out of the balance, so the lobby and the other games show the settled shared balance mid-race

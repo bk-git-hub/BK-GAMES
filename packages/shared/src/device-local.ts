@@ -5,6 +5,7 @@ import {
 } from "./baccarat-local.js";
 import {
   createBmxLocalState,
+  getBmxLocalHeldWinnings,
   parseBmxLocalState,
   type BmxLocalState,
 } from "./bmx-local.js";
@@ -19,6 +20,7 @@ import {
   claimRacingLocalDailyReward,
   createRacingLocalState,
   getRacingLocalDailyReward,
+  getRacingLocalHeldWinnings,
   parseRacingLocalState,
   type RacingLocalDailyReward,
   type RacingLocalNextRace,
@@ -27,11 +29,13 @@ import {
 } from "./racing-local.js";
 import {
   createSlalomLocalState,
+  getSlalomLocalHeldWinnings,
   parseSlalomLocalState,
   type SlalomLocalState,
 } from "./slalom-local.js";
 import {
   createUndergroundLocalState,
+  getUndergroundLocalHeldWinnings,
   parseUndergroundLocalState,
   type UndergroundLocalState,
 } from "./underground-local.js";
@@ -78,6 +82,38 @@ export type DeviceLocalState = {
 export type DeviceLocalDailyReward = RacingLocalDailyReward;
 
 export type DeviceLocalCouponStatus = "REDEEMED" | "UNKNOWN_CODE";
+
+// The games that can hold winnings. Each settles a bet when it starts but
+// shows the result only later, on screen; blackjack and baccarat show every
+// result as it is dealt, so they hold nothing.
+export type DeviceLocalHeldGame = "racing" | "underground" | "bmx" | "slalom";
+
+// Winnings already in the balance whose result no screen has shown yet. No
+// balance on the device shows them and no bet may spend them until then;
+// they are never lost or moved.
+export type DeviceLocalHeldWinnings = {
+  // Points, as a decimal string; "0" when nothing is held.
+  amount: string;
+  // When the first of those results is shown (epoch ms), and the amount
+  // drops; null when nothing is held.
+  until: number | null;
+};
+
+// Each game's held winnings, as its own module decides them: only it knows
+// when its screen shows a result.
+const heldWinningsByGame: Record<
+  DeviceLocalHeldGame,
+  (
+    device: DeviceLocalState,
+    nowMs: number,
+  ) => { amount: string; until: number } | null
+> = {
+  racing: (device, nowMs) => getRacingLocalHeldWinnings(device.racing, nowMs),
+  underground: (device, nowMs) =>
+    getUndergroundLocalHeldWinnings(device.underground, nowMs),
+  bmx: (device, nowMs) => getBmxLocalHeldWinnings(device.bmx, nowMs),
+  slalom: (device, nowMs) => getSlalomLocalHeldWinnings(device.slalom, nowMs),
+};
 
 export function createDeviceLocalState(): DeviceLocalState {
   return migrateRacingLocalState(createRacingLocalState());
@@ -201,6 +237,44 @@ export function redeemDeviceLocalCoupon(
     status: "REDEEMED",
     amount,
   };
+}
+
+// Every game's held winnings at `nowMs`, or every game's but `except`'s: a
+// game's screen leaves its own out, as it shows its own result in step with
+// its playback.
+export function getDeviceLocalHeldWinnings(
+  device: DeviceLocalState,
+  nowMs: number,
+  options: { except?: DeviceLocalHeldGame } = {},
+): DeviceLocalHeldWinnings {
+  let amount = BigInt(0);
+  let until: number | null = null;
+
+  for (const [game, getHeld] of Object.entries(heldWinningsByGame)) {
+    const held = game === options.except ? null : getHeld(device, nowMs);
+
+    if (held) {
+      amount += BigInt(held.amount);
+      until = until === null ? held.until : Math.min(until, held.until);
+    }
+  }
+
+  return { amount: amount.toString(), until };
+}
+
+// The balance to show at `nowMs`: the points less every game's held
+// winnings. Never below 0, though held winnings are paid into the balance
+// before they are held: blackjack and baccarat spend without asking what
+// other games hold.
+export function getDeviceLocalShownBalance(
+  device: DeviceLocalState,
+  nowMs: number,
+): string {
+  const shown =
+    BigInt(device.balance) -
+    BigInt(getDeviceLocalHeldWinnings(device, nowMs).amount);
+
+  return (shown > BigInt(0) ? shown : BigInt(0)).toString();
 }
 
 // Reads a stored document back. Returns null only when the wallet itself is

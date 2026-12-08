@@ -8,6 +8,11 @@ import {
   type UndergroundLocalView,
 } from "@bk-games/shared/src/underground-local";
 
+import {
+  useOtherHeldWinnings,
+  withoutHeldWinnings,
+} from "@/lib/use-device-held-winnings";
+
 import { FightCard } from "./fight-card";
 import { HistoryView } from "./history-view";
 import { LiveNight } from "./live-night";
@@ -58,7 +63,13 @@ export function UndergroundClient() {
     live ? (tab === "match" && !replay ? arenaTickMs : backgroundTickMs) : null,
   );
   const nowMs = Math.max(ticked ?? 0, view?.nowMs ?? 0);
-  const balance = view ? getShownBalance(view, nowMs) : null;
+  const otherHeld = useOtherHeldWinnings("underground");
+  // Other games' winnings stay out of it too until their screens show them;
+  // the slip box checks a slip against this balance.
+  const balance =
+    view && otherHeld
+      ? withoutHeldWinnings(getShownBalance(view, nowMs), otherHeld)
+      : null;
   const { dailyReward } = game;
   const isRewardClaimed = dailyReward.reward?.claimedToday ?? false;
   const openReplay = useCallback(
@@ -138,7 +149,7 @@ export function UndergroundClient() {
           </div>
         ) : null}
 
-        {!view ? (
+        {!view || balance === null ? (
           <div className={`${styles.card} ${styles.loading}`}>
             지하 격투장 문을 여는 중…
           </div>
@@ -162,7 +173,7 @@ export function UndergroundClient() {
           />
         ) : view.nextFight ? (
           <FightCard
-            balance={view.walletBalance}
+            balance={balance}
             fight={view.nextFight}
             isBusy={game.isBusy}
             key={view.nextFight.fightNo}

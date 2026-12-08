@@ -13,6 +13,7 @@ import {
 import {
   SlalomLocalError,
   createSlalomLocalState,
+  getSlalomLocalHeldWinnings,
   getSlalomLocalRecent,
   getSlalomLocalReplay,
   getSlalomLocalRevealAt,
@@ -524,4 +525,83 @@ test("a stored state reads back, and a damaged race is dropped", () => {
   assert.equal(parseSlalomLocalState({ ...stored, nextRaceNo: "x" })?.nextRaceNo, 3);
   assert.equal(parseSlalomLocalState({ ...stored, nextRaceNo: 9 })?.nextRaceNo, 9);
   assert.deepEqual(parseSlalomLocalState({ version: 1 }), createSlalomLocalState());
+});
+
+test("a winning bet's payout is held until its result is in or the player skips ahead", () => {
+  const won = start(context(), { commandId: "race-1", raceNo: 1, pick: "RED", amount: "500" }, seedWonBy("RED"));
+  const finishedAtMs = Date.parse(won.slalom.races[0].finishedAt);
+  const held = { amount: "985", until: finishedAtMs };
+
+  assert.deepEqual(getSlalomLocalHeldWinnings(won.slalom, nowMs), held);
+  assert.deepEqual(getSlalomLocalHeldWinnings(won.slalom, finishedAtMs - 1), held);
+  assert.equal(getSlalomLocalHeldWinnings(won.slalom, finishedAtMs), null);
+
+  // Skipping ahead puts the result up, and the hold ends with it.
+  const skippedAt = nowMs + 5_000;
+  const skipped = revealSlalomLocalRace(won.slalom, 1, skippedAt);
+
+  assert.deepEqual(getSlalomLocalHeldWinnings(won.slalom, skippedAt), held);
+  assert.equal(getSlalomLocalHeldWinnings(skipped, skippedAt), null);
+
+  // A lost bet, a watched race and a new device hold nothing.
+  const lost = start(context(), { commandId: "race-1", raceNo: 1, pick: "RED", amount: "500" }, seedWonBy("BLUE"));
+  const watched = start(context(), { commandId: "race-1", raceNo: 1, pick: null, amount: null }, seedWonBy("RED"));
+
+  assert.equal(getSlalomLocalHeldWinnings(lost.slalom, nowMs), null);
+  assert.equal(getSlalomLocalHeldWinnings(watched.slalom, nowMs), null);
+  assert.equal(getSlalomLocalHeldWinnings(createSlalomLocalState(), nowMs), null);
+});
+
+test("a bet may not spend winnings held on a screen", () => {
+  let draws = 0;
+  const startHeld = (balance: string, held: string | undefined, raceNo = 1, amount = "1000") =>
+    startSlalomLocalRace(
+      context(balance),
+      { commandId: "race-1", raceNo, pick: "RED", amount },
+      {
+        nowMs,
+        createSeed: () => {
+          draws += 1;
+          return seedOf("held");
+        },
+        held,
+      },
+    );
+
+  // 1,500 points with 600 of them held can spend 900.
+  refused(() => startHeld("1500", "600"), "INSUFFICIENT_BALANCE");
+  assert.throws(() => startHeld("1500", "600"), /600 of its points are winnings held/);
+  refused(() => startHeld("1000", "5000"), "INSUFFICIENT_BALANCE");
+  // The race number still comes before the balance, the balance before the limits.
+  refused(() => startHeld("1500", "600", 2), "RACE_CLOSED");
+  refused(() => startHeld("1500", "1450", 1, "99"), "INSUFFICIENT_BALANCE");
+  assert.equal(draws, 0);
+
+  assert.equal(startHeld("1600", "600").slalom.races.length, 1);
+  assert.equal(startHeld("1000", "0").slalom.races.length, 1);
+  assert.equal(startHeld("1000", undefined).slalom.races.length, 1);
+  assert.equal(draws, 3);
+
+  // A malformed hold is the caller's mistake, not a refused bet.
+  for (const held of ["-1", "1.5", "", "abc"]) {
+    assert.throws(
+      () => startHeld("5000", held),
+      (error: unknown) => error instanceof Error && !(error instanceof SlalomLocalError),
+    );
+  }
+});
+
+test("a retried start returns its race whatever is held now", () => {
+  const request = { commandId: "race-1", raceNo: 1, pick: "BLUE", amount: "1000" };
+  const first = start(context("1000"), request);
+  const again = startSlalomLocalRace(first, request, {
+    nowMs: nowMs + 1_000,
+    createSeed: () => seedOf("other"),
+    held: "1000000",
+  });
+
+  assert.equal(again.response.replayed, true);
+  assert.equal(again.balance, first.balance);
+  assert.deepEqual(again.slalom, first.slalom);
+  assert.deepEqual(again.response.race, first.response.race);
 });

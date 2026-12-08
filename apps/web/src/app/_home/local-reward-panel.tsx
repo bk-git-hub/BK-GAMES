@@ -13,17 +13,12 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   claimDeviceDailyReward,
-  getDeviceBalance,
   getDeviceDailyReward,
   redeemDeviceCoupon,
   subscribeToDeviceChanges,
   type DeviceDailyReward,
 } from "@/lib/device-store";
-
-type WalletView = {
-  balance: string;
-  reward: DeviceDailyReward;
-};
+import { useDeviceShownBalance } from "@/lib/use-device-held-winnings";
 
 type ClaimStatus =
   | "idle"
@@ -54,9 +49,11 @@ const rewardRefreshMs = 60_000;
 // The wallet on this device: no account, so the points, the daily reward and
 // coupon refills live in this browser, shared by every game. One card: the
 // balance, the reward, and the coupon box, side by side on a wide screen and
-// stacked on a phone.
+// stacked on a phone. The balance leaves out winnings a game has yet to show
+// on screen, so it never gives away a result that is still playing out.
 export function LocalRewardPanel() {
-  const [wallet, setWallet] = useState<WalletView | null>(null);
+  const { balance, refresh: refreshBalance } = useDeviceShownBalance();
+  const [reward, setReward] = useState<DeviceDailyReward | null>(null);
   const [claimStatus, setClaimStatus] = useState<ClaimStatus>("idle");
   const [couponCode, setCouponCode] = useState("");
   const [coupon, setCoupon] = useState<CouponStatus>({ kind: "idle" });
@@ -68,13 +65,10 @@ export function LocalRewardPanel() {
     let isActive = true;
     const load = () => {
       Promise.resolve()
-        .then(() => ({
-          balance: getDeviceBalance(),
-          reward: getDeviceDailyReward(),
-        }))
+        .then(getDeviceDailyReward)
         .then((next) => {
           if (isActive) {
-            setWallet(next);
+            setReward(next);
           }
         })
         .catch(() => undefined);
@@ -98,7 +92,8 @@ export function LocalRewardPanel() {
     try {
       const result = await claimDeviceDailyReward();
 
-      setWallet({ balance: result.balance, reward: result.reward });
+      setReward(result.reward);
+      refreshBalance();
       setClaimStatus(result.claimed ? "claimed" : "already-claimed");
     } catch {
       setClaimStatus("error");
@@ -118,7 +113,8 @@ export function LocalRewardPanel() {
     try {
       const result = await redeemDeviceCoupon(couponCode);
 
-      setWallet({ balance: result.balance, reward: getDeviceDailyReward() });
+      setReward(getDeviceDailyReward());
+      refreshBalance();
 
       if (result.status === "REDEEMED") {
         setCouponCode("");
@@ -134,7 +130,8 @@ export function LocalRewardPanel() {
     }
   };
 
-  const isClaimed = wallet?.reward.claimedToday ?? false;
+  const isLoaded = balance !== null && reward !== null;
+  const isClaimed = reward?.claimedToday ?? false;
   const isClaiming = claimStatus === "claiming";
 
   return (
@@ -158,7 +155,7 @@ export function LocalRewardPanel() {
             aria-live="polite"
             className="mt-3 text-4xl leading-none font-black tracking-tight break-words tabular-nums"
           >
-            {wallet ? formatPoints(wallet.balance) : "—"}
+            {balance !== null ? formatPoints(balance) : "—"}
             <span className="ml-1.5 text-lg font-bold tracking-normal text-[#8fc4e8]">
               pts
             </span>
@@ -175,14 +172,14 @@ export function LocalRewardPanel() {
           </h3>
           <div className="mt-3 flex items-center justify-between gap-3">
             <p className="text-2xl leading-none font-black tracking-tight tabular-nums">
-              +{wallet ? formatPoints(wallet.reward.amount) : "—"}
+              +{reward ? formatPoints(reward.amount) : "—"}
               <span className="ml-1.5 text-base font-bold tracking-normal text-[#8fc4e8]">
                 pts
               </span>
             </p>
             <Button
               type="button"
-              disabled={!wallet || isClaimed || isClaiming}
+              disabled={!isLoaded || isClaimed || isClaiming}
               onClick={() => {
                 void handleClaim();
               }}
@@ -201,7 +198,7 @@ export function LocalRewardPanel() {
           <RewardStatus
             claimStatus={claimStatus}
             isClaimed={isClaimed}
-            isLoaded={wallet !== null}
+            isLoaded={isLoaded}
           />
         </div>
 

@@ -1,3 +1,4 @@
+import { getDeviceLocalHeldWinnings } from "@bk-games/shared/src/device-local";
 import {
   closeUndergroundLocalFight,
   getUndergroundLocalView,
@@ -43,15 +44,21 @@ export function loadLocalUnderground(): LocalUnderground {
 }
 
 // Places the slip (or none, to watch) and plays the whole night at once; the
-// screen replays it from the returned record.
+// screen replays it from the returned record. The slip may not spend
+// winnings any game has yet to show on screen.
 export function startLocalUndergroundNight(
   request: UndergroundLocalStartRequest,
 ): Promise<UndergroundLocalStartResponse> {
   return updateDeviceState((device) => {
+    const nowMs = Date.now();
     const result = startUndergroundLocalFight(
       { balance: device.balance, underground: device.underground },
       request,
-      { nowMs: Date.now(), createSeed: () => createRandomHex(32) },
+      {
+        nowMs,
+        createSeed: () => createRandomHex(32),
+        held: getDeviceLocalHeldWinnings(device, nowMs).amount,
+      },
     );
     const changed =
       result.underground !== device.underground ||

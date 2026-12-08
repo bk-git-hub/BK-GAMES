@@ -13,6 +13,7 @@ import {
   UndergroundLocalError,
   closeUndergroundLocalFight,
   createUndergroundLocalState,
+  getUndergroundLocalHeldWinnings,
   getUndergroundLocalRevealAt,
   getUndergroundLocalRoster,
   getUndergroundLocalSlipDecidedAt,
@@ -862,4 +863,142 @@ test("the roster screen sees names and looks, never stats, traits or twists", ()
       "ringName",
     ]);
   }
+});
+
+test("a winning slip's payout is held until the slip is decided on screen", () => {
+  const seed = "held";
+  const [mainWinner] = winnersOf(context(), seed);
+  const slipOn = (corner: UndergroundCorner | undefined) => ({
+    commandId: "slip-1",
+    fightNo: 1,
+    slip: { amount: "1000", picks: [pick(1, corner)] },
+  });
+  const won = start(context("10000"), slipOn(mainWinner), seed);
+  const { fight } = won.response;
+  const decidedAt = getUndergroundLocalSlipDecidedAt(fight);
+
+  assert.ok(decidedAt !== null);
+  assert.ok(fight.slip?.status === "WON");
+
+  const held = { amount: fight.slip.payoutAmount, until: decidedAt };
+
+  assert.deepEqual(
+    getUndergroundLocalHeldWinnings(won.underground, nowMs),
+    held,
+  );
+  assert.deepEqual(
+    getUndergroundLocalHeldWinnings(won.underground, decidedAt - 1),
+    held,
+  );
+  assert.equal(
+    getUndergroundLocalHeldWinnings(won.underground, decidedAt),
+    null,
+  );
+
+  // Cutting the replay short decides the slip on screen, and the hold ends.
+  const cutAt = Date.parse(fight.startedAt) + 1;
+  const cut = revealUndergroundLocalFight(won.underground, 1, cutAt);
+
+  assert.deepEqual(
+    getUndergroundLocalHeldWinnings(won.underground, cutAt),
+    held,
+  );
+  assert.equal(getUndergroundLocalHeldWinnings(cut, cutAt), null);
+
+  // A lost slip, a watched night and a new league hold nothing.
+  const lost = start(context("10000"), slipOn(other(mainWinner)), seed);
+  const watched = start(
+    context("10000"),
+    { commandId: "watch-1", fightNo: 1, slip: null },
+    seed,
+  );
+
+  assert.equal(lost.response.fight.slip?.status, "LOST");
+  assert.equal(getUndergroundLocalHeldWinnings(lost.underground, nowMs), null);
+  assert.equal(
+    getUndergroundLocalHeldWinnings(watched.underground, nowMs),
+    null,
+  );
+  assert.equal(
+    getUndergroundLocalHeldWinnings(createUndergroundLocalState(), nowMs),
+    null,
+  );
+});
+
+test("a slip may not spend winnings held on a screen", () => {
+  let draws = 0;
+  const request = (fightNo: number, amount: string) => ({
+    commandId: "slip-1",
+    fightNo,
+    slip: { amount, picks: [{ boutNo: 1, corner: "RED" }] },
+  });
+  const startHeld = (
+    balance: string,
+    held: string | undefined,
+    fightNo = 1,
+    amount = "1000",
+  ) =>
+    startUndergroundLocalFight(context(balance), request(fightNo, amount), {
+      nowMs,
+      createSeed: () => {
+        draws += 1;
+        return "held";
+      },
+      held,
+    });
+
+  // 1,500 points with 600 of them held can spend 900.
+  assert.throws(
+    () => startHeld("1500", "600"),
+    rejects("INSUFFICIENT_BALANCE"),
+  );
+  assert.throws(
+    () => startHeld("1500", "600"),
+    /600 of its points are winnings held/,
+  );
+  assert.throws(
+    () => startHeld("1000", "5000"),
+    rejects("INSUFFICIENT_BALANCE"),
+  );
+  // The fight number still comes before the balance, the balance before the
+  // limits.
+  assert.throws(() => startHeld("1500", "600", 2), rejects("FIGHT_CLOSED"));
+  assert.throws(
+    () => startHeld("1500", "1450", 1, "99"),
+    rejects("INSUFFICIENT_BALANCE"),
+  );
+  assert.equal(draws, 0);
+
+  assert.equal(startHeld("1600", "600").underground.fights.length, 1);
+  assert.equal(startHeld("1000", "0").underground.fights.length, 1);
+  assert.equal(startHeld("1000", undefined).underground.fights.length, 1);
+  assert.equal(draws, 3);
+
+  // A malformed hold is the caller's mistake, not a refused slip.
+  for (const held of ["-1", "1.5", "", "abc"]) {
+    assert.throws(
+      () => startHeld("5000", held),
+      (error: unknown) =>
+        error instanceof Error && !(error instanceof UndergroundLocalError),
+    );
+  }
+
+  // A retried start returns the night it played, whatever is held now.
+  const first = startHeld("1000", "0");
+  const retry = startUndergroundLocalFight(
+    contextOf(first),
+    request(1, "1000"),
+    {
+      nowMs: nowMs + 1_000,
+      createSeed: () => {
+        throw new Error("A retry must not draw a seed.");
+      },
+      held: "1000000",
+    },
+  );
+
+  assert.equal(retry.response.replayed, true);
+  assert.equal(retry.balance, first.balance);
+  assert.equal(retry.underground, first.underground);
+  assert.deepEqual(retry.response.fight, first.response.fight);
 });

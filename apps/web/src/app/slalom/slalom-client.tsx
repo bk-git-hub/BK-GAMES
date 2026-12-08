@@ -17,6 +17,10 @@ import {
 } from "@bk-games/shared/src/slalom-local";
 
 import { loadLocalSlalomReplay } from "@/lib/bk-slalom-local";
+import {
+  useOtherHeldWinnings,
+  withoutHeldWinnings,
+} from "@/lib/use-device-held-winnings";
 import { getSlalomAudio } from "./slalom-audio";
 import {
   buildSlalomFeed,
@@ -103,6 +107,13 @@ function payoutFor(amount: string) {
 export function SlalomClient() {
   const game = useSlalom();
   const { view, dailyReward } = game;
+  const otherHeld = useOtherHeldWinnings("slalom");
+  // The view's balance leaves out the winnings of the race on screen; other
+  // games' winnings stay out of it too until their screens show them.
+  const balance =
+    view && otherHeld
+      ? withoutHeldWinnings(view.walletBalance, otherHeld)
+      : null;
   // Races whose result came in before this page opened stay off the course.
   const [openedAtMs] = useState(() => Date.now());
   const [pick, setPick] = useState<SlalomSide | null>(null);
@@ -299,8 +310,8 @@ export function SlalomClient() {
         <div className={styles.wallet}>
           <span>보유 포인트</span>
           <strong>
-            {view ? formatSlalomPoints(view.walletBalance) : "-"}
-            {view ? <small>P</small> : null}
+            {balance !== null ? formatSlalomPoints(balance) : "-"}
+            {balance !== null ? <small>P</small> : null}
           </strong>
         </div>
         <div className={styles.topActions}>

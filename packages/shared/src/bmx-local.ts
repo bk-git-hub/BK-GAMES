@@ -184,6 +184,19 @@ export type BmxLocalStartOptions = {
   nowMs: number;
   // A fresh random seed, called only after the bet is fixed.
   createSeed: () => string;
+  // Winnings on the device whose result is not shown yet, in any game, as
+  // a decimal string (see getDeviceLocalHeldWinnings); "0" when left out.
+  // The bet may not spend them.
+  held?: string;
+};
+
+// The winnings of a race still on screen: paid on the device at the start,
+// but no screen shows them and no game may spend them until `until` (epoch
+// ms), when the race's result goes up.
+export type BmxLocalHeldWinnings = {
+  // Points, as a decimal string.
+  amount: string;
+  until: number;
 };
 
 export type BmxLocalView = {
@@ -257,8 +270,9 @@ export function getBmxLocalView(
 }
 
 // Places the bet (or none, to watch), runs the race and settles it in one
-// step. Throws a BmxLocalError when the bet is refused; a retried command
-// returns the race it already ran.
+// step. The bet may spend the balance less the winnings held on any screen
+// (`options.held`). Throws a BmxLocalError when the bet is refused; a
+// retried command returns the race it already ran, whatever is held now.
 export function startBmxLocalRace(
   context: BmxLocalContext,
   request: unknown,
@@ -312,11 +326,12 @@ export function startBmxLocalRace(
   if (bet) {
     const minBet = BigInt(bmxLocalRules.minBet);
     const maxBet = BigInt(bmxLocalRules.maxBet);
+    const held = readHeld(options.held);
 
-    if (bet.amount > balance) {
+    if (bet.amount > balance - held) {
       throw new BmxLocalError(
         "INSUFFICIENT_BALANCE",
-        `The bet is ${bet.amount.toString()} points, more than the wallet holds.`,
+        `The bet is ${bet.amount.toString()} points, ${describeShortfall(held)}.`,
       );
     }
 
@@ -416,6 +431,25 @@ export function revealBmxLocalRace(
       ...state.races.slice(0, -1),
       { ...latest, revealedAt: new Date(nowMs).toISOString() },
     ],
+  };
+}
+
+// The winnings of the race on screen, if its bet won, held until its result
+// goes up; null when nothing is held. Only the latest race can be on screen:
+// a race starts only once the one before it has its result in.
+export function getBmxLocalHeldWinnings(
+  state: BmxLocalState,
+  nowMs: number,
+): BmxLocalHeldWinnings | null {
+  const latest = state.races[state.races.length - 1];
+
+  if (!latest || latest.bet?.status !== "WON" || !isOnScreen(latest, nowMs)) {
+    return null;
+  }
+
+  return {
+    amount: latest.bet.payoutAmount,
+    until: getBmxLocalRevealAt(latest),
   };
 }
 
@@ -570,6 +604,27 @@ function settleBet(
 
 function isOnScreen(race: BmxLocalRaceRecord, nowMs: number) {
   return nowMs < getBmxLocalRevealAt(race);
+}
+
+// Winnings held until their result is shown, as a start's options carry
+// them.
+function readHeld(value: string | undefined) {
+  if (value === undefined) {
+    return BigInt(0);
+  }
+
+  if (!isPointString(value)) {
+    throw new Error("held must be a whole number of points as a string.");
+  }
+
+  return BigInt(value);
+}
+
+// Why a bet is more than the wallet can spend.
+function describeShortfall(held: bigint) {
+  return held > BigInt(0)
+    ? `more than the wallet can spend while ${held.toString()} of its points are winnings held until their result is shown`
+    : "more than the wallet holds";
 }
 
 function cloneRaceRecord(race: BmxLocalRaceRecord): BmxLocalRaceRecord {

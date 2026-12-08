@@ -68,6 +68,7 @@ import {
   subscribeToLocalDerbyChanges,
   type LocalDerbyDailyReward,
 } from "@/lib/bk-derby-local";
+import { useOtherHeldWinnings } from "@/lib/use-device-held-winnings";
 import {
   createLineupEntries,
   createPointsRun,
@@ -468,6 +469,7 @@ const assetHorses: AssetHorse[] = [
 export function BkDerbyClient() {
   const router = useRouter();
   const solo = useSoloRacing();
+  const otherHeld = useOtherHeldWinnings("racing");
   const { clockMs, config, runs, viewer } = solo;
   const hasWallet = viewer !== null;
   const run = runs.current;
@@ -636,9 +638,14 @@ export function BkDerbyClient() {
   const raceTimerLabel = getTimerLabel(trackView);
   const racePhaseValue = getRacePhaseValue(trackView, clockMs);
   // A race settles when it starts; the wallet shows the payout only once the
-  // horses cross the line on screen.
+  // horses cross the line on screen. Other games' winnings stay out of it
+  // too until their screens show them.
   const pendingPayout =
     run?.kind === "points" && !isRunFinished ? run.payoutTotal : 0;
+  const otherHeldAmount =
+    otherHeld === null
+      ? null
+      : parseNonNegativePointAmountText(otherHeld.amount);
   // Claimable again once the Korea-time date turns over.
   const canClaimDailyReward =
     solo.dailyReward !== null &&
@@ -648,9 +655,9 @@ export function BkDerbyClient() {
     solo.walletBalance,
   );
   const displayedWalletBalance =
-    walletBalanceAmount === null
+    walletBalanceAmount === null || otherHeldAmount === null
       ? null
-      : Math.max(0, walletBalanceAmount - pendingPayout);
+      : Math.max(0, walletBalanceAmount - pendingPayout - otherHeldAmount);
   const slipTotal = getSlipTotal(activeSlip);
   const displayedRaceHistory = useDisplayedRaceHistory({
     currentRun: run,

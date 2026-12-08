@@ -1,3 +1,4 @@
+import { getDeviceLocalHeldWinnings } from "@bk-games/shared/src/device-local";
 import {
   getSlalomLocalReplay,
   getSlalomLocalView,
@@ -41,15 +42,21 @@ export function loadLocalSlalomReplay(
 }
 
 // Places the bet (or none, to watch) and runs the whole race at once; the
-// screen plays it back from the stored record.
+// screen plays it back from the stored record. The bet may not spend
+// winnings any game has yet to show on screen.
 export function startLocalSlalomRace(
   request: SlalomLocalStartRequest,
 ): Promise<SlalomLocalStartResponse> {
   return updateDeviceState((device) => {
+    const nowMs = Date.now();
     const result = startSlalomLocalRace(
       { balance: device.balance, slalom: device.slalom },
       request,
-      { nowMs: Date.now(), createSeed: () => createRandomHex(32) },
+      {
+        nowMs,
+        createSeed: () => createRandomHex(32),
+        held: getDeviceLocalHeldWinnings(device, nowMs).amount,
+      },
     );
     const changed =
       result.slalom !== device.slalom || result.balance !== device.balance;

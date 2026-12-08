@@ -1,4 +1,5 @@
 import {
+  getDeviceLocalHeldWinnings,
   getDeviceRacingState,
   withDeviceRacingState,
 } from "@bk-games/shared/src/device-local";
@@ -54,18 +55,21 @@ export async function claimLocalDerbyDailyReward() {
 
 // Throws a RacingLocalError carrying the HTTP API's error code, or
 // RACE_CARD_CHANGED, when the slip is refused. The countdown is the standard
-// ten seconds unless the player picked the quick one.
+// ten seconds unless the player picked the quick one. The slip may not spend
+// winnings any game has yet to show on screen.
 export async function startLocalDerbyRace(
   request: RacingLocalStartRequest,
   options: { countdown?: RacingLocalCountdown } = {},
 ): Promise<RacingLocalStartResponse> {
   return updateDeviceState((device) => {
     const racing = getDeviceRacingState(device);
+    const nowMs = Date.now();
     const result = startRacingLocalRace(racing, request, {
-      nowMs: Date.now(),
+      nowMs,
       createSeed: () => createRandomHex(32),
       createRaceId: () => `local-${createRandomHex(16)}`,
       countdown: options.countdown,
+      held: getDeviceLocalHeldWinnings(device, nowMs).amount,
     });
 
     return {
@@ -80,15 +84,19 @@ export async function startLocalDerbyRace(
 
 // Buys a tipster's pick for the next race; buying it again charges nothing.
 // Throws a RacingLocalError carrying the HTTP API's error code, or
-// RACE_CARD_CHANGED, when the purchase is refused.
+// RACE_CARD_CHANGED, when the purchase is refused. The pick may not spend
+// winnings any game has yet to show on screen, the race still running here
+// included.
 export async function buyLocalDerbyTip(
   request: RacingLocalBuyTipRequest,
 ): Promise<RacingLocalBuyTipResponse> {
   return updateDeviceState((device) => {
     const racing = getDeviceRacingState(device);
+    const nowMs = Date.now();
     const result = buyRacingLocalTip(racing, request, {
-      nowMs: Date.now(),
+      nowMs,
       createSeed: () => createRandomHex(32),
+      held: getDeviceLocalHeldWinnings(device, nowMs).amount,
     });
 
     return {

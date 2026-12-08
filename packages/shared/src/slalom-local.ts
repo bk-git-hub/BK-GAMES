@@ -201,6 +201,19 @@ export type SlalomLocalStartOptions = {
   // A fresh random seed of 64 lowercase hex characters (32 random bytes),
   // called only after the bet is fixed.
   createSeed: () => string;
+  // Winnings on the device whose result is not shown yet, in any game, as
+  // a decimal string (see getDeviceLocalHeldWinnings); "0" when left out.
+  // The bet may not spend them.
+  held?: string;
+};
+
+// The winnings of a race still on screen: paid on the device at the start,
+// but no screen shows them and no game may spend them until `until` (epoch
+// ms), when the race's result goes up.
+export type SlalomLocalHeldWinnings = {
+  // Points, as a decimal string.
+  amount: string;
+  until: number;
 };
 
 // The recent-results strip: the latest revealed races and who is on a run.
@@ -218,7 +231,8 @@ export type SlalomLocalView = {
   nowMs: number;
   // The wallet as the screen may show it: a winning bet is paid on the
   // device at the start, but its payout stays out of this balance until
-  // the race's result is in.
+  // the race's result is in (see getSlalomLocalHeldWinnings). Other games'
+  // held winnings are still in it.
   walletBalance: string;
   // The race the next bet is for.
   nextRaceNo: number;
@@ -328,9 +342,10 @@ export function getSlalomLocalRecent(
 }
 
 // Places the bet (or none, to watch), runs the race and settles it in one
-// step. Throws a SlalomLocalError when the bet is refused, having changed
-// nothing and drawn no seed; a retried command returns the race it already
-// ran.
+// step. The bet may spend the balance less the winnings held on any screen
+// (`options.held`). Throws a SlalomLocalError when the bet is refused,
+// having changed nothing and drawn no seed; a retried command returns the
+// race it already ran, whatever is held now.
 export function startSlalomLocalRace(
   context: SlalomLocalContext,
   request: unknown,
@@ -384,11 +399,12 @@ export function startSlalomLocalRace(
   if (bet) {
     const minBet = BigInt(slalomLocalRules.minBet);
     const maxBet = BigInt(slalomLocalRules.maxBet);
+    const held = readHeld(options.held);
 
-    if (bet.amount > balance) {
+    if (bet.amount > balance - held) {
       throw new SlalomLocalError(
         "INSUFFICIENT_BALANCE",
-        `The bet is ${bet.amount.toString()} points, more than the wallet holds.`,
+        `The bet is ${bet.amount.toString()} points, ${describeShortfall(held)}.`,
       );
     }
 
@@ -481,6 +497,22 @@ export function revealSlalomLocalRace(
       { ...latest, revealedAt: new Date(nowMs).toISOString() },
     ],
   };
+}
+
+// The winnings of the race on screen, if its bet won, held until its result
+// goes up; null when nothing is held. Only the latest race can be on screen:
+// a race starts only once the one before it has its result in.
+export function getSlalomLocalHeldWinnings(
+  state: SlalomLocalState,
+  nowMs: number,
+): SlalomLocalHeldWinnings | null {
+  const latest = state.races[state.races.length - 1];
+
+  if (!latest?.bet?.won || !isOnScreen(latest, nowMs)) {
+    return null;
+  }
+
+  return { amount: latest.bet.payout, until: getSlalomLocalRevealAt(latest) };
 }
 
 // When the race's result goes up: when the race is decided on screen, or
@@ -653,14 +685,32 @@ function isOnScreen(race: SlalomLocalRaceRecord, nowMs: number) {
 
 // The wallet less the winnings of the race on screen, if it won.
 function getShownBalance(context: SlalomLocalContext, nowMs: number) {
-  const { races } = context.slalom;
-  const latest = races[races.length - 1];
-  const payout =
-    latest && latest.bet && isOnScreen(latest, nowMs)
-      ? BigInt(latest.bet.payout)
-      : BigInt(0);
+  const held = getSlalomLocalHeldWinnings(context.slalom, nowMs);
 
-  return (BigInt(context.balance) - payout).toString();
+  return held
+    ? (BigInt(context.balance) - BigInt(held.amount)).toString()
+    : context.balance;
+}
+
+// Winnings held until their result is shown, as a start's options carry
+// them.
+function readHeld(value: string | undefined) {
+  if (value === undefined) {
+    return BigInt(0);
+  }
+
+  if (!isPointString(value)) {
+    throw new Error("held must be a whole number of points as a string.");
+  }
+
+  return BigInt(value);
+}
+
+// Why a bet is more than the wallet can spend.
+function describeShortfall(held: bigint) {
+  return held > BigInt(0)
+    ? `more than the wallet can spend while ${held.toString()} of its points are winnings held until their result is shown`
+    : "more than the wallet holds";
 }
 
 function hideResult(race: SlalomLocalRaceRecord): SlalomLocalLiveRace {

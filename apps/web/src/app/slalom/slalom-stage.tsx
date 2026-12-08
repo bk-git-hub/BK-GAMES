@@ -1,0 +1,1159 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  SLALOM_DT,
+  SLALOM_FRAME_FIELDS,
+  getOtherSlalomSide,
+  getSlalomPayout,
+  getSlalomPlaybackRate,
+  getSlalomPlaybackTime,
+  getSlalomReadyFrame,
+  getSlalomSignalState,
+  sampleSlalomFrame,
+  slalomPlaybackRules,
+  slalomSides,
+  type SlalomPlaybackPlan,
+  type SlalomRace,
+  type SlalomSide,
+  type SlalomSignalStage,
+  type SlalomSignalState,
+} from "@bk-games/shared/src/slalom-local";
+
+import {
+  attachSlalomAudio,
+  getSlalomAudio,
+  getSlalomCrowdLevel,
+} from "./slalom-audio";
+import {
+  formatSlalomClock,
+  formatSlalomGap,
+  formatSlalomGapBetween,
+  formatSlalomTime,
+  getSlalomCallouts,
+  getSlalomMissedGates,
+  getSlalomTimeDigits,
+  slalomSideNames,
+  type SlalomCallout,
+} from "./slalom-commentary";
+import { slalomDisplayFontStack } from "./slalom-fonts";
+import {
+  createSlalomRenderer,
+  fitSlalomCanvas,
+  getSlalomFollowTop,
+  type SlalomCamera,
+  type SlalomDrawRider,
+  type SlalomFinishBoard,
+  type SlalomFrameInfo,
+  type SlalomTrailPoint,
+} from "./slalom-renderer";
+import styles from "./slalom-stage.module.css";
+import { formatSlalomPoints } from "./use-slalom";
+
+// The course feed: the chase-camera canvas and the broadcast HUD over it.
+// Every animation frame turns the clock into a scene (the start signal, then
+// the race on its playback plan, then the result) and paints it with the
+// canvas renderer; the HUD's text and positions follow in the same frame,
+// while its pieces (the clock's tag, a split, the callouts, the signal
+// plate, the result board) change through React only when they appear or go.
+
+export type SlalomRun = {
+  // Run again from its seed, frames and all.
+  race: SlalomRace;
+  plan: SlalomPlaybackPlan;
+  raceNo: number;
+  // The side backed (내 픽), with or without points; null to watch.
+  pick: SlalomSide | null;
+  // Points on the pick; 0 for none.
+  amount: number;
+  // Date.now() epoch ms when the start signal began and when the gates
+  // opened: the record's lockedAt and startedAt, or a replay's own.
+  signalStartMs: number;
+  goMs: number;
+  // A replay: the short signal and the REPLAY tag.
+  replay: boolean;
+  // Straight to the end: the last frame, the result board up.
+  skipped: boolean;
+  // Changes on every new run (a new race or a replay).
+  runId: number;
+};
+
+export type SlalomStageProps = {
+  // null shows the riders waiting in the start gates.
+  run: SlalomRun | null;
+  // The side picked on the race card now: 내 픽 on its lane with no run.
+  idlePick: SlalomSide | null;
+  // The player's sound toggle.
+  sound: boolean;
+  className?: string;
+};
+
+// When the run's result is in on screen (Date.now() epoch ms): the race
+// decided, as the device's finishedAt for a stored race.
+export function getSlalomRunRevealMs(run: SlalomRun) {
+  return run.skipped
+    ? run.goMs
+    : run.goMs + Math.ceil(run.plan.decidedWall * 1000);
+}
+
+// Race time on screen at `nowMs`.
+export function getSlalomRunTime(run: SlalomRun, nowMs: number) {
+  return run.skipped
+    ? run.plan.end
+    : getSlalomPlaybackTime(run.plan, (nowMs - run.goMs) / 1000);
+}
+
+type StagePhase = "idle" | "signal" | "race" | "end";
+
+type StageScene = {
+  phase: StagePhase;
+  // Wall seconds since the gates opened (negative during the signal).
+  wall: number;
+  // Race time on screen.
+  t: number;
+  rate: number;
+  signal: SlalomSignalState | null;
+  // The winner is across the line (or the second rider out) on screen.
+  decided: boolean;
+  // The result board is up.
+  board: boolean;
+};
+
+// The signal plate stays up this long after the gates open, GO lit.
+const SIGNAL_LINGER = 0.8;
+// The start gates' flaps swing open over this long.
+const GATES_OPEN = 0.3;
+// A callout pops up over 0.12 s, fades from 1.1 s and is gone at 1.5 s;
+// two over one rider stack, the newer one lower.
+const CALLOUT_LIFE = 1.5;
+const CALLOUT_POP = 0.12;
+const CALLOUT_FADE = 1.1;
+const CALLOUT_STACK = 34;
+// A split stays up this long (wall seconds).
+const SPLIT_HOLD = 3.5;
+// The leader rides this far down the view (the renderer's default is
+// 0.33), so a rider just behind stays clear of the clock and split plates.
+const RACE_ANCHOR = 0.38;
+const raceCamera: SlalomCamera = { anchor: RACE_ANCHOR };
+// Once the race is decided the camera eases, by the time the result board
+// is up, to keep the riders past the line in the upper part of the view,
+// clear of the board.
+const BOARD_KEEP = 0.4;
+// The trail behind a rider: as far back as this (m), at most 10 s of it.
+const TRAIL_BACK = 19;
+const TRAIL_STEPS = 600;
+// The HUD's clock row ends 50 px down the view (54 px from 601 px wide)
+// and a split plate 100 px (106 px); callouts keep 6 px clear of them.
+const HUD_CLOCK_BOTTOM = { narrow: 50, wide: 54 };
+const HUD_SPLIT_BOTTOM = { narrow: 100, wide: 106 };
+const HUD_CLEAR = 6;
+
+const idleScene: StageScene = {
+  phase: "idle",
+  wall: 0,
+  t: 0,
+  rate: 1,
+  signal: null,
+  decided: false,
+  board: false,
+};
+
+function getScene(run: SlalomRun | null, nowMs: number): StageScene {
+  if (!run) return idleScene;
+
+  const { plan } = run;
+
+  if (run.skipped) {
+    return {
+      phase: "end",
+      // past every callout and camera move
+      wall: plan.endWall + CALLOUT_LIFE + 10,
+      t: plan.end,
+      rate: 1,
+      signal: null,
+      decided: true,
+      board: true,
+    };
+  }
+
+  const elapsed = (nowMs - run.signalStartMs) / 1000;
+  const wall = (nowMs - run.goMs) / 1000;
+  const signal =
+    wall < SIGNAL_LINGER
+      ? getSlalomSignalState(Math.max(0, elapsed), run.replay)
+      : null;
+
+  if (wall < 0) {
+    return { ...idleScene, phase: "signal", wall, signal };
+  }
+
+  return {
+    phase: wall < plan.endWall ? "race" : "end",
+    wall,
+    t: getSlalomPlaybackTime(plan, wall),
+    rate: getSlalomPlaybackRate(plan, wall),
+    signal,
+    decided: wall >= plan.decidedWall,
+    board: wall >= plan.decidedWall + slalomPlaybackRules.resultBoard,
+  };
+}
+
+// Wall seconds after the gates open when the playback reaches race time
+// `sim`: the plan read backwards.
+function getWallAt(plan: SlalomPlaybackPlan, sim: number) {
+  const segments = plan.segments;
+
+  if (segments.length === 0) return sim;
+
+  let lo = 0;
+  let hi = segments.length - 1;
+
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+
+    if (segments[mid].sim <= sim) lo = mid;
+    else hi = mid - 1;
+  }
+
+  const segment = segments[lo];
+
+  return segment.wall + (sim - segment.sim) / segment.rate;
+}
+
+type TimedCallout = SlalomCallout & { wall: number };
+
+type TimedSplit = {
+  wall: number;
+  n: number;
+  gate: number;
+  trailing: SlalomSide;
+  gap: number;
+};
+
+// What a run shows besides its frames, worked out once per run.
+type RunInfo = {
+  race: SlalomRace;
+  plan: SlalomPlaybackPlan;
+  callouts: TimedCallout[];
+  splits: TimedSplit[];
+  missed: Record<SlalomSide, number | null>;
+  // When each side is called out on screen, and how the board reads it.
+  out: Record<SlalomSide, { t: number; label: "DSQ" | "DNF" } | null>;
+  // The clock once the race is decided.
+  finishClock: string;
+};
+
+function describeRun(run: SlalomRun): RunInfo {
+  const { race, plan } = run;
+  const out: RunInfo["out"] = { RED: null, BLUE: null };
+
+  for (const event of race.events) {
+    if ((event.type === "dsq" || event.type === "dnf") && !out[event.side]) {
+      out[event.side] = {
+        t: event.t,
+        label: event.type === "dsq" ? "DSQ" : "DNF",
+      };
+    }
+  }
+
+  // The loser's run goes on past the end of the playback: only what the
+  // screen reaches pops up.
+  const shown = (t: number) => t <= plan.end;
+
+  return {
+    race,
+    plan,
+    callouts: getSlalomCallouts(race)
+      .filter((callout) => shown(callout.t))
+      .map((callout) => ({ ...callout, wall: getWallAt(plan, callout.t) })),
+    splits: race.events
+      .filter((event) => event.type === "split" && shown(event.t))
+      .map((event, index) => ({
+        wall: getWallAt(plan, event.t),
+        n: event.split ?? index + 1,
+        gate: event.gate ?? 0,
+        trailing: getOtherSlalomSide(event.side),
+        gap: event.gap ?? 0,
+      })),
+    missed: getSlalomMissedGates(race),
+    out,
+    finishClock: formatSlalomClock(
+      race.riders[race.winner].time ?? race.decidedAt,
+    ),
+  };
+}
+
+type HudCallout = {
+  key: string;
+  side: SlalomSide | null;
+  label: string;
+  flag: boolean;
+};
+
+// The HUD's pieces that come and go; their text and positions within a
+// frame are written straight to the page.
+type Hud = {
+  tag: "live" | "replay" | "finish" | null;
+  signal: { stage: SlalomSignalStage; lights: number } | null;
+  split: { n: number; gate: number; trailing: SlalomSide; gap: number } | null;
+  rate: number | null;
+  callouts: HudCallout[];
+  board: boolean;
+  lanes: boolean;
+};
+
+const idleHud: Hud = {
+  tag: null,
+  signal: null,
+  split: null,
+  rate: null,
+  callouts: [],
+  board: false,
+  lanes: true,
+};
+
+type ActiveCallout = { callout: TimedCallout; age: number; level: number };
+
+// The callouts up at `wall`, two at most over each rider.
+function getActiveCallouts(info: RunInfo, wall: number): ActiveCallout[] {
+  const active: ActiveCallout[] = [];
+
+  for (const callout of info.callouts) {
+    const age = wall - callout.wall;
+
+    if (age >= 0 && age < CALLOUT_LIFE) {
+      active.push({ callout, age, level: 0 });
+    }
+  }
+
+  for (const side of slalomSides) {
+    active
+      .filter((entry) => entry.callout.side === side)
+      .sort((a, b) => a.age - b.age)
+      .forEach((entry, index) => {
+        entry.level = index;
+      });
+  }
+
+  return active.filter((entry) => entry.level < 2);
+}
+
+function getHud(
+  run: SlalomRun | null,
+  info: RunInfo | null,
+  scene: StageScene,
+  active: readonly ActiveCallout[],
+): Hud {
+  if (!run || !info) return idleHud;
+
+  let split: Hud["split"] = null;
+
+  if (!scene.decided) {
+    for (const entry of info.splits) {
+      if (scene.wall >= entry.wall && scene.wall < entry.wall + SPLIT_HOLD) {
+        split = {
+          n: entry.n,
+          gate: entry.gate,
+          trailing: entry.trailing,
+          gap: entry.gap,
+        };
+      }
+    }
+  }
+
+  const callouts: HudCallout[] = active.map(({ callout }) => ({
+    key: callout.key,
+    side: callout.side,
+    label: callout.label,
+    flag: callout.flag,
+  }));
+
+  if (
+    info.race.photoT !== null &&
+    info.plan.photoWall !== null &&
+    scene.wall >= info.plan.photoWall
+  ) {
+    callouts.push({
+      key: "photo",
+      side: null,
+      label: "PHOTO FINISH",
+      flag: false,
+    });
+  }
+
+  return {
+    tag: scene.decided ? "finish" : run.replay ? "replay" : "live",
+    signal: scene.signal
+      ? { stage: scene.signal.stage, lights: scene.signal.lights }
+      : null,
+    split,
+    rate: scene.phase === "race" && scene.rate !== 1 ? scene.rate : null,
+    callouts,
+    board: scene.board,
+    lanes: !scene.board,
+  };
+}
+
+function hudKey(hud: Hud) {
+  return JSON.stringify(hud);
+}
+
+function clamp(value: number, min: number, max: number) {
+  return value < min ? min : value > max ? max : value;
+}
+
+function smoothstep(edge0: number, edge1: number, value: number) {
+  const u = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+
+  return u * u * (3 - 2 * u);
+}
+
+// The pop of a callout: up from 55% to a slight overshoot, then settled.
+function popScale(age: number) {
+  if (age < CALLOUT_POP) {
+    const u = age / CALLOUT_POP;
+
+    return 0.55 + 0.53 * (1 - (1 - u) * (1 - u));
+  }
+
+  return age < CALLOUT_POP + 0.1
+    ? 1.08 - 0.08 * ((age - CALLOUT_POP) / 0.1)
+    : 1;
+}
+
+function calloutAlpha(age: number) {
+  return age < CALLOUT_FADE
+    ? 1
+    : clamp(1 - (age - CALLOUT_FADE) / (CALLOUT_LIFE - CALLOUT_FADE), 0, 1);
+}
+
+// The trail behind rider `rider` (0 RED, 1 BLUE) at race time t, from the
+// recorded frames: every step back to TRAIL_BACK metres above the rider.
+// The points come from `pool` and are reused frame to frame.
+function fillTrail(
+  race: SlalomRace,
+  rider: 0 | 1,
+  t: number,
+  pool: SlalomTrailPoint[],
+  out: SlalomTrailPoint[],
+) {
+  out.length = 0;
+
+  const frames = race.frames;
+
+  if (!frames) return out;
+
+  const fields = SLALOM_FRAME_FIELDS;
+  const last = Math.min(race.steps, Math.floor(t / SLALOM_DT));
+
+  if (last < 1) return out;
+
+  const top = frames[(last * 2 + rider) * fields + 1] - TRAIL_BACK;
+  let first = last;
+
+  while (
+    first > 0 &&
+    last - first < TRAIL_STEPS &&
+    frames[((first - 1) * 2 + rider) * fields + 1] > top
+  ) {
+    first -= 1;
+  }
+
+  for (let step = first; step <= last; step += 1) {
+    const at = (step * 2 + rider) * fields;
+    const index = step - first;
+    let point = pool[index];
+
+    if (!point) {
+      point = { x: 0, y: 0, skid: 0 };
+      pool[index] = point;
+    }
+
+    point.x = frames[at];
+    point.y = frames[at + 1];
+    point.skid = frames[at + 8];
+    out.push(point);
+  }
+
+  return out;
+}
+
+// The timing board on the finish gantry: a running clock for a rider still
+// racing, the time once across the line, DSQ or DNF once called; the final
+// result once the result board is up.
+function getBoardTime(
+  info: RunInfo,
+  side: SlalomSide,
+  scene: StageScene,
+): number | string | null {
+  const rider = info.race.riders[side];
+  const out = info.out[side];
+
+  if (out && (scene.t >= out.t || scene.board)) return out.label;
+  if (rider.time !== null && (scene.t >= rider.time || scene.board)) {
+    return rider.time;
+  }
+
+  return scene.t > 0 ? scene.t : null;
+}
+
+const sideClass: Record<SlalomSide, string | undefined> = {
+  RED: styles.red,
+  BLUE: styles.blue,
+};
+
+export function SlalomStage(props: SlalomStageProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const clockRef = useRef<HTMLTimeElement>(null);
+  const calloutLayerRef = useRef<HTMLDivElement>(null);
+  const latest = useRef(props);
+  const [hud, setHud] = useState<Hud>(idleHud);
+
+  useEffect(() => {
+    latest.current = props;
+  });
+
+  // The sound plays only while the race is on screen and the page visible;
+  // the sound toggle itself switches it (see SlalomClient).
+  useEffect(() => attachSlalomAudio(() => latest.current.sound), []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+
+    if (!canvas || !ctx) return;
+
+    const renderer = createSlalomRenderer({
+      fontFamily: slalomDisplayFontStack,
+    });
+    const audio = getSlalomAudio();
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    // The HUD's larger layout, as in the style sheet.
+    const wide = window.matchMedia("(min-width: 601px)");
+    let onScreen = true;
+    const observer =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver((entries) => {
+            onScreen = entries.some((entry) => entry.isIntersecting);
+          });
+
+    observer?.observe(canvas);
+
+    const pools: Record<SlalomSide, SlalomTrailPoint[]> = { RED: [], BLUE: [] };
+    const trails: Record<SlalomSide, SlalomTrailPoint[]> = {
+      RED: [],
+      BLUE: [],
+    };
+    const widths = new WeakMap<HTMLElement, { w: number; h: number }>();
+    // The highest stack level over each rider this frame.
+    const stackTop: Record<SlalomSide, number> = { RED: 0, BLUE: 0 };
+    let info: RunInfo | null = null;
+    let lastHud = "";
+    let frameId = 0;
+    // What the sound has played for the run on screen.
+    let soundRunId = Number.NaN;
+    let lastLights = 0;
+    let lastT = 0;
+    let lastDecided = false;
+    let photoCheered = false;
+    let quiet = false;
+
+    const measure = (element: HTMLElement) => {
+      let box = widths.get(element);
+
+      if (!box) {
+        box = { w: element.offsetWidth, h: element.offsetHeight };
+        widths.set(element, box);
+      }
+
+      return box;
+    };
+
+    const playSound = (
+      run: SlalomRun | null,
+      scene: StageScene,
+      riders: readonly SlalomDrawRider[],
+    ) => {
+      const goQuiet = () => {
+        if (!quiet) {
+          audio.idle();
+          quiet = true;
+        }
+      };
+
+      if (!run || !info) {
+        soundRunId = Number.NaN;
+        goQuiet();
+        return;
+      }
+
+      const lights = scene.phase === "signal" ? (scene.signal?.lights ?? 0) : 4;
+
+      if (run.runId !== soundRunId) {
+        // A new run, or one already under way when the page opened: only
+        // what happens from here on sounds.
+        soundRunId = run.runId;
+        lastLights = lights;
+        lastT = scene.t;
+        lastDecided = scene.decided;
+        photoCheered =
+          info.plan.photoWall !== null && scene.wall >= info.plan.photoWall;
+        quiet = false;
+      }
+
+      if (run.skipped) {
+        goQuiet();
+        return;
+      }
+
+      if (lights > lastLights) {
+        if (lights >= 4) audio.beep(true);
+        else audio.beep();
+      }
+
+      lastLights = lights;
+
+      if (scene.phase === "race") {
+        quiet = false;
+
+        let speed = 0;
+        let edge = 0;
+        let skid = 0;
+        let leader = -Infinity;
+
+        for (const rider of riders) {
+          speed = Math.max(speed, rider.speed ?? 0);
+          edge = Math.max(edge, rider.lean);
+          skid = Math.max(skid, rider.skid);
+          leader = Math.max(leader, rider.y);
+        }
+
+        audio.carve(speed, edge, skid);
+        audio.setCrowd(getSlalomCrowdLevel(leader));
+
+        for (const event of info.race.events) {
+          if (event.t <= lastT || event.t > scene.t) continue;
+          if (event.type === "fall") audio.cheer(0.5, 1.6);
+          else if (event.type === "leadChange") audio.cheer(0.42, 1.4);
+        }
+
+        if (
+          !photoCheered &&
+          info.plan.photoWall !== null &&
+          scene.wall >= info.plan.photoWall
+        ) {
+          photoCheered = true;
+          audio.cheer(0.7, 2.2);
+        }
+
+        if (scene.decided && !lastDecided) {
+          audio.horn();
+          audio.cheer(0.95, 3);
+        }
+      } else if (scene.phase === "end") {
+        // The boards stop with the replay; the crowd settles a little later.
+        if (scene.wall >= info.plan.decidedWall + 3) goQuiet();
+        else audio.carve(0, 0);
+      }
+
+      lastT = scene.t;
+      lastDecided = scene.decided;
+    };
+
+    const placeHud = (
+      frame: SlalomFrameInfo,
+      scene: StageScene,
+      active: readonly ActiveCallout[],
+      shown: Hud,
+    ) => {
+      const layer = calloutLayerRef.current;
+
+      if (!layer || !info) return;
+
+      const width = frame.width;
+      const height = frame.height;
+      // The clock row, and a split plate while one is up, fill the top of
+      // the view: no callout reaches under them.
+      const layout = wide.matches ? "wide" : "narrow";
+      const reserved =
+        (shown.split ? HUD_SPLIT_BOTTOM[layout] : HUD_CLOCK_BOTTOM[layout]) +
+        HUD_CLEAR;
+
+      stackTop.RED = 0;
+      stackTop.BLUE = 0;
+
+      for (const entry of active) {
+        const side = entry.callout.side;
+
+        stackTop[side] = Math.max(stackTop[side], entry.level);
+      }
+
+      for (const node of Array.from(layer.children)) {
+        const element = node as HTMLElement;
+        const key = element.dataset.key;
+        let x = 0;
+        let y = 0;
+        let scale = 1;
+        let alpha = 0;
+        const box = measure(element);
+
+        if (key === "photo") {
+          let top = Infinity;
+
+          for (const side of slalomSides) {
+            const rider = frame.riders[side];
+
+            if (rider?.onScreen) top = Math.min(top, rider.calloutY);
+          }
+
+          const age = scene.wall - (info.plan.photoWall ?? 0);
+
+          x = width / 2;
+          y = clamp(
+            (top === Infinity ? height * 0.4 : top) - 8,
+            reserved + box.h,
+            Math.max(reserved + box.h, height - 8),
+          );
+          scale = reduceMotion ? 1 : popScale(age);
+          alpha = 1;
+        } else {
+          const entry = active.find((item) => item.callout.key === key);
+          const rider = entry ? frame.riders[entry.callout.side] : null;
+
+          if (entry && rider?.onScreen) {
+            const side = entry.callout.side;
+
+            x = clamp(
+              rider.calloutX,
+              box.w / 2 + 6,
+              Math.max(box.w / 2 + 6, width - box.w / 2 - 6),
+            );
+            // Stacked over the helmet, the newest lowest; when the stack
+            // would reach under the HUD, under the board instead, the
+            // newest highest.
+            y =
+              rider.calloutY - stackTop[side] * CALLOUT_STACK - box.h >=
+              reserved
+                ? rider.calloutY - entry.level * CALLOUT_STACK
+                : Math.max(
+                    reserved + box.h,
+                    rider.y +
+                      0.8 * frame.scale +
+                      box.h +
+                      entry.level * CALLOUT_STACK,
+                  );
+            scale = reduceMotion ? 1 : popScale(entry.age);
+            alpha = calloutAlpha(entry.age);
+          }
+        }
+
+        element.style.opacity = alpha.toFixed(3);
+        element.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+      }
+    };
+
+    const loop = () => {
+      frameId = requestAnimationFrame(loop);
+
+      const { run } = latest.current;
+      const nowMs = Date.now();
+
+      if (!run) info = null;
+      else if (!info || info.race !== run.race || info.plan !== run.plan) {
+        info = describeRun(run);
+      }
+
+      const current = info;
+      const scene = getScene(run, nowMs);
+      const racing = scene.phase === "race" || scene.phase === "end";
+      const active =
+        current && racing ? getActiveCallouts(current, scene.wall) : [];
+      const nextHud = getHud(run, current, scene, active);
+      const key = hudKey(nextHud);
+
+      if (key !== lastHud) {
+        lastHud = key;
+        setHud(nextHud);
+      }
+
+      // The riders on screen.
+      let riders: SlalomDrawRider[];
+      let lights = 0;
+      let gatesOpen = 0;
+      let time: number;
+      let board: SlalomFinishBoard | undefined;
+      let camera = raceCamera;
+
+      if (run && current && racing) {
+        riders = sampleSlalomFrame(current.race, scene.t);
+
+        for (let index = 0; index < riders.length; index += 1) {
+          const rider = riders[index];
+
+          rider.trail = fillTrail(
+            current.race,
+            index === 0 ? 0 : 1,
+            scene.t,
+            pools[rider.side],
+            trails[rider.side],
+          );
+          rider.missedGate = current.missed[rider.side];
+        }
+
+        gatesOpen = clamp(scene.wall / GATES_OPEN, 0, 1);
+        // A steady clock for the moving parts: the race clock, then the
+        // wall clock once the playback stops.
+        time = run.skipped
+          ? scene.t + performance.now() / 1000
+          : scene.t + Math.max(0, scene.wall - current.plan.endWall);
+        board = {
+          redTime: getBoardTime(current, "RED", scene),
+          blueTime: getBoardTime(current, "BLUE", scene),
+          winner: scene.decided ? current.race.winner : null,
+        };
+      } else {
+        riders = getSlalomReadyFrame();
+        lights = scene.signal ? Math.min(3, scene.signal.lights) : 0;
+        time =
+          scene.phase === "signal" && scene.signal
+            ? scene.signal.sinceGo
+            : performance.now() / 1000;
+      }
+
+      playSound(run, scene, riders);
+
+      const clock = clockRef.current;
+
+      if (clock && current) {
+        const text = scene.decided
+          ? current.finishClock
+          : formatSlalomClock(scene.t);
+
+        if (clock.textContent !== text) clock.textContent = text;
+      }
+
+      if (!onScreen) return;
+
+      const size = fitSlalomCanvas(canvas);
+
+      if (current && racing) {
+        const ease = smoothstep(
+          0,
+          slalomPlaybackRules.resultBoard,
+          scene.wall - current.plan.decidedWall,
+        );
+
+        if (ease > 0) {
+          const viewHeight = size.height / (size.width / 24);
+          const follow = getSlalomFollowTop(riders, raceCamera, viewHeight);
+          const keep = getSlalomFollowTop(
+            riders,
+            { anchor: RACE_ANCHOR, finishKeep: BOARD_KEEP },
+            viewHeight,
+          );
+
+          camera = { top: follow + (keep - follow) * ease };
+        }
+      }
+
+      const frame = renderer.draw(ctx, {
+        size,
+        camera,
+        riders,
+        lights,
+        gatesOpen,
+        board,
+        time,
+      });
+
+      placeHud(frame, scene, active, nextHud);
+    };
+
+    frameId = requestAnimationFrame(loop);
+
+    return () => {
+      cancelAnimationFrame(frameId);
+      observer?.disconnect();
+      renderer.dispose();
+    };
+  }, []);
+
+  const { run, className } = props;
+  const lanePick = run ? run.pick : props.idlePick;
+
+  return (
+    <section
+      aria-label="레이스 중계 화면"
+      className={className ? `${styles.stage} ${className}` : styles.stage}
+    >
+      <div className={styles.view}>
+        <canvas
+          aria-label="레드와 블루 두 코스를 나란히 내려오는 스노보더"
+          ref={canvasRef}
+          role="img"
+        />
+        <div aria-hidden="true" className={styles.hud}>
+          {hud.tag ? (
+            <div className={styles.hudTop}>
+              <div className={styles.clock}>
+                <span
+                  className={`${styles.tag} ${
+                    hud.tag === "live"
+                      ? styles.tagLive
+                      : hud.tag === "replay"
+                        ? styles.tagReplay
+                        : styles.tagFinish
+                  }`}
+                >
+                  {hud.tag === "live"
+                    ? "LIVE"
+                    : hud.tag === "replay"
+                      ? "REPLAY"
+                      : "FINISH"}
+                </span>
+                <time ref={clockRef} />
+              </div>
+              {hud.rate !== null ? (
+                <span
+                  className={`${styles.rate} ${hud.rate < 1 ? styles.rateSlow : ""}`}
+                >
+                  {hud.rate < 1 ? "슬로 모션" : "빨리 감기"}{" "}
+                  <b>{`${hud.rate}x`}</b>
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          {hud.split ? (
+            <div className={styles.splitRow}>
+              <div className={styles.split}>
+                {hud.split.trailing === "RED" ? (
+                  <SplitDelta side="RED" gap={hud.split.gap} />
+                ) : null}
+                <div className={styles.splitHead}>
+                  <b>SPLIT {hud.split.n}</b>
+                  <span>
+                    <i>·</i>기문 {hud.split.gate}
+                  </span>
+                </div>
+                {hud.split.trailing === "BLUE" ? (
+                  <SplitDelta side="BLUE" gap={hud.split.gap} />
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {hud.lanes
+            ? slalomSides.map((side) => (
+                <span
+                  className={`${styles.lane} ${sideClass[side]}`}
+                  key={side}
+                >
+                  {side}
+                  {lanePick === side ? <em>내 픽</em> : null}
+                </span>
+              ))
+            : null}
+
+          <div className={styles.callouts} ref={calloutLayerRef}>
+            {hud.callouts.map((callout) => (
+              <div
+                className={styles.calloutPos}
+                data-key={callout.key}
+                key={callout.key}
+              >
+                {callout.side === null ? (
+                  <span
+                    className={`${styles.callout} ${styles.calloutGold} ${styles.calloutLarge}`}
+                  >
+                    <i className={`${styles.ico} ${styles.icoCamera}`} />
+                    {callout.label}
+                  </span>
+                ) : (
+                  <span
+                    className={`${styles.callout} ${sideClass[callout.side]} ${
+                      callout.side === "BLUE" ? styles.calloutTiltRight : ""
+                    }`}
+                  >
+                    {callout.flag ? (
+                      <i className={`${styles.ico} ${styles.icoFlag}`} />
+                    ) : null}
+                    {callout.label}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {hud.signal ? (
+            <div className={styles.signalRow}>
+              <SignalPlate
+                lights={hud.signal.lights}
+                stage={hud.signal.stage}
+              />
+            </div>
+          ) : null}
+
+          {hud.board && run ? (
+            <div className={styles.boardRow}>
+              <ResultBoard run={run} />
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function SplitDelta({ side, gap }: { side: SlalomSide; gap: number }) {
+  return (
+    <div className={`${styles.splitDelta} ${sideClass[side]}`}>
+      <small>{side}</small>
+      <b>+{formatSlalomGap(gap)}</b>
+    </div>
+  );
+}
+
+function SignalPlate({
+  stage,
+  lights,
+}: {
+  stage: SlalomSignalStage;
+  lights: number;
+}) {
+  const step = (on: boolean, done: boolean) =>
+    `${styles.signalStep} ${on ? styles.on : done ? styles.done : ""}`;
+
+  return (
+    <div className={styles.signal}>
+      <span className={step(stage === "ready", stage !== "ready")}>
+        RIDERS READY
+      </span>
+      <span className={step(stage === "attention" && lights === 0, lights > 0)}>
+        ATTENTION
+      </span>
+      <span className={styles.signalLights}>
+        {[1, 2, 3].map((light) => (
+          <i className={lights >= light ? styles.on : undefined} key={light} />
+        ))}
+      </span>
+      <span className={`${styles.signalGo} ${stage === "go" ? styles.on : ""}`}>
+        GO
+      </span>
+    </div>
+  );
+}
+
+// The result board, up 0.5 s after the race is decided on screen: both
+// times and the gap (or DSQ and DNF), the photo-finish badge, and how the
+// pick did.
+function ResultBoard({ run }: { run: SlalomRun }) {
+  const { race } = run;
+  const winner = race.winner;
+  const loser = getOtherSlalomSide(winner);
+  const won = race.riders[winner];
+  const lost = race.riders[loser];
+  const missed = getSlalomMissedGates(race);
+  const digits = getSlalomTimeDigits(won.time, lost.time);
+  const outOf = (side: SlalomSide) =>
+    race.riders[side].status === "dsq" ? "DSQ" : "DNF";
+  const gateOf = (side: SlalomSide) =>
+    race.riders[side].status === "dsq"
+      ? (missed[side] ?? race.riders[side].gates)
+      : race.riders[side].gates;
+
+  const row = (side: SlalomSide, place: 1 | 2) => {
+    const rider = race.riders[side];
+    const isOut = rider.time === null;
+    const gap =
+      place === 2 && rider.time !== null && won.time !== null
+        ? `+${formatSlalomGapBetween(won.time, rider.time, digits)}`
+        : "";
+
+    return (
+      <li
+        className={`${sideClass[side]} ${isOut && place === 2 ? styles.out : ""}`}
+        key={side}
+      >
+        <span className={styles.boardPos}>
+          {isOut && place === 2 ? "–" : place}
+        </span>
+        <span className={styles.boardSide}>{side}</span>
+        {rider.time !== null ? (
+          <span className={styles.boardTime}>
+            {formatSlalomTime(rider.time, digits)}
+          </span>
+        ) : (
+          <span className={styles.boardDsq}>
+            {rider.status === "dsq" ? (
+              <i className={`${styles.ico} ${styles.icoFlag}`} />
+            ) : null}
+            {outOf(side)}
+            <small>기문 {gateOf(side)}</small>
+          </span>
+        )}
+        <span className={styles.boardGap}>{gap}</span>
+      </li>
+    );
+  };
+
+  let bet: { text: string; won: boolean } | null = null;
+
+  if (run.pick) {
+    const pickWon = run.pick === winner;
+    const name = slalomSideNames[run.pick];
+
+    if (run.amount > 0) {
+      const profit = Number(getSlalomPayout(BigInt(run.amount))) - run.amount;
+
+      bet = {
+        won: pickWon,
+        text: pickWon
+          ? `내 픽 ${name} · 적중! +${formatSlalomPoints(profit)}P`
+          : `내 픽 ${name} · 낙첨 −${formatSlalomPoints(run.amount)}P`,
+      };
+    } else {
+      bet = {
+        won: pickWon,
+        text: pickWon ? `내 픽 ${name} · 적중!` : `내 픽 ${name} · 아쉽네요`,
+      };
+    }
+  }
+
+  return (
+    <div className={styles.board}>
+      <div className={styles.boardHead}>
+        <b>RACE {run.raceNo} RESULT</b>
+        {race.photoT !== null ? (
+          <span className={styles.boardBadge}>
+            <i className={`${styles.ico} ${styles.icoCamera}`} />
+            PHOTO FINISH
+          </span>
+        ) : null}
+      </div>
+      <div className={`${styles.boardWinner} ${sideClass[winner]}`}>
+        <small>WINNER</small>
+        <b>{winner}</b>
+        {race.decidedBy !== "finish" ? (
+          <span>
+            {loser} {outOf(loser)} <em>(기문 {gateOf(loser)})</em>
+          </span>
+        ) : null}
+      </div>
+      <ol className={styles.boardRows}>
+        {row(winner, 1)}
+        {row(loser, 2)}
+      </ol>
+      {bet ? (
+        <p
+          className={`${styles.boardBet} ${bet.won ? styles.win : styles.lose}`}
+        >
+          {bet.text}
+        </p>
+      ) : null}
+    </div>
+  );
+}

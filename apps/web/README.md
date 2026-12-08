@@ -76,6 +76,21 @@ The race model is in the [repository README](../../README.md#race-model).
 
 `src/lib/bk-bmx-local.ts` runs `packages/shared/src/bmx-local.ts` inside the device store. The design is in [docs/23_BK_BMX_DESIGN.md](../../docs/23_BK_BMX_DESIGN.md), and the race model in the [repository README](../../README.md#bmx-race-model).
 
+## BK Slalom Screen
+
+`/slalom` races two snowboarders down mirrored red and blue courses on the device (`src/app/slalom/`):
+
+- Header: the device's points, the daily reward, a sound toggle, and 홈. Sound stays off until it is turned on; `slalom-audio.ts` makes the start beeps, the carving, the crowd, and the finish horn with Web Audio, with no sound files.
+- Race card (`slalom-client.tsx`): the race number and its state, 레드 and 블루 at x1.97 (the left and right courses), the stakes 구경만, 100, 500, and 1,000, what the stake pays back, 출발, 다시 보기, 결과로 건너뛰기, and the race's seed once it has run. The result line reads 적중! with the points won, 낙첨 with the stake, or for 구경만 just 적중! or 아쉽네요.
+- Course view: `slalom-stage.tsx` turns the clock into a scene every animation frame, the start signal and then the race on the engine's playback plan, and `slalom-renderer.ts` draws it on a canvas with the art in `slalom-art.ts`: a chase camera over the slope, the gates, carve trails and skid marks, spray, the start house and its lights, and the finish gantry with the timing board. HTML over the canvas holds the clock, the split box with the gap beside the side behind, the lane labels with 내 픽, English callouts over the riders, the start-signal plate, the rate during slow motion and fast-forward, and the result board.
+- Recent results: the last 20 revealed races as red and blue dots, each side's wins, and the current streak ("레드 3연승 중") with its dots underlined, from the view's `recent`; a race joins only once its result is shown.
+- Commentary (`slalom-feed.tsx`, with the Korean lines from `slalom-commentary.ts`): the start reactions, splits, mistakes, falls, disqualifications, and the finish so far, newest first.
+- Start: `startLocalSlalomRace` in `src/lib/bk-slalom-local.ts` places the bet, runs and settles the race, and returns it with the result held back. The screen plays the stored race from `loadLocalSlalomReplay`; the result line, the payout in the balance, and the recent strip wait until the winner crosses the line on screen (`finishedAt`), and 결과로 건너뛰기 calls `revealLocalSlalomRace` to show them at once. A reload mid-race picks the playback up where it is, and a race that finished before the page opened stays off the course.
+- 다시 보기 plays the last race again from its seed after a one-second start signal. It plays on the screen only and changes nothing on the device.
+- Type: Barlow Condensed for the timing graphics and callouts, self-hosted with `next/font` (`slalom-fonts.ts`) so it also works offline; Korean text uses the device's own fonts. The page has the light BK Games look only (`slalom.module.css`, `slalom-stage.module.css`).
+
+`src/lib/bk-slalom-local.ts` runs `packages/shared/src/slalom-local.ts` inside the device store. The design is in [docs/24_BK_SLALOM_DESIGN.md](../../docs/24_BK_SLALOM_DESIGN.md), and the race model in the [repository README](../../README.md#slalom-race-model).
+
 ## Blackjack And Baccarat Tables
 
 Both tables are hidden from players for now. The lobby leaves them out (`hidden` in `src/app/_home/game-list.tsx`), `next.config.ts` redirects `/blackjack` and `/baccarat` to `/`, and `public/sw.js` caches neither their pages nor the card faces. Undoing those three changes brings them back. Everything below is unchanged and still builds.

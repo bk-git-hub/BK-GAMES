@@ -1,0 +1,1049 @@
+/* BK Slalom: a winter broadcast feed beside a race card, in BK Games' cream,
+   ink, and navy, with RED and BLUE for the two courses. The course feed and
+   the commentary are styled in slalom-stage.module.css; this file holds the
+   page, its header, the race card, and the recent-results strip. Phone
+   first; the desktop layout starts at 601px. */
+
+.page {
+  --bg: #f7efe2;
+  --card: #fff8ed;
+  --card2: #fffdf7;
+  --ink: #111827;
+  --sub: #4b5874;
+  --soft: #e6d6bb;
+  --line: #111827;
+  --shadow: #0b3b73;
+  --dot: rgb(11 59 115 / 16%);
+  --red: #c8272e;
+  --red-dark: #8e1a20;
+  --blue: #1f5fd1;
+  --blue-dark: #123d8f;
+  --navy: #0b3b73;
+  --good: #0f7a4c;
+  --bad: #b4232a;
+  --gold: #f2c230;
+  --snow: #f4f8fc;
+  --plate: #141b2b;
+  --hud-shadow: 0 3px 0 rgb(11 59 115 / 22%);
+  --display: var(--slalom-display), "Arial Narrow", sans-serif;
+  --ui:
+    "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic",
+    "Noto Sans KR", system-ui, sans-serif;
+
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100vh;
+  padding: 12px 12px 22px;
+  overflow-x: clip;
+  background-color: var(--bg);
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    var(--dot) 1px,
+    transparent 0
+  );
+  background-size: 18px 18px;
+  color: var(--ink);
+  color-scheme: light;
+  font: 16px/1.5 var(--ui);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.page > * {
+  width: 100%;
+  max-width: 1180px;
+  margin-inline: auto;
+}
+
+.page :where(*, *::before, *::after) {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.page :where(h1, h2, p) {
+  margin: 0;
+}
+
+.page :where(button) {
+  color: inherit;
+  font: inherit;
+}
+
+.page button:focus-visible,
+.page a:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+
+.page button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  transform: none;
+}
+
+.red {
+  --side: var(--red);
+  --side-dark: var(--red-dark);
+  --side-wash: #fbeceb;
+}
+
+.blue {
+  --side: var(--blue);
+  --side-dark: var(--blue-dark);
+  --side-wash: #ebf1fc;
+}
+
+/* ---------- Header ---------- */
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 14px;
+  border: 2px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 5px 6px 0 var(--shadow);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mark {
+  color: var(--red);
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.brand h1 {
+  font-size: 26px;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.brand p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--sub);
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* The two courses as a tiny mirrored gate pair before the subtitle. */
+.brand p::before {
+  content: "";
+  flex: none;
+  width: 17px;
+  height: 11px;
+  background: linear-gradient(90deg, var(--red) 50%, var(--blue) 50%);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 11'%3E%3Cpath d='M0.6 0.4L7.4 10.6H0.6zM16.4 0.4L9.6 10.6H16.4z' fill='black'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 11'%3E%3Cpath d='M0.6 0.4L7.4 10.6H0.6zM16.4 0.4L9.6 10.6H16.4z' fill='black'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.wallet {
+  display: grid;
+  justify-items: end;
+  margin-left: auto;
+  line-height: 1.15;
+}
+
+.wallet > span {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.wallet strong {
+  font: 800 26px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.wallet strong small {
+  margin-left: 1px;
+  font-size: 0.72em;
+}
+
+.topActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.reward,
+.home {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--card2);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease;
+}
+
+.reward {
+  flex: 1;
+}
+
+.reward:not(:disabled) {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+}
+
+.reward:hover:not(:disabled),
+.home:hover {
+  transform: translateY(-1px);
+}
+
+.sound {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--card2);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease;
+}
+
+.sound:hover {
+  transform: translateY(-1px);
+}
+
+.sound svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.sound .speaker {
+  fill: currentColor;
+}
+
+.sound[aria-pressed="true"] {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+
+/* ---------- Layout: one column on a phone ---------- */
+
+.grid {
+  display: grid;
+  grid-template-areas:
+    "stage"
+    "side"
+    "feed";
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.stageArea {
+  grid-area: stage;
+  scroll-margin-top: 12px;
+}
+
+.side {
+  display: grid;
+  grid-area: side;
+  align-items: start;
+  gap: 14px;
+}
+
+.feedArea {
+  grid-area: feed;
+}
+
+/* ---------- Cards ---------- */
+
+.card {
+  padding: 14px 12px 16px;
+  border: 2px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 5px 6px 0 var(--shadow);
+}
+
+.card h2 {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cardHead small {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: right;
+}
+
+/* ---------- Race card ---------- */
+
+.race {
+  min-width: 0;
+}
+
+.raceHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--card2);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.pill::before {
+  content: none;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+/* 출발 신호: an amber beep light on ink. */
+.pillSignal {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.pillSignal::before {
+  content: "";
+  background: #ffb020;
+  box-shadow: 0 0 0 2.5px rgb(255 176 32 / 30%);
+}
+
+/* 진행 중: a broadcast live dot on ink (red fill would read as a side). */
+.pillLive {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.pillLive::before {
+  content: "";
+  background: #ff4d4f;
+  box-shadow: 0 0 0 2.5px rgb(255 77 79 / 30%);
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+.pillReplay {
+  border-color: var(--navy);
+  background: #e4ebf6;
+  color: var(--navy);
+}
+
+.pillDone {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* RED (left course) and BLUE (right course). The pair is the container
+   the course labels below fit themselves to. */
+.sides {
+  display: grid;
+  container-type: inline-size;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.sideButton {
+  position: relative;
+  display: grid;
+  grid-template-areas:
+    "flag name mark"
+    "foot foot foot";
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 7px;
+  min-height: 92px;
+  padding: 11px 11px 10px 12px;
+  border: 2px solid var(--side);
+  border-radius: 14px;
+  background: var(--side-wash);
+  box-shadow: 0 4px 0 var(--side);
+  color: var(--side-dark);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background 0.12s ease;
+}
+
+.sideButton:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.sideButton:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--side);
+  transform: translateY(3px);
+}
+
+.sideButton[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--side);
+  box-shadow: 0 4px 0 var(--ink);
+  color: #fff;
+}
+
+.sideButton[aria-pressed="true"]:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.page .sideButton:disabled[aria-pressed="true"] {
+  opacity: 1;
+}
+
+/* The gate panel: a triangle between a tall inner pole and a short outer
+   one. */
+.sideFlag {
+  grid-area: flag;
+  width: 17px;
+  height: 18px;
+  background: currentColor;
+  color: var(--side);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 18'%3E%3Cpath d='M2 1.5V17.5M15 12V17.5' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M2 2.2L15 12.4H2z' fill='black'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 18'%3E%3Cpath d='M2 1.5V17.5M15 12V17.5' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M2 2.2L15 12.4H2z' fill='black'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.sideButton[aria-pressed="true"] .sideFlag {
+  color: #fff;
+}
+
+.sideName {
+  grid-area: name;
+  font-size: 19px;
+  font-weight: 850;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+
+/* Radio mark: an empty ring, a check when picked, a lock while racing. */
+.sideMark {
+  display: grid;
+  grid-area: mark;
+  justify-self: end;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--side);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--side);
+}
+
+.sideMark::after {
+  content: none;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: var(--ico, none) center / contain no-repeat;
+  mask: var(--ico, none) center / contain no-repeat;
+}
+
+.sideButton[aria-pressed="true"] .sideMark {
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4.6 12.6l4.8 4.8L19.6 7.2' fill='none' stroke='black' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+  border-color: #fff;
+}
+
+.sideButton[aria-pressed="true"] .sideMark::after {
+  content: "";
+}
+
+.sideButton:disabled[aria-pressed="true"] .sideMark {
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='4.5' y='10.2' width='15' height='11' rx='2.6' fill='black'/%3E%3Cpath d='M8 10.6V7.9a4 4 0 0 1 8 0v2.7' fill='none' stroke='black' stroke-width='2.8'/%3E%3C/svg%3E");
+}
+
+/* The odds bottom left and the course bottom right, on one line; a course
+   that runs out of room goes under the odds rather than over them. */
+.sideFoot {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: foot;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.sideOdds {
+  color: var(--side);
+  font: italic 800 32px/0.9 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.sideButton[aria-pressed="true"] .sideOdds {
+  color: #fff;
+}
+
+.sideCourse {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.2;
+  opacity: 0.85;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Buttons under 170px wide (most phones, and the tablet's two columns):
+   the course in two lines beside the odds, alike on both buttons. */
+@container (max-width: 349px) {
+  .sideCourse {
+    max-width: 3.5em;
+    white-space: normal;
+    word-break: keep-all;
+  }
+}
+
+/* Under 147px (the narrowest phones): on one line under the odds. */
+@container (max-width: 303px) {
+  .sideCourse {
+    max-width: none;
+    white-space: nowrap;
+  }
+}
+
+/* The side that won the race on the card. */
+.sideWon {
+  position: absolute;
+  top: -11px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 850;
+  line-height: 1.3;
+}
+
+/* Amount chips. */
+.stakes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.stakes button,
+.ghost {
+  min-height: 44px;
+  padding: 0 6px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--card2);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 750;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease;
+}
+
+.stakes button[aria-pressed="true"] {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+
+.stakes button:hover:not(:disabled),
+.ghost:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+/* 받을 포인트. */
+.payout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 56px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1.5px dashed var(--soft);
+  border-radius: 12px;
+  background: var(--card2);
+}
+
+.payout p {
+  display: grid;
+  line-height: 1.3;
+}
+
+.payout p span {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.payout p small {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.payout > b {
+  font: 800 30px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.payout > b small {
+  margin-left: 1px;
+  font-size: 0.7em;
+}
+
+.payout em {
+  color: var(--side);
+  font-style: normal;
+  font-weight: 800;
+}
+
+/* No side picked (관전) or 구경만: the line explains, no number. */
+.payoutMuted p span {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.payoutMuted > b {
+  color: var(--sub);
+  font-size: 22px;
+}
+
+.payoutTag {
+  flex: none;
+  padding: 5px 11px 4px;
+  border-radius: 999px;
+  background: #efe4d1;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* A refused start. */
+.payoutAlert {
+  border-style: solid;
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.payoutAlert p span {
+  font-weight: 750;
+}
+
+/* The result: 적중 (good), 낙첨 (bad), or the winner when watching. */
+.banner {
+  display: grid;
+  grid-template-areas:
+    "title who"
+    "sub who";
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 56px;
+  margin-top: 10px;
+  padding: 8px 10px 8px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--card2);
+}
+
+.banner strong {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: title;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+.banner strong b {
+  font: italic 800 30px/0.95 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.banner > small {
+  grid-area: sub;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.bannerWin {
+  background: var(--good);
+  box-shadow: 0 4px 0 var(--ink);
+  color: #fff;
+}
+
+.bannerWin > small {
+  color: rgb(255 255 255 / 88%);
+}
+
+.bannerLose {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.bannerPlain {
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.won {
+  display: grid;
+  grid-area: who;
+  justify-items: center;
+  gap: 1px;
+  min-width: 58px;
+  padding: 5px 8px 4px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--side);
+  color: #fff;
+  line-height: 1;
+}
+
+.won b {
+  font: italic 800 19px/1 var(--display);
+  letter-spacing: 0.05em;
+}
+
+.won small {
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* The main button and the two below it. */
+.go {
+  width: 100%;
+  min-height: 54px;
+  margin-top: 12px;
+  border: 2px solid #071c3f;
+  border-radius: 12px;
+  background: var(--navy);
+  box-shadow: 0 5px 0 #071c3f;
+  color: #fff;
+  cursor: pointer;
+  font-size: 19px;
+  font-weight: 850;
+  transition:
+    background 0.14s ease,
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.go:hover:not(:disabled) {
+  background: #0e4a8f;
+  transform: translateY(-1px);
+}
+
+.go:active:not(:disabled) {
+  box-shadow: 0 2px 0 #071c3f;
+  transform: translateY(3px);
+}
+
+.row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.seed {
+  margin-top: 10px;
+  color: var(--sub);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.seed b {
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- Recent results ---------- */
+
+.recent {
+  min-width: 0;
+}
+
+.dots {
+  display: grid;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px 4px;
+  padding: 10px 8px 8px;
+  border: 1.5px solid var(--soft);
+  border-radius: 12px;
+  background: var(--card2);
+}
+
+.dots i {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--side);
+  box-shadow: inset 0 -1.5px 0 rgb(0 0 0 / 22%);
+}
+
+.dots i.dotEmpty {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--soft);
+}
+
+.dots i.dotNew {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 1px;
+}
+
+/* The current run: a bar under its dots. */
+.streakBar {
+  grid-row: 2;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--side);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 5px 2px 0;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.recentFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  margin-top: 10px;
+}
+
+.streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px 5px 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--side);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.streak::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.infoIcon {
+  display: inline-block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' fill='black' d='M12 2.2a9.8 9.8 0 1 1 0 19.6 9.8 9.8 0 0 1 0-19.6zM10.7 10.4h2.6v7.4h-2.6zM12 5.9a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' fill='black' d='M12 2.2a9.8 9.8 0 1 1 0 19.6 9.8 9.8 0 0 1 0-19.6zM10.7 10.4h2.6v7.4h-2.6zM12 5.9a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.foot {
+  color: var(--sub);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------- Desktop ---------- */
+
+@media (min-width: 601px) {
+  .page {
+    gap: 18px;
+    padding: 20px max(16px, 2vw) 28px;
+  }
+
+  .top {
+    padding: 14px 20px;
+    border-radius: 22px;
+    box-shadow: 8px 9px 0 var(--shadow);
+  }
+
+  .brand {
+    gap: 14px;
+  }
+
+  .mark {
+    font-size: 42px;
+  }
+
+  .brand h1 {
+    font-size: 34px;
+  }
+
+  .wallet strong {
+    font-size: 30px;
+  }
+
+  .topActions {
+    width: auto;
+  }
+
+  .reward {
+    flex: none;
+  }
+
+  .grid,
+  .side {
+    gap: 18px;
+  }
+
+  /* The course is tall: keep it to a comfortable width. */
+  .stageArea {
+    justify-self: center;
+    width: min(100%, 540px);
+  }
+
+  .card {
+    padding: 16px 16px 18px;
+    border-radius: 22px;
+    box-shadow: 8px 9px 0 var(--shadow);
+  }
+}
+
+@media (min-width: 760px) {
+  .side {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* The course beside the race card, sized to the window's height and kept in
+   view while the column beside it scrolls. */
+@media (min-width: 980px) {
+  .grid {
+    grid-template-areas:
+      "stage side"
+      "stage feed";
+    grid-template-columns: auto minmax(340px, 440px);
+    grid-template-rows: auto 1fr;
+    justify-content: center;
+  }
+
+  .stageArea {
+    position: sticky;
+    top: 16px;
+    width: clamp(330px, calc((100svh - 140px) * 0.75), 600px);
+  }
+
+  .side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page * {
+    transition: none !important;
+  }
+
+  .pillLive::before {
+    animation: none;
+  }
+}

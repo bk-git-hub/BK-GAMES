@@ -516,6 +516,25 @@ Lesson:
 
 - Hiding a close result means holding back everything on screen that reacts to the winner, the board, the clock, the feed, the sound, and the riders, until one shared moment, and the evidence shown then has to come from the same frames and the same instant as the official time, or the photo and the clock will disagree. Once the photo has spoken, every number after it has to read the race the way the photo did, and a label that names the photo belongs only where the photo is shown.
 
+### Slalom v2 Race Model: Speed, Turns, and Close Racing (2026-12-08)
+
+Problem:
+
+- BK Slalom looked slow next to a real parallel giant slalom: the riders averaged about 60 km/h and held a near-steady speed through every gate, so a turn read as a wiggle rather than a brake and a drive. The lead changed between splits in only 44% of races, 0.10 s finishes were under one race in five, and a rider's day form (±1% speed) often decided the race from the top. Speeding the playback up was not the answer; the riders themselves had to go faster and the corners had to bite.
+- A dead heat to the 1/1000 s went to rider A by rule, even when the frames showed the other board on the line first.
+
+Correction:
+
+- `slalom-v2` raises the section top speeds (about 83 km/h on the steep top, 77 in the middle, 84 on the bottom steep) and adds a turn rhythm: each turn scrubs speed from 5 m before the pole to 4 m after it and drives it back down to the next turn, both in proportion to u^2, so a turn takes the same share of the speed at any pace. Each turn's sharpness is rolled per rider and gate (1 ± 0.53 times an average turn), so a sharper turn carries speed out and a scrappy one costs it. The speed swings about 16% within a turn, peaks over 90 km/h driving out of the bottom turns (race peak median about 94 km/h), and the winning time median is 20.50 s (about 74 km/h).
+- Day form shrinks to ±0.2%, the clean-line speed kick goes, and the pressure rule becomes a chase: a rider more than 0.02 s behind at the last gate rides faster the further back they are, up to 3.5% more top speed flat out from 0.08 s, with mistakes up to 1.5 times as likely. Over 10,000 practice races the lead changes between splits in 69.00% of races (was 43.64%), the rider behind at gate 15 wins 29.20% (was 14.90%), 30.25% finish within 0.10 s (was 18.59%), and 16.35% within 0.05 s. Falls (13.54%) and riders out (2.77%) stay as they were, and RED still wins 50.29% by the course draw.
+- The first board across the line wins even when both times read the same to the 1/1000 s: the winner compares the exact crossings, so the photo-finish review always shows the winner reaching the line first. Only an exact tie would go to A. The 14 dead heats in the practice races split 8 to A and 6 to B, and the decisive frame now marks how far short the other board is in centimetres, since the time gap reads +0.000.
+- The photo-finish slow motion uses the review's 0.05 s threshold (`photoGap`), so a PHOTO FINISH always comes with the photo. The start signal to the result averages 24.58 s (was 28.72 s), with the review on about one race in six. The carve sound's top speed follows the new peak.
+- The version bump retires every stored race from before the photo-finish review: those now show their stored result, so the screen's guard for a pre-review record playing without its review is gone.
+
+Lesson:
+
+- A sense of speed is not the playback rate: it comes from speed that changes, slow into the pole and fast out of it, and close racing comes from many small swings both riders can win or lose rather than one big difference set at the start.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

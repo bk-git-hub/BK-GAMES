@@ -673,6 +673,14 @@
   text-align: right;
 }
 
+/* Under a dead heat's +0.000: the photo decided it. */
+.boardGap small {
+  display: block;
+  margin-top: 4px;
+  color: var(--gold);
+  font: 700 12px/1 var(--ui);
+}
+
 /* DSQ or DNF in place of a time. */
 .boardDsq {
   display: inline-flex;

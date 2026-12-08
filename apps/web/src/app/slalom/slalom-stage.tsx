@@ -1326,6 +1326,8 @@ function ResultBoard({ run }: { run: SlalomRun }) {
       place === 2 && rider.time !== null && won.time !== null
         ? `+${formatSlalomGapBetween(won.time, rider.time, digits)}`
         : "";
+    // A dead heat to 1/1000 s: the photo decided it, so the +0.000 says so.
+    const byPhoto = place === 2 && rider.time !== null && rider.time === won.time;
 
     return (
       <li
@@ -1349,7 +1351,10 @@ function ResultBoard({ run }: { run: SlalomRun }) {
             <small>기문 {gateOf(side)}</small>
           </span>
         )}
-        <span className={styles.boardGap}>{gap}</span>
+        <span className={styles.boardGap}>
+          {gap}
+          {byPhoto ? <small>사진 판정</small> : null}
+        </span>
       </li>
     );
   };

@@ -105,8 +105,8 @@ export function describeSlalomWin(outcome: SlalomOutcome, photoReview = false) {
   const lost = outcome.times[loser];
 
   if (won === null) return "두 선수 모두 완주 못 함";
-  // A dead heat to 1/1000 s goes to one of them by the rules.
-  if (lost === won) return "1/1000초까지 같은 기록";
+  // A dead heat to 1/1000 s goes to the first across the line, on the photo.
+  if (lost === won) return "1/1000초까지 같은 기록 · 사진 판정";
   if (lost !== null) {
     return `${formatSlalomGapBetween(won, lost, getSlalomTimeDigits(won, lost, photoReview))}초 차`;
   }
@@ -127,7 +127,7 @@ export function describeSlalomLoss(
   const lost = outcome.times[pick];
 
   if (won !== null && lost === won) {
-    return `1/1000초까지 같은 기록이었지만 ${name(outcome.winner)}가 이겼어요`;
+    return `1/1000초까지 같은 기록, 사진 판정으로 ${name(outcome.winner)}가 이겼어요`;
   }
   if (won !== null && lost !== null) {
     return `${name(outcome.winner)}가 ${formatSlalomGapBetween(won, lost, getSlalomTimeDigits(won, lost, photoReview))}초 먼저 들어왔어요`;
@@ -190,7 +190,7 @@ function describeFinish(
       return `${line} · ${name(other)} ${exit.type === "dsq" ? "실격" : "미완주"}`;
     }
     if (race.margin === 0) {
-      return `결승! 1/1000초까지 같은 기록, ${name(side)}가 이겼어요`;
+      return `결승! 1/1000초까지 같은 기록, 사진 판정으로 ${name(side)}가 이겼어요`;
     }
 
     const gap = formatSlalomGapBetween(

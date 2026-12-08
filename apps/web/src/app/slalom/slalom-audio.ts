@@ -46,8 +46,10 @@ const CARVE_GAIN = 0.36;
 const SCRAPE_GAIN = 0.12;
 // The crowd's murmur between races and up the hill, 0..1.
 const CROWD_MURMUR = 0.1;
-// Speed (m/s) at which the boards sound loudest: the course's top speed.
-const SPEED_TOP = 20;
+// Speed (m/s) at which the boards sound loudest: about the fastest a rider
+// goes, driving out of a turn on the bottom steep (about 94 km/h), so the
+// sound still rises and falls with every turn's scrub and drive.
+const SPEED_TOP = 26;
 
 function clamp01(v: number) {
   if (!Number.isFinite(v)) return 0;

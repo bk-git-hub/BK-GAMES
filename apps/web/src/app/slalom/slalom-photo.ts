@@ -637,8 +637,9 @@ export function drawSlalomPhoto(
     ctx.restore();
   }
 
-  // the decisive frame: how far short of the line the other board is
-  if (shot.stage === "decisive" && !photo.deadHeat) {
+  // the decisive frame: how far short of the line the other board is, in
+  // time, or, in a dead heat the time cannot split, in centimetres
+  if (shot.stage === "decisive") {
     const side = photo.loser;
     const box = boxes[side];
     const { tip, noseX } = crops[side];
@@ -666,7 +667,10 @@ export function drawSlalomPhoto(
     ctx.stroke();
     ctx.restore();
 
-    const text = `+${formatSlalomTime(photo.margin, 3)}`;
+    const short = FINISH - frame.riders[side === "RED" ? 0 : 1].y;
+    const text = photo.deadHeat
+      ? `+${Math.max(0.1, short * 100).toFixed(1)}cm`
+      : `+${formatSlalomTime(photo.margin, 3)}`;
     const chipY = clamp((top + L) / 2 - px * 0.66, 30, L - px * 1.32 - 3);
 
     ctx.font = font(800, px, family);

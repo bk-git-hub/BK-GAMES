@@ -18,6 +18,7 @@ import {
   SLALOM_DT,
   SLALOM_FRAME_FIELDS,
   runSlalomRace,
+  slalomRaceRules,
   slalomRiderStates,
   type SlalomRace,
   type SlalomRaceEvent,
@@ -258,7 +259,7 @@ describe("BK Slalom playback", () => {
   });
 
   it("slows a photo finish to 0.3 for 1.2 s, once", () => {
-    const race = runSlalomRace(getSlalomPracticeSeed(4));
+    const race = runSlalomRace(getSlalomPracticeSeed(258));
     const plan = planSlalomPlayback(race, null);
     const index = plan.segments.findIndex((segment) => segment.rate === rules.photoRate);
     const slow = plan.segments[index];
@@ -349,6 +350,8 @@ describe("BK Slalom playback", () => {
 describe("BK Slalom photo-finish review", () => {
   it("reviews a race decided at the line by less than 0.05 s, a dead heat included", () => {
     expect(rules.reviewGap).toBe(0.05);
+    // Every photo finish decided at the line goes to the review.
+    expect(slalomRaceRules.photoGap).toBe(rules.reviewGap);
 
     for (const margin of [0, 0.001, 0.016, 0.049]) {
       const race = planned([], 25, 24.8, margin);
@@ -409,13 +412,13 @@ describe("BK Slalom photo-finish review", () => {
     }
   });
 
-  it("reviews practice race 4, decided by 0.016 s, after both riders are across", () => {
-    const race = runSlalomRace(getSlalomPracticeSeed(4));
+  it("reviews practice race 258, decided by 0.013 s, after both riders are across", () => {
+    const race = runSlalomRace(getSlalomPracticeSeed(258));
 
     for (const pick of [null, "RED", "BLUE"] as const) {
       const plan = planSlalomPlayback(race, pick);
 
-      expect(race.margin).toBe(0.016);
+      expect(race.margin).toBe(0.013);
       expect(hasSlalomPhotoReview(race)).toBe(true);
       expect(plan.reviewWall).toBe(plan.endWall);
       expect(plan.decidedWall - plan.endWall).toBeCloseTo(rules.review, 9);

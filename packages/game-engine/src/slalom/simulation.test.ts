@@ -10,6 +10,7 @@ import {
   type SlalomSide,
 } from "./course";
 import { getSlalomPracticeSeed } from "./odds";
+import { sampleSlalomFrame } from "./playback";
 import { createSlalomSeedFromKey } from "./random";
 import {
   SLALOM_FRAME_FIELDS,
@@ -33,15 +34,17 @@ function flipDraw(seed: string) {
 }
 
 // Practice races of the kinds the tests need: a fall, a photo finish, a
-// disqualification, a rider who stays down, a dead heat.
+// disqualification, a rider who stays down, and two dead heats to the
+// 1/1000 s, one won by rider B and one by rider A.
 const fallSeed = getSlalomPracticeSeed(3);
-const photoSeed = getSlalomPracticeSeed(4);
+const photoSeed = getSlalomPracticeSeed(258);
 const dsqSeed = getSlalomPracticeSeed(7);
 const dnfSeed = getSlalomPracticeSeed(57);
 const twoFallsSeed = getSlalomPracticeSeed(29);
-const deadHeatSeed = getSlalomPracticeSeed(717);
-// Both riders out: RED misses gate 6, BLUE gate 16; and both stay down.
-const bothDsqSeed = createSlalomSeedFromKey("both-out|4376");
+const deadHeatSeed = getSlalomPracticeSeed(535);
+const deadHeatASeed = getSlalomPracticeSeed(595);
+// Both riders out: RED misses gate 2, BLUE gate 8; and both stay down.
+const bothDsqSeed = createSlalomSeedFromKey("both-out|11004");
 const bothDnfSeed = createSlalomSeedFromKey("both-out|12891");
 
 describe("BK Slalom race simulation", () => {
@@ -171,9 +174,9 @@ describe("BK Slalom race simulation", () => {
       expect(loser.side).toBe(getOtherSlalomSide(race.winner));
 
       if (winner.time !== null && loser.time !== null) {
-        // The faster time to 1/1000 s; a dead heat goes to rider A.
+        // The faster time to 1/1000 s; a dead heat to the 1/1000 s goes to
+        // the first across the line (see below).
         expect(winner.time).toBeLessThanOrEqual(loser.time);
-        if (winner.time === loser.time) expect(race.winner).toBe(race.aSide);
         expect(race.margin).toBe(roundSlalomTime(loser.time - winner.time));
         expect(race.decidedBy).toBe("finish");
       } else {
@@ -195,20 +198,33 @@ describe("BK Slalom race simulation", () => {
     }
   });
 
-  it("gives a dead heat to the 1/1000 s to rider A", () => {
-    const race = runSlalomRace(deadHeatSeed);
+  it("gives a dead heat to the 1/1000 s to the first across the line", () => {
+    for (const [seed, first] of [
+      [deadHeatSeed, "B"],
+      [deadHeatASeed, "A"],
+    ] as const) {
+      const race = runSlalomRace(seed, { record: true });
+      const [red, blue] = sampleSlalomFrame(race, race.decidedAt);
+      const winner = race.winner === "RED" ? red : blue;
+      const loser = race.winner === "RED" ? blue : red;
 
-    expect(race.riders.RED.time).toBe(race.riders.BLUE.time);
-    expect(race.margin).toBe(0);
-    expect(race.winner).toBe(race.aSide);
-    expect(runSlalomRace(flipDraw(deadHeatSeed)).winner).toBe(getOtherSlalomSide(race.aSide));
+      expect(race.riders.RED.time).toBe(race.riders.BLUE.time);
+      expect(race.margin).toBe(0);
+      expect(race.winner).toBe(first === "A" ? race.aSide : getOtherSlalomSide(race.aSide));
+      // The winner is on the line as the race is decided; the other rider is
+      // still short of it, as the photo shows.
+      expect(winner.y).toBeCloseTo(SLALOM_FINISH_Y, 3);
+      expect(loser.y).toBeLessThan(SLALOM_FINISH_Y);
+      // The same rider wins on the other course.
+      expect(runSlalomRace(flipDraw(seed)).winner).toBe(getOtherSlalomSide(race.winner));
+    }
   });
 
   it("decides on gates passed when both riders are out", () => {
     const dsq = runSlalomRace(bothDsqSeed);
 
-    expect(dsq.riders.RED).toMatchObject({ status: "dsq", time: null, gates: 5 });
-    expect(dsq.riders.BLUE).toMatchObject({ status: "dsq", time: null, gates: 15 });
+    expect(dsq.riders.RED).toMatchObject({ status: "dsq", time: null, gates: 1 });
+    expect(dsq.riders.BLUE).toMatchObject({ status: "dsq", time: null, gates: 7 });
     expect(dsq.winner).toBe("BLUE");
     expect(dsq.decidedBy).toBe("dsq");
     // The second rider out decides it: the judge's flag on BLUE.
@@ -340,8 +356,8 @@ describe("BK Slalom race simulation", () => {
   // If this fails, the model runs stored seeds differently: bump
   // slalomEngineVersion so old races show their stored result instead of a
   // different replay, then update these results.
-  it("runs these seeds as slalom-v1 always has", () => {
-    expect(slalomEngineVersion).toBe("slalom-v1");
+  it("runs these seeds as slalom-v2 always has", () => {
+    expect(slalomEngineVersion).toBe("slalom-v2");
 
     const summary = (index: number) => {
       const race = runSlalomRace(getSlalomPracticeSeed(index));
@@ -356,9 +372,9 @@ describe("BK Slalom race simulation", () => {
       ];
     };
 
-    expect(summary(0)).toEqual(["RED", "finish", 25.123, 25.842, 0, 1598]);
-    expect(summary(7)).toEqual(["BLUE", "dsq", null, 24.873, 0, 1583]);
-    expect(summary(57)).toEqual(["BLUE", "dnf", null, 24.936, 1, 1587]);
-    expect(summary(717)).toEqual(["RED", "finish", 25.236, 25.236, 0, 1605]);
+    expect(summary(0)).toEqual(["RED", "finish", 20.932, 21.263, 0, 1346]);
+    expect(summary(7)).toEqual(["BLUE", "dsq", null, 20.602, 0, 1327]);
+    expect(summary(57)).toEqual(["BLUE", "dnf", null, 20.619, 1, 1328]);
+    expect(summary(535)).toEqual(["RED", "finish", 20.794, 20.794, 0, 1338]);
   });
 });

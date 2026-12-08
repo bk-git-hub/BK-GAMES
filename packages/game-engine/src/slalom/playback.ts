@@ -193,8 +193,9 @@ export const slalomPlaybackRules = {
   fallRate: 0.4,
   fallSlow: 1,
   fallSlows: 2,
-  // A photo finish (decided by less than 0.15 s) slows the race to 0.3 for
-  // 1.2 s, from the leader coming within 4 m of the line.
+  // A photo finish (decided by less than slalomRaceRules.photoGap, 0.05 s)
+  // slows the race to 0.3 for 1.2 s, from the leader coming within 4 m of
+  // the line.
   photoRate: 0.3,
   photoSlow: 1.2,
   // Once a rider is out, the other rider's run plays at double speed from a
@@ -205,7 +206,8 @@ export const slalomPlaybackRules = {
   // A race decided at the line by less than reviewGap (s), a dead heat to
   // the 1/1000 s included, goes to a photo-finish review once the replay
   // stops: `review` seconds of the finish line read frame by frame, and the
-  // result is in on screen only when it ends.
+  // result is in on screen only when it ends. The same as the race model's
+  // photoGap, so every photo finish decided at the line is reviewed.
   reviewGap: 0.05,
   review: 4,
   // The result board goes up 0.5 s after the result is in on screen. The

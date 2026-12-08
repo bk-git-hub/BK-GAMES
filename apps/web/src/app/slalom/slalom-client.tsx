@@ -13,7 +13,6 @@ import {
   type SlalomLocalRaceRecord,
   type SlalomLocalRecent,
   type SlalomLocalReplay,
-  type SlalomPlaybackPlan,
   type SlalomSide,
 } from "@bk-games/shared/src/slalom-local";
 
@@ -94,40 +93,6 @@ function getReplay(record: SlalomLocalLiveRace | SlalomLocalRaceRecord) {
   return replayCache.get(key) ?? null;
 }
 
-// The plans of stored races that play without their photo-finish review.
-const storedPlans = new WeakMap<SlalomPlaybackPlan, SlalomPlaybackPlan>();
-
-// The plan a stored race plays on as it runs. Its result is in when the
-// device says (finishedAt), which for a race stored before the photo-finish
-// review existed is as the winner crosses the line, before the review would
-// even begin. Such a race plays without the review, so the screen shows its
-// result as the device does, not seconds after the strip and the balance.
-function getStoredPlan(
-  plan: SlalomPlaybackPlan,
-  record: SlalomLocalLiveRace | SlalomLocalRaceRecord,
-): SlalomPlaybackPlan {
-  if (plan.reviewWall === null) return plan;
-
-  const storedMs = Date.parse(record.finishedAt) - Date.parse(record.startedAt);
-
-  if (!(storedMs < plan.reviewWall * 1000)) return plan;
-
-  let stored = storedPlans.get(plan);
-
-  if (!stored) {
-    stored = {
-      ...plan,
-      reviewWall: null,
-      // Half a millisecond short, so the reveal, rounded up to the
-      // millisecond (getSlalomRunRevealMs), is the stored one.
-      decidedWall: (storedMs - 0.5) / 1000,
-    };
-    storedPlans.set(plan, stored);
-  }
-
-  return stored;
-}
-
 function getRunPhase(run: SlalomRun, nowMs: number): Exclude<Phase, "idle"> {
   if (run.skipped) return "result";
   if (nowMs < run.goMs) return "signal";
@@ -185,8 +150,7 @@ export function SlalomClient() {
     record && playback
       ? {
           race: playback.race,
-          // A replay runs on the screen's own clock, review and all.
-          plan: replayRun ? playback.plan : getStoredPlan(playback.plan, record),
+          plan: playback.plan,
           raceNo: record.raceNo,
           pick: record.pick,
           amount: Number(record.bet?.amount ?? 0),

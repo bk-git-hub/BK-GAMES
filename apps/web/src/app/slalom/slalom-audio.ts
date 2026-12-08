@@ -2,8 +2,10 @@ import { SLALOM_FINISH_Y } from "@bk-games/shared/src/slalom-local";
 
 // BK Slalom sound, made on the device with Web Audio (no sound files): the
 // start signal's beeps, the hiss of the boards on the snow (louder and
-// brighter with speed and through each turn, with a scrape on a skid), a
-// crowd that fills in toward the finish and cheers, and the finish horn.
+// brighter with speed and through each turn, swelling as they drive out of
+// it, with a scrape through the scrub and on a skid), the wind past the
+// camera at speed, a crowd that fills in toward the finish and cheers, and
+// the finish horn.
 //
 // One shared instance, which outlives the page on a client-side navigation:
 // attachSlalomAudio switches it off while the page is hidden and when the
@@ -23,9 +25,14 @@ export type SlalomSound = {
   // and high (`high`) as the gates open.
   beep(high?: boolean): void;
   // The boards on the snow. Call it every frame while the riders move, with
-  // the faster rider's speed (m/s), the harder carve (lean, 0..1), and the
-  // bigger slip (skid, 0..1); carve(0, 0) or idle() quiets it.
-  carve(speed: number, edge: number, skid?: number): void;
+  // the faster rider's speed (m/s), the harder carve (lean, 0..1), the
+  // bigger slip (skid, 0..1; the scrub through a gate scrapes), and the
+  // harder drive out of a turn (0..1); carve(0, 0) or idle() quiets it.
+  carve(speed: number, edge: number, skid?: number, drive?: number): void;
+  // The air rushing past the camera, louder and brighter with `speed` (m/s
+  // along the riders' path). Call it every frame while the riders move;
+  // wind(0) or idle() quiets it.
+  wind(speed: number): void;
   // The crowd's steady level, 0..1; getSlalomCrowdLevel gives one for the
   // leader's distance down the course.
   setCrowd(level: number): void;
@@ -40,10 +47,21 @@ export type SlalomSound = {
 
 type WindowWithWebkitAudio = Window & { webkitAudioContext?: typeof AudioContext };
 
-// Gain at full level: the crowd, the carve's hiss, and a skid's scrape.
+// Gain at full level: the crowd, the carve's hiss, a skid's scrape, and the
+// wind.
 const CROWD_GAIN = 0.26;
 const CARVE_GAIN = 0.36;
 const SCRAPE_GAIN = 0.12;
+const WIND_GAIN = 0.2;
+// How much louder the hiss gets on the hardest drive out of a turn.
+const DRIVE_SWELL = 0.45;
+// A skid this big (the scrub through a gate) scrapes fully, a fall's too.
+const SCRAPE_FROM = 0.03;
+const SCRAPE_FULL = 0.25;
+// The wind's low-pass corner (Hz) at a standstill and at SPEED_TOP: a low
+// rumble that opens up into a rush.
+const WIND_LOW = 260;
+const WIND_HIGH = 1900;
 // The crowd's murmur between races and up the hill, 0..1.
 const CROWD_MURMUR = 0.1;
 // Speed (m/s) at which the boards sound loudest: about the fastest a rider
@@ -54,6 +72,11 @@ const SPEED_TOP = 26;
 function clamp01(v: number) {
   if (!Number.isFinite(v)) return 0;
   return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function smooth01(e0: number, e1: number, v: number) {
+  const u = clamp01((v - e0) / (e1 - e0));
+  return u * u * (3 - 2 * u);
 }
 
 // The crowd's steady level for the leading rider's distance down the course
@@ -89,6 +112,8 @@ function createSlalomAudio(): SlalomSound {
   let carveGain: GainNode | null = null;
   let carveFilter: BiquadFilterNode | null = null;
   let scrapeGain: GainNode | null = null;
+  let windGain: GainNode | null = null;
+  let windFilter: BiquadFilterNode | null = null;
   let enabled = false;
   // The crowd's steady level (0..1), and the audio time a cheer ends.
   let crowdRest = CROWD_MURMUR;
@@ -96,6 +121,7 @@ function createSlalomAudio(): SlalomSound {
   // What the board noise and the crowd were last set to, so a frame that
   // changes next to nothing schedules nothing.
   const last = { at: -1, gain: 0, freq: 0, scrape: 0, crowdAt: -1, crowd: -1 };
+  const lastWind = { at: -1, gain: 0, freq: 0 };
 
   function init() {
     if (typeof window === "undefined") return;
@@ -151,6 +177,23 @@ function createSlalomAudio(): SlalomSound {
         carveFilter = cf;
         carveGain = kg;
         scrapeGain = sg;
+        // the wind: its own white noise (a different length, so it never
+        // loops in step with the boards), low-passed
+        const windSrc = ac.createBufferSource();
+        windSrc.buffer = makeNoise(ac, 3, false);
+        windSrc.loop = true;
+        const lp = ac.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = WIND_LOW;
+        lp.Q.value = 0.9;
+        const wg = ac.createGain();
+        wg.gain.value = 0;
+        windSrc.connect(lp);
+        lp.connect(wg);
+        wg.connect(out);
+        windSrc.start();
+        windFilter = lp;
+        windGain = wg;
       }
       // Resume even while the state still reads "running": switching sound
       // off suspends the audio, and that suspend may not have landed yet.
@@ -162,6 +205,8 @@ function createSlalomAudio(): SlalomSound {
       carveGain = null;
       carveFilter = null;
       scrapeGain = null;
+      windGain = null;
+      windFilter = null;
     }
   }
 
@@ -192,9 +237,12 @@ function createSlalomAudio(): SlalomSound {
     const t = c.currentTime;
     rampTo(carveGain.gain, 0, t, seconds);
     rampTo(scrapeGain.gain, 0, t, seconds);
+    if (windGain) rampTo(windGain.gain, 0, t, seconds);
     last.at = -1;
     last.gain = 0;
     last.scrape = 0;
+    lastWind.at = -1;
+    lastWind.gain = 0;
   }
 
   function tone(freq: number, seconds: number, volume: number) {
@@ -230,7 +278,7 @@ function createSlalomAudio(): SlalomSound {
       }
       if (!c) return;
       const t = c.currentTime;
-      for (const g of [crowdGain, carveGain, scrapeGain]) {
+      for (const g of [crowdGain, carveGain, scrapeGain, windGain]) {
         if (!g) continue;
         g.gain.cancelScheduledValues(t);
         g.gain.setValueAtTime(0, t);
@@ -241,6 +289,8 @@ function createSlalomAudio(): SlalomSound {
       last.scrape = 0;
       last.crowdAt = -1;
       last.crowd = -1;
+      lastWind.at = -1;
+      lastWind.gain = 0;
       try {
         c.suspend().catch(() => undefined);
       } catch {
@@ -254,14 +304,17 @@ function createSlalomAudio(): SlalomSound {
       if (high) tone(1180, 0.7, 0.12);
       else tone(880, 0.11, 0.12);
     },
-    carve(speed: number, edge: number, skid = 0) {
+    carve(speed: number, edge: number, skid = 0, drive = 0) {
       const on = ready();
       if (!on || !carveGain || !carveFilter || !scrapeGain) return;
       const s = clamp01(speed / SPEED_TOP);
       const e = clamp01(edge);
-      const k = clamp01(skid);
-      const gain = CARVE_GAIN * Math.pow(s, 1.4) * (0.3 + 0.7 * e);
-      const freq = 520 + 1500 * s + 800 * e;
+      const k = smooth01(SCRAPE_FROM, SCRAPE_FULL, skid);
+      const d = clamp01(drive);
+      // the hiss swells and brightens as the board drives out of a turn;
+      // through the scrub it gives way to the scrape
+      const gain = CARVE_GAIN * Math.pow(s, 1.4) * (0.3 + 0.7 * e) * (1 + DRIVE_SWELL * d) * (1 - 0.35 * k);
+      const freq = 520 + 1500 * s + 800 * e + 500 * d;
       const scrape = SCRAPE_GAIN * k * Math.min(1, s * 1.6);
       const t = on.ac.currentTime;
       if (gain === last.gain && freq === last.freq && scrape === last.scrape) return;
@@ -275,6 +328,24 @@ function createSlalomAudio(): SlalomSound {
       carveGain.gain.setTargetAtTime(gain, t, 0.05);
       carveFilter.frequency.setTargetAtTime(freq, t, 0.05);
       scrapeGain.gain.setTargetAtTime(scrape, t, 0.04);
+    },
+    wind(speed: number) {
+      const on = ready();
+      if (!on || !windGain || !windFilter) return;
+      const s = clamp01(speed / SPEED_TOP);
+      const gain = WIND_GAIN * Math.pow(s, 1.8);
+      const freq = WIND_LOW + (WIND_HIGH - WIND_LOW) * s * s;
+      const t = on.ac.currentTime;
+      if (gain === lastWind.gain && freq === lastWind.freq) return;
+      const small = Math.abs(gain - lastWind.gain) < 0.004 && Math.abs(freq - lastWind.freq) < 40;
+      if (small && t - lastWind.at < 0.06) return;
+      lastWind.at = t;
+      lastWind.gain = gain;
+      lastWind.freq = freq;
+      // slower than the boards: the air does not stop dead in a turn, and
+      // falls away over about 0.4 s once the replay stops
+      windGain.gain.setTargetAtTime(gain, t, 0.12);
+      windFilter.frequency.setTargetAtTime(freq, t, 0.12);
     },
     setCrowd(level: number) {
       crowdRest = clamp01(level);

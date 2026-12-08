@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   SLALOM_DT,
+  SLALOM_FINISH_Y,
   SLALOM_FRAME_FIELDS,
   getOtherSlalomSide,
   getSlalomPayout,
@@ -44,6 +45,17 @@ import {
 } from "./slalom-commentary";
 import { slalomDisplayFontStack } from "./slalom-fonts";
 import {
+  SLALOM_SHUTTER,
+  SLALOM_SPEED_HZ,
+  getSlalomDrive,
+  getSlalomFrameTrack,
+  getSlalomGatePasses,
+  getSlalomReadoutSpeed,
+  getSlalomShotTop,
+  type SlalomFrameTrack,
+  type SlalomPlate,
+} from "./slalom-motion";
+import {
   drawSlalomPhoto,
   getSlalomPhoto,
   getSlalomPhotoShot,
@@ -52,11 +64,12 @@ import {
 import {
   createSlalomRenderer,
   fitSlalomCanvas,
-  getSlalomFollowTop,
   type SlalomCamera,
+  type SlalomCanvasSize,
   type SlalomDrawRider,
   type SlalomFinishBoard,
   type SlalomFrameInfo,
+  type SlalomGatePass,
   type SlalomTrailPoint,
 } from "./slalom-renderer";
 import styles from "./slalom-stage.module.css";
@@ -150,6 +163,14 @@ const SPLIT_HOLD = 3.5;
 // 0.33), so a rider just behind stays clear of the clock and split plates.
 const RACE_ANCHOR = 0.38;
 const raceCamera: SlalomCamera = { anchor: RACE_ANCHOR };
+// Close racing: the camera keeps the board of the rider behind this far (m)
+// under the clock row, or under a split plate while one is up, room for
+// their body and helmet. To show both it lets the leader down the view as
+// far as FRAME_ANCHOR, about 9 m (0.4 s) of gap on a phone under a split
+// plate, and goes back to the leader alone as the gap grows past that (see
+// getSlalomFrameTrack).
+const FRAME_HEAD = 2.2;
+const FRAME_ANCHOR = 0.56;
 // Once the race is decided the camera eases, by the time the result board
 // is up, to keep the riders past the line in the upper part of the view,
 // clear of the board.
@@ -241,6 +262,7 @@ function getWallAt(plan: SlalomPlaybackPlan, sim: number) {
 type TimedCallout = SlalomCallout & { wall: number };
 
 type TimedSplit = {
+  t: number;
   wall: number;
   n: number;
   gate: number;
@@ -265,6 +287,10 @@ type RunInfo = {
   // time, whoever's it is) and the gantry reads PHOTO until the result is in.
   photo: SlalomPhoto | null;
   photoFrom: number | null;
+  // Every gate a rider's shoulder slaps on the way past, for the renderer.
+  passes: SlalomGatePass[];
+  // When the split plates are up, in race time, for the framing camera.
+  plates: SlalomPlate[];
 };
 
 function describeRun(run: SlalomRun): RunInfo {
@@ -284,6 +310,17 @@ function describeRun(run: SlalomRun): RunInfo {
   // The loser's run goes on past the end of the playback: only what the
   // screen reaches pops up.
   const shown = (t: number) => t <= plan.end;
+  const splits: TimedSplit[] = race.events
+    .filter((event) => event.type === "split" && shown(event.t))
+    .map((event, index) => ({
+      t: event.t,
+      wall: getWallAt(plan, event.t),
+      n: event.split ?? index + 1,
+      gate: event.gate ?? 0,
+      trailing:
+        (event.gap ?? 0) < 0.0005 ? null : getOtherSlalomSide(event.side),
+      gap: event.gap ?? 0,
+    }));
 
   return {
     race,
@@ -291,16 +328,7 @@ function describeRun(run: SlalomRun): RunInfo {
     callouts: getSlalomCallouts(race)
       .filter((callout) => shown(callout.t))
       .map((callout) => ({ ...callout, wall: getWallAt(plan, callout.t) })),
-    splits: race.events
-      .filter((event) => event.type === "split" && shown(event.t))
-      .map((event, index) => ({
-        wall: getWallAt(plan, event.t),
-        n: event.split ?? index + 1,
-        gate: event.gate ?? 0,
-        trailing:
-          (event.gap ?? 0) < 0.0005 ? null : getOtherSlalomSide(event.side),
-        gap: event.gap ?? 0,
-      })),
+    splits,
     missed: getSlalomMissedGates(race),
     out,
     finishClock: formatSlalomClock(
@@ -308,6 +336,15 @@ function describeRun(run: SlalomRun): RunInfo {
     ),
     photo,
     photoFrom: photo ? race.decidedAt : null,
+    passes: getSlalomGatePasses(race),
+    // up for SPLIT_HOLD of wall time, or until the race is decided (getHud)
+    plates: splits.map((split) => ({
+      from: split.t,
+      to: getSlalomPlaybackTime(
+        plan,
+        Math.min(split.wall + SPLIT_HOLD, plan.decidedWall),
+      ),
+    })),
   };
 }
 
@@ -481,12 +518,6 @@ function clamp(value: number, min: number, max: number) {
   return value < min ? min : value > max ? max : value;
 }
 
-function smoothstep(edge0: number, edge1: number, value: number) {
-  const u = clamp((value - edge0) / (edge1 - edge0), 0, 1);
-
-  return u * u * (3 - 2 * u);
-}
-
 // The pop of a callout: up from 55% to a slight overshoot, then settled.
 function popScale(age: number) {
   if (age < CALLOUT_POP) {
@@ -581,6 +612,53 @@ function getBoardTime(
   return scene.t > 0 ? scene.t : null;
 }
 
+function isRiding(rider: SlalomDrawRider) {
+  return (
+    rider.state === "carve" ||
+    rider.state === "tuck" ||
+    rider.state === "wobble"
+  );
+}
+
+// The speed readout on rider `index`'s lane label (0 RED, 1 BLUE), in km/h,
+// as the race plays: the speed down the fall line, read SLALOM_SPEED_HZ
+// times a second of wall time, so it steps like a broadcast's and never
+// flickers. Empty (and gone) before the gates open, while the rider waits in
+// the gate or is down, once called out (a rider who missed a gate reads on as
+// they pull up, until the DSQ call), once across the line, and once the
+// replay stops. For a race that goes to a photo-finish review both go
+// together as its slow motion begins (with the PHOTO FINISH callout), so
+// neither the speeds at the line nor one readout going first tells who
+// crossed first.
+function getSpeedText(
+  info: RunInfo,
+  scene: StageScene,
+  riders: readonly SlalomDrawRider[],
+  index: number,
+) {
+  const rider = riders[index];
+  const { plan } = info;
+
+  if (scene.phase !== "race" || !rider) return "";
+  if (
+    plan.reviewWall !== null &&
+    scene.wall >= (plan.photoWall ?? plan.reviewWall)
+  ) {
+    return "";
+  }
+  if (info.photoFrom !== null && scene.t >= info.photoFrom) return "";
+
+  const out = info.out[rider.side];
+  const pulling = rider.state === "dsq" && out !== null && scene.t < out.t;
+
+  if (!(isRiding(rider) || pulling) || rider.y >= SLALOM_FINISH_Y) return "";
+
+  const wall = Math.floor(scene.wall * SLALOM_SPEED_HZ) / SLALOM_SPEED_HZ;
+  const t = getSlalomPlaybackTime(plan, wall);
+
+  return String(Math.round(getSlalomReadoutSpeed(info.race, index, t)));
+}
+
 const sideClass: Record<SlalomSide, string | undefined> = {
   RED: styles.red,
   BLUE: styles.blue,
@@ -589,6 +667,8 @@ const sideClass: Record<SlalomSide, string | undefined> = {
 export function SlalomStage(props: SlalomStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const clockRef = useRef<HTMLTimeElement>(null);
+  const redSpeedRef = useRef<HTMLElement>(null);
+  const blueSpeedRef = useRef<HTMLElement>(null);
   const calloutLayerRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLCanvasElement>(null);
   const latest = useRef(props);
@@ -608,13 +688,14 @@ export function SlalomStage(props: SlalomStageProps) {
 
     if (!canvas || !ctx) return;
 
-    const renderer = createSlalomRenderer({
-      fontFamily: slalomDisplayFontStack,
-    });
-    const audio = getSlalomAudio();
     const reduceMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
+    const renderer = createSlalomRenderer({
+      fontFamily: slalomDisplayFontStack,
+      reducedMotion: reduceMotion,
+    });
+    const audio = getSlalomAudio();
     // The HUD's larger layout, as in the style sheet.
     const wide = window.matchMedia("(min-width: 601px)");
     let onScreen = true;
@@ -641,6 +722,11 @@ export function SlalomStage(props: SlalomStageProps) {
     // its frame, the result, its size, or the fonts change.
     let photoCanvas: HTMLCanvasElement | null = null;
     let photoKey = "";
+    // The framing camera's track for the run on screen, worked out again
+    // only when the run or the canvas's size or layout changes.
+    let track: (SlalomFrameTrack & { viewHeight: number }) | null = null;
+    let trackInfo: RunInfo | null = null;
+    let trackKey = "";
     let frameId = 0;
     // What the sound has played for the run on screen.
     let soundRunId = Number.NaN;
@@ -720,16 +806,29 @@ export function SlalomStage(props: SlalomStageProps) {
         let speed = 0;
         let edge = 0;
         let skid = 0;
+        let drive = 0;
+        let rush = 0;
         let leader = -Infinity;
+        const { race } = info;
 
-        for (const rider of riders) {
+        riders.forEach((rider, index) => {
           speed = Math.max(speed, rider.speed ?? 0);
           edge = Math.max(edge, rider.lean);
           skid = Math.max(skid, rider.skid);
           leader = Math.max(leader, rider.y);
-        }
 
-        audio.carve(speed, edge, skid);
+          if (isRiding(rider)) {
+            drive = Math.max(drive, getSlalomDrive(race, index, scene.t));
+            rush = Math.max(
+              rush,
+              (rider.speed ?? 0) / Math.max(Math.cos(rider.heading), 0.8),
+            );
+          }
+        });
+
+        audio.carve(speed, edge, skid, drive);
+        // the air rushing past the camera, slower in slow motion
+        audio.wind(rush * Math.min(1, scene.rate));
         audio.setCrowd(getSlalomCrowdLevel(leader));
 
         for (const event of info.race.events) {
@@ -747,13 +846,18 @@ export function SlalomStage(props: SlalomStageProps) {
           audio.cheer(0.7, 2.2);
         }
       } else if (scene.phase === "signal") {
-        // Both riders stand in the gates: no carving left over from the
-        // last run.
+        // Both riders stand in the gates: no carving or wind left over from
+        // the last run.
         audio.carve(0, 0);
+        audio.wind(0);
       } else if (scene.phase === "end") {
-        // The boards stop with the replay; the crowd settles a little later.
+        // The boards and the wind stop with the replay; the crowd settles a
+        // little later.
         if (scene.wall >= info.plan.decidedWall + 3) goQuiet();
-        else audio.carve(0, 0);
+        else {
+          audio.carve(0, 0);
+          audio.wind(0);
+        }
       }
 
       // The horn and the big cheer with the result: as the winner crosses
@@ -861,6 +965,40 @@ export function SlalomStage(props: SlalomStageProps) {
         element.style.opacity = alpha.toFixed(3);
         element.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale.toFixed(3)})`;
       }
+    };
+
+    // The framing camera's track for `current` on a canvas this size: the
+    // board of a close rider behind kept clear of the clock row, or of a
+    // split plate while one is up, in this layout's HUD.
+    const getTrack = (current: RunInfo, size: SlalomCanvasSize) => {
+      const layout = wide.matches ? "wide" : "narrow";
+      const key = `${size.width}x${size.height}|${layout}`;
+
+      if (!track || trackInfo !== current || trackKey !== key) {
+        const scale = size.width / 24;
+        const viewHeight = size.height / scale;
+
+        track = {
+          ...getSlalomFrameTrack(
+            current.race,
+            {
+              anchor: RACE_ANCHOR,
+              most: FRAME_ANCHOR,
+              clockClear:
+                (HUD_CLOCK_BOTTOM[layout] + HUD_CLEAR) / scale + FRAME_HEAD,
+              splitClear:
+                (HUD_SPLIT_BOTTOM[layout] + HUD_CLEAR) / scale + FRAME_HEAD,
+              plates: current.plates,
+            },
+            viewHeight,
+          ),
+          viewHeight,
+        };
+        trackInfo = current;
+        trackKey = key;
+      }
+
+      return track;
     };
 
     // The photo-finish panel's frame, once React has put its canvas up.
@@ -1015,28 +1153,44 @@ export function SlalomStage(props: SlalomStageProps) {
         if (clock.textContent !== text) clock.textContent = text;
       }
 
+      slalomSides.forEach((side, index) => {
+        const element = (side === "RED" ? redSpeedRef : blueSpeedRef).current;
+        const text =
+          current && racing ? getSpeedText(current, scene, riders, index) : "";
+
+        if (element && element.textContent !== text) element.textContent = text;
+      });
+
       if (!onScreen) return;
 
       const size = fitSlalomCanvas(canvas);
 
-      if (current && racing) {
-        const ease = smoothstep(
-          0,
-          slalomPlaybackRules.resultBoard,
-          scene.wall - current.plan.decidedWall,
-        );
-
-        if (ease > 0) {
-          const viewHeight = size.height / (size.width / 24);
-          const follow = getSlalomFollowTop(riders, raceCamera, viewHeight);
-          const keep = getSlalomFollowTop(
-            riders,
-            { anchor: RACE_ANCHOR, finishKeep: BOARD_KEEP },
-            viewHeight,
+      if (run && current && racing) {
+        // The leader, with a close rider behind framed below the HUD, and
+        // how far the view moved over the shutter for the snow's streaks:
+        // held at the last of the replay once it stops, for the renderer to
+        // fade with the spray, and nothing for a run skipped to its end.
+        const framing = getTrack(current, size);
+        const shotTop = (wall: number, at?: SlalomDrawRider[]) =>
+          getSlalomShotTop(
+            current.race,
+            current.plan,
+            wall,
+            framing,
+            BOARD_KEEP,
+            framing.viewHeight,
+            at,
           );
+        const top = shotTop(scene.wall, riders);
+        const shutter = Math.min(scene.wall, current.plan.endWall);
+        const shutterTop = shutter === scene.wall ? top : shotTop(shutter);
 
-          camera = { top: follow + (keep - follow) * ease };
-        }
+        camera = {
+          top,
+          blur: run.skipped
+            ? 0
+            : shutterTop - shotTop(shutter - SLALOM_SHUTTER),
+        };
       }
 
       const frame = renderer.draw(ctx, {
@@ -1048,6 +1202,7 @@ export function SlalomStage(props: SlalomStageProps) {
         board,
         time,
         stopped,
+        passes: current && racing ? current.passes : undefined,
       });
 
       placeHud(frame, scene, active, nextHud);
@@ -1140,6 +1295,10 @@ export function SlalomStage(props: SlalomStageProps) {
                 >
                   {side}
                   {lanePick === side ? <em>내 픽</em> : null}
+                  <b
+                    className={styles.laneSpeed}
+                    ref={side === "RED" ? redSpeedRef : blueSpeedRef}
+                  />
                 </span>
               ))
             : null}

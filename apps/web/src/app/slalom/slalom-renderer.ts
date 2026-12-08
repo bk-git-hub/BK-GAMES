@@ -31,9 +31,11 @@ import {
   drawSlalomTimingPost,
   getSlalomCarvePose,
   getSlalomGateFlip,
+  getSlalomSideColors,
   getSlalomTrailFade,
   makeSlalomView,
   setSlalomArtFont,
+  slalomHash,
   updateSlalomView,
   type SlalomBounds,
   type SlalomPose,
@@ -62,9 +64,10 @@ export type SlalomTrailPoint = {
 };
 
 // A rider to draw: the replay's frame for that side (sampleSlalomFrame from
-// the shared module; the speed is not needed), plus the trail behind them
-// and, once disqualified, the gate they missed. stateT is the engine's
-// progress through the state, 0..1.
+// the shared module), plus the trail behind them and, once disqualified, the
+// gate they missed. stateT is the engine's progress through the state, 0..1.
+// The speed (m/s down the fall line) draws the speed lines behind a rider;
+// left out, none.
 export type SlalomDrawRider = Omit<SlalomRiderFrame, "speed"> & {
   speed?: number;
   // Where the board has been, oldest first; the last 18 m are drawn. Left
@@ -83,17 +86,22 @@ export type SlalomCamera = {
   scale?: number;
   // World Y at the canvas top. Left out: the camera follows the leading
   // rider, who sits `anchor` of the way down (0.33), easing to
-  // `finishAnchor` (0.54) over the last 34 m. Past the line it eases to a
-  // stop `finishHold` metres (8) on, but pans on with the leader rather
-  // than let them slide lower than `finishKeep` (0.9) of the way down, so
-  // the winner stays in the picture while skidding to a stop. It never
-  // looks further up than `minTop` (-9, the start house in view).
+  // `finishAnchor` (0.54, or anchor if lower down) over the last 34 m. Past
+  // the line it eases to a stop `finishHold` metres (8) on, but pans on with
+  // the leader rather than let them slide lower than `finishKeep` (0.9) of
+  // the way down, so the winner stays in the picture while skidding to a
+  // stop. It never looks further up than `minTop` (-9, the start house in
+  // view).
   top?: number;
   anchor?: number;
   finishAnchor?: number;
   finishHold?: number;
   finishKeep?: number;
   minTop?: number;
+  // Metres the view moved down the slope over a 1/30 s shutter, like a
+  // camera's: the snow streaks and the snow in the air are smeared that
+  // far, and gone while the camera is still. Left out: none.
+  blur?: number;
 };
 
 export type SlalomFinishBoard = {
@@ -114,6 +122,10 @@ export type SlalomFinishBoard = {
 // A gate pole flexed by more than the riders' own positions show (0..1).
 export type SlalomGateHit = { side: SlalomSide; gate: number; amount: number };
 
+// A rider passing a gate's turning pole close enough to slap its panel: the
+// race time the board passed the pole and how hard (0..1).
+export type SlalomGatePass = { side: SlalomSide; gate: number; t: number; amount: number };
+
 export type SlalomFrame = {
   size: SlalomCanvasSize;
   camera?: SlalomCamera;
@@ -124,6 +136,10 @@ export type SlalomFrame = {
   gatesOpen?: number;
   board?: SlalomFinishBoard;
   hits?: readonly SlalomGateHit[];
+  // Every close pass of the race (getSlalomGatePasses): each slapped panel
+  // flexes and wobbles for about 0.4 s of race time from its pass, throwing
+  // a little snow. Left out: a pole flexes only while a rider brushes it.
+  passes?: readonly SlalomGatePass[];
   // Seconds on a steady clock (the race clock suits slow motion): drives
   // the moving parts (snow spray, a rocking rider in the gate, flailing
   // arms) and smooths changes of state. Left out: a still frame.
@@ -186,6 +202,9 @@ export type SlalomRendererOptions = {
   // false paints the still slope every frame instead of caching it (much
   // slower; for comparisons).
   cache?: boolean;
+  // prefers-reduced-motion: no snow drifting in the air or knocked off a
+  // slapped gate, whose pole springs back without wobbling.
+  reducedMotion?: boolean;
 };
 
 export type SlalomRenderer = {
@@ -209,9 +228,62 @@ const FADE_S = 0.25;
 // Seconds a rider already across the line takes to turn into the winner (or
 // the loser) when the result comes in after them: a photo-finish review.
 const REVEAL_FADE = 0.6;
-// Seconds the spray takes to fade out once the replay stops.
+// Seconds the spray takes to fade out once the replay stops. Everything
+// else that comes from the riding (the snow streaks, the snow in the air,
+// the speed lines, a slapped gate's wobble) fades with it.
 const SPRAY_SETTLE = 0.4;
 const MAX_POINTS = 1024;
+
+// ---- the sense of speed
+// Loose snow grains on the piste, fixed on the slope: at most one in each
+// cell this big (m), in about GRAIN_SHARE of them, for the camera's shutter
+// to smear into streaks down the fall line.
+const GRAIN_X = 1.25;
+const GRAIN_Y = 0.85;
+const GRAIN_SHARE = 0.36;
+const GRAIN_MAX = 1200;
+// Snow in the air between the camera and the slope, in three layers: the
+// nearer the layer, the bigger its flakes (radius, m) and the faster they
+// slide past (`pace` times the ground), so they read as near the lens; few
+// of the nearest, whose streaks are the longest.
+const AIR = [
+  { count: 7, pace: 1.35, r: 0.045, alpha: 0.42 },
+  { count: 5, pace: 1.8, r: 0.07, alpha: 0.5 },
+  { count: 2, pace: 2.5, r: 0.1, alpha: 0.55 },
+] as const;
+// A streak longer than this (m) spreads the same snow thinner: its ink falls
+// with the square root of its length, so the long streaks at speed stay
+// faint rather than reading as rain.
+const STREAK_INK = 0.45;
+// Speed lines behind a rider: from this speed along their path (m/s; the
+// scrub through a gate is about 21), full length (m) at SPEED_FULL (the
+// drive out of a turn on the steeps), fading out over the last metres
+// before the finish line.
+const SPEED_FROM = 20;
+const SPEED_FULL = 28;
+const SPEED_LINE_M = 2.1;
+// Each line: across the body (m), its height (m), and its share of the
+// length.
+const SPEED_LINES = [
+  [-0.3, 0.55, 0.62],
+  [-0.08, 1.05, 1],
+  [0.14, 0.8, 0.8],
+  [0.34, 0.4, 0.55],
+] as const;
+// A skid this big (the scrub through a gate) throws the full fan of snow
+// off the board's outside edge; the part of it behind the board trails
+// SCRUB_TRAIL times as far back along the slide.
+const SCRUB_FROM = 0.03;
+const SCRUB_FULL = 0.24;
+const SCRUB_TRAIL = 1.6;
+// A slapped gate: the flex at its biggest (0..1), how fast the wobble dies
+// (s) and how often it swings (Hz); its snow flies for PUFF_S.
+const SLAP_FLEX = 0.85;
+const SLAP_DECAY = 0.11;
+const SLAP_HZ = 5.5;
+const SLAP_LEAD = 0.07;
+const PUFF_S = 0.35;
+const PUFF_GRAINS = 7;
 
 function clamp(v: number, a: number, b: number) {
   return v < a ? a : v > b ? b : v;
@@ -249,6 +321,22 @@ function outsideAngle(h: number, turn: number) {
   return turn > 0 ? Math.atan2(Math.sin(h), -Math.cos(h)) : Math.atan2(-Math.sin(h), Math.cos(h));
 }
 
+// How much ink a streak smeared `metres` long keeps (see STREAK_INK).
+function streakInk(metres: number) {
+  return Math.min(1, Math.sqrt(STREAK_INK / Math.max(1e-6, Math.abs(metres))));
+}
+
+// A slapped pole's flex `age` seconds after the board passed it, -1..1:
+// pushed over as the rider's shoulder goes by, then springing back and forth,
+// settled by about 0.4 s. `still` (reduced motion) springs back without the
+// wobble.
+function slapCurve(age: number, still: boolean) {
+  if (age < -SLAP_LEAD || age > 0.5) return 0;
+  if (age < 0) return smooth(-SLAP_LEAD, 0, age);
+  const decay = Math.exp(-age / SLAP_DECAY);
+  return still ? decay : decay * Math.cos(age * SLAP_HZ * Math.PI * 2);
+}
+
 // The camera top for a frame: follow the leading rider. A rider out of the
 // race (dsq, dnf) hands the lead back to the other as their stateT runs to 1
 // (through the stop for dsq, over the first second for dnf).
@@ -277,8 +365,9 @@ export function getSlalomFollowTop(
   const leader = lead;
   const hold = camera.finishHold ?? 8;
   if (lead > FINISH_Y && hold > 0) lead = FINISH_Y + hold * (1 - Math.exp(-(lead - FINISH_Y) / hold));
+  // a framing anchor already lower than the finish one stays where it is
   const a0 = camera.anchor ?? 0.33;
-  const a1 = camera.finishAnchor ?? 0.54;
+  const a1 = Math.max(a0, camera.finishAnchor ?? 0.54);
   const anchor = lerp(a0, a1, smooth(FINISH_Y - 34, FINISH_Y, lead));
   // the leader skidding to a stop past the line stays in the picture
   const keep = camera.finishKeep ?? 0.9;
@@ -524,6 +613,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     RED: options.stance?.RED ?? "regular",
     BLUE: options.stance?.BLUE ?? "regular",
   };
+  const reduced = options.reducedMotion === true;
 
   // ---- cached slope strips: strip k covers device rows k * tileH .. of
   // the world (world Y = row / (scale * dpr)), so it lands on whole device
@@ -546,6 +636,8 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
   const trailXY = new Float64Array(MAX_POINTS * 2 + 4);
   const trailSkid = new Uint8Array(MAX_POINTS + 2);
   const wornXY = new Float64Array(2 * 64);
+  const grainXYL = new Float64Array(GRAIN_MAX * 3);
+  const grainDark = new Uint8Array(GRAIN_MAX);
   const look = newLook();
   const memory: Record<SlalomSide, Memory> = {
     RED: newMemory(),
@@ -577,7 +669,12 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
   let frameStopped: number | undefined;
   let frameRiders: readonly SlalomDrawRider[] = [];
   let frameHits: readonly SlalomGateHit[] | undefined;
+  let framePasses: readonly SlalomGatePass[] | undefined;
   let frameWinner: SlalomSide | null | undefined;
+  // The race clock (frameTime without the time stopped), and 1 while the
+  // riders move, down to 0 over SPRAY_SETTLE once the replay stops.
+  let raceTime = 0;
+  let settle = 1;
 
   // ---- the display face: repaint the cached text once it has loaded
   let disposed = false;
@@ -736,16 +833,28 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     items.push(it);
   }
 
-  // Brushed-pole flex for a gate: strongest when a rider of that course is
-  // just past the pole and within a metre of it.
+  // A gate's turning-pole flex, -1..1 (+ toward the panel). With the race's
+  // close passes, a slapped panel is pushed over as the rider goes by, then
+  // springs back and forth until it settles (slapCurve), on the race clock,
+  // and eases back to rest once the replay stops. Without them a pole
+  // flexes while a rider of that course is just past it and within a metre
+  // of it. A hit given with the frame flexes it further.
   function hitFor(side: SlalomSide, n: number, gx: number, gy: number) {
     let best = 0;
-    for (const r of frameRiders) {
-      if (r.side !== side) continue;
-      const lat = Math.abs(r.x - gx);
-      const dy = r.y - gy;
-      const k = clamp((1.05 - lat) / 0.6, 0, 1) * clamp(1 - Math.abs(dy - 0.5) / 1.3, 0, 1);
-      best = Math.max(best, k * 0.68);
+    if (framePasses && frameTime !== undefined) {
+      for (const p of framePasses) {
+        if (p.side !== side || p.gate !== n) continue;
+        const flex = p.amount * SLAP_FLEX * slapCurve(raceTime - p.t, reduced) * settle;
+        if (Math.abs(flex) > Math.abs(best)) best = flex;
+      }
+    } else {
+      for (const r of frameRiders) {
+        if (r.side !== side) continue;
+        const lat = Math.abs(r.x - gx);
+        const dy = r.y - gy;
+        const k = clamp((1.05 - lat) / 0.6, 0, 1) * clamp(1 - Math.abs(dy - 0.5) / 1.3, 0, 1);
+        best = Math.max(best, k * 0.68);
+      }
     }
     if (frameHits) {
       for (const h of frameHits) {
@@ -755,6 +864,224 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     return best;
   }
 
+  // The snow a slapped panel knocks loose: a few grains thrown out past the
+  // panel and down the hill, arcing up and falling back within PUFF_S of
+  // the pass. `dir` is the panel's side of the pole (+1 screen right). None
+  // with reduced motion.
+  function drawPuff(ctx: CanvasRenderingContext2D, side: SlalomSide, n: number, gx: number, gy: number, dir: number) {
+    if (reduced || !framePasses || frameTime === undefined) return;
+    for (const p of framePasses) {
+      if (p.side !== side || p.gate !== n) continue;
+      const age = raceTime - p.t;
+      if (!(age > 0 && age < PUFF_S)) continue;
+      const u = age / PUFF_S;
+      const a = p.amount * (1 - u) * (1 - u) * settle;
+      if (a <= 0.02) continue;
+      const out = 1 - (1 - u) * (1 - u);
+      const x0 = view.sx(gx + dir * 0.35);
+      const y0 = view.sy(gy + 0.15);
+      const sideSeed = side === "RED" ? 61 : 67;
+      ctx.save();
+      for (let pass = 0; pass < 2; pass += 1) {
+        ctx.beginPath();
+        for (let k = 0; k < PUFF_GRAINS; k += 1) {
+          const h1 = slalomHash(n, k, sideSeed);
+          const h2 = slalomHash(k, n, sideSeed + 2);
+          const h3 = slalomHash(n + k, k, sideSeed + 4);
+          // out past the panel and down the hill, a fan about 90 degrees wide
+          const ang = (dir > 0 ? 0.55 : Math.PI - 0.55) + (h1 - 0.5) * 1.6;
+          const dist = (0.15 + 1.05 * (0.45 + 0.55 * h2) * out) * S;
+          const lift = 0.75 * (0.4 + 0.6 * h3) * 4 * u * (1 - u) * SLALOM_VZ * S;
+          const r = Math.max(0.8, (0.075 + 0.07 * h3) * S * (1 - 0.35 * u));
+          // the shaded underside, then the lit top
+          const px = x0 + Math.cos(ang) * dist + (pass === 0 ? r * 0.12 : -r * 0.12);
+          const py = y0 + Math.sin(ang) * dist * 0.75 - lift + (pass === 0 ? r * 0.18 : -r * 0.12);
+          const rr = pass === 0 ? r : r * 0.74;
+          ctx.moveTo(px + rr, py);
+          ctx.arc(px, py, rr, 0, Math.PI * 2);
+        }
+        ctx.fillStyle = pass === 0 ? "rgba(122,150,194," + a.toFixed(3) + ")" : "rgba(255,255,255," + a.toFixed(3) + ")";
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Loose snow grains fixed on the piste, smeared along the screen by how far
+  // the camera moved over the shutter (`blur`, m; less than 0 when it moved
+  // back up): streaks at speed, shorter in slow motion, gone while the
+  // camera is still. Painted on the snow, under the trails, gates, riders,
+  // and the start lights.
+  function drawGrains(ctx: CanvasRenderingContext2D, blur: number) {
+    const V = view;
+    const len = blur * S;
+    const k = settle * smooth(0.4, 3, Math.abs(len)) * streakInk(blur);
+    if (!(k > 0.004)) return;
+    const i0 = Math.ceil((-FENCE + 0.35) / GRAIN_X);
+    const i1 = Math.floor((FENCE - 0.35) / GRAIN_X) - 1;
+    // from the foot of the start ramps down
+    const j0 = Math.max(Math.ceil(RAMP / GRAIN_Y), Math.floor((V.top - Math.max(0, blur) * 1.35) / GRAIN_Y) - 1);
+    const j1 = Math.ceil((V.bottom - Math.min(0, blur) * 1.35) / GRAIN_Y);
+    let n = 0;
+    for (let j = j0; j <= j1 && n < GRAIN_MAX; j += 1) {
+      for (let i = i0; i <= i1 && n < GRAIN_MAX; i += 1) {
+        const h = slalomHash(i, j, seed + 101);
+        if (h >= GRAIN_SHARE) continue;
+        const py = V.sy((j + slalomHash(j, i, seed + 103)) * GRAIN_Y);
+        // a little longer or shorter each, so they read as snow, not a grid
+        const l = len * (0.65 + (0.7 * h) / GRAIN_SHARE);
+        if (Math.min(py, py + l) > V.h + 1 || Math.max(py, py + l) < -1) continue;
+        grainXYL[n * 3] = V.sx((i + slalomHash(i, j, seed + 107)) * GRAIN_X);
+        grainXYL[n * 3 + 1] = py;
+        grainXYL[n * 3 + 2] = l;
+        grainDark[n] = slalomHash(i + 7, j, seed + 109) < 0.28 ? 1 : 0;
+        n += 1;
+      }
+    }
+    // thin upright rectangles in two shades: each filled on its own, which
+    // rasterises much faster than stroked lines or one path of them all
+    for (let dark = 0; dark < 2; dark += 1) {
+      const w = Math.max(0.55, S * (dark ? 0.05 : 0.035));
+      ctx.fillStyle = dark
+        ? "rgba(96,122,166," + (0.3 * k).toFixed(3) + ")"
+        : "rgba(120,146,186," + (0.26 * k).toFixed(3) + ")";
+      for (let m = 0; m < n; m += 1) {
+        if (grainDark[m] !== dark) continue;
+        const l = grainXYL[m * 3 + 2];
+        ctx.fillRect(grainXYL[m * 3] - w / 2, l < 0 ? grainXYL[m * 3 + 1] + l : grainXYL[m * 3 + 1], w, Math.abs(l));
+      }
+    }
+  }
+
+  // Snow in the air between the camera and the slope: a few flakes in three
+  // layers sliding up the screen faster than the ground (each layer `pace`
+  // times as fast) and swaying a little on the race clock, out of focus and
+  // smeared over the same shutter into soft streaks. None while the camera
+  // is still, none with reduced motion, and none over the start lights.
+  function drawAirSnow(ctx: CanvasRenderingContext2D, blur: number, below: number) {
+    if (reduced) return;
+    const V = view;
+    const k = settle * smooth(0.05, 0.45, Math.abs(blur));
+    if (!(k > 0.004)) return;
+    const wide = V.w / S;
+    const span = V.h / S + 3;
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let layer = 0; layer < AIR.length; layer += 1) {
+      const L = AIR[layer];
+      const smear = L.pace * blur * S;
+      ctx.beginPath();
+      for (let i = 0; i < L.count; i += 1) {
+        const u = slalomHash(i, layer, seed + 211) * span - L.pace * V.top;
+        // each time a flake wraps round it comes back somewhere else
+        const lap = Math.floor(u / span);
+        const sway = 0.3 * Math.sin(raceTime * (0.5 + 0.5 * slalomHash(i, layer, seed + 213)) + 6.283 * slalomHash(layer, i, seed + 217));
+        const x = V.x + (slalomHash(i, lap * 3 + layer, seed + 219) * wide + sway) * S;
+        const y = V.y + (u - lap * span - 1.5) * S;
+        if (y < below) continue;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + smear);
+      }
+      ctx.lineWidth = Math.max(1, L.r * 2 * S);
+      ctx.strokeStyle = "rgba(168,190,226," + (L.alpha * k * streakInk(L.pace * blur)).toFixed(3) + ")";
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Speed lines behind a rider riding fast: thin strokes off the back of
+  // the body along the line they ride, longer the faster, in their colour
+  // and the snow's shadow blue.
+  function drawSpeedLines(
+    ctx: CanvasRenderingContext2D,
+    r: SlalomDrawRider,
+    bx: number,
+    by: number,
+    heading: number,
+    amount: number,
+  ) {
+    const dx = Math.sin(heading);
+    const dy = Math.cos(heading);
+    const C = getSlalomSideColors(r.side);
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let k = 0; k < SPEED_LINES.length; k += 1) {
+      const [across, z, share] = SPEED_LINES[k];
+      const len = SPEED_LINE_M * share * amount * S;
+      const x0 = bx + (dy * across - dx * 0.45) * S;
+      const y0 = by + (-dx * across - dy * 0.45 - z * SLALOM_VZ) * S;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 - dx * len, y0 - dy * len);
+      ctx.lineWidth = Math.max(0.7, S * (k === 1 ? 0.06 : 0.045));
+      ctx.strokeStyle = k % 2 === 1 ? C.tint : "rgb(120,146,186)";
+      ctx.globalAlpha = (k % 2 === 1 ? 0.5 : 0.42) * amount;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // The scrub through a gate: a sheet of snow fanned off the board's
+  // outside edge as the rider brakes round the pole, under the spray's
+  // grains, the part of it behind the board trailing back along the slide.
+  // Filled without an outline over its own shaded underside, so it reads as
+  // loose snow rather than a cut-out. `scrub` 0..1.
+  function drawScrubFan(
+    ctx: CanvasRenderingContext2D,
+    bx: number,
+    by: number,
+    heading: number,
+    turn: number,
+    scrub: number,
+    opacity: number,
+  ) {
+    const out = outsideAngle(heading, turn) + turn * 0.3;
+    const reach = (0.75 + 1.35 * scrub) * S;
+    const half = 0.48 + 0.22 * scrub;
+    const lift = 0.5 * scrub * SLALOM_VZ * S;
+    const ax = bx + Math.cos(out) * 0.2 * S;
+    const ay = by + Math.sin(out) * 0.2 * S;
+    // the way the board is going, on screen
+    const tx = Math.sin(heading);
+    const ty = Math.cos(heading);
+    const clumps = 4;
+    const sheet = (dx: number, dy: number) => {
+      // a point `d` out from the edge at angle `a`, `up` above the snow
+      const at = (a: number, d: number, up: number, k: number) => {
+        const ox = Math.cos(a) * d;
+        const oy = Math.sin(a) * d;
+        const back = Math.min(0, ox * tx + oy * ty) * (SCRUB_TRAIL - 1);
+        return k === 0 ? ax + dx + ox + tx * back : ay + dy + oy + ty * back - up;
+      };
+      ctx.beginPath();
+      ctx.moveTo(ax + dx, ay + dy);
+      // the far edge breaks into clumps
+      for (let c = 0; c <= clumps; c += 1) {
+        const a = out - half + (2 * half * c) / clumps;
+        const d = reach * (c === 0 || c === clumps ? 0.72 : 0.9 + 0.1 * Math.sin(c * 2.1));
+        const up = lift * (d / reach);
+        if (c === 0) ctx.lineTo(at(a, d, up, 0), at(a, d, up, 1));
+        else {
+          const am = a - half / clumps;
+          const dm = d * 1.08;
+          ctx.quadraticCurveTo(
+            at(am, dm, lift * 1.08, 0),
+            at(am, dm, lift * 1.08, 1),
+            at(a, d, up, 0),
+            at(a, d, up, 1),
+          );
+        }
+      }
+      ctx.closePath();
+    };
+    sheet(0.05 * S, 0.12 * S);
+    ctx.fillStyle = "rgba(150,176,214," + (0.3 * scrub * opacity).toFixed(3) + ")";
+    ctx.fill();
+    sheet(0, 0);
+    ctx.fillStyle = "rgba(255,255,255," + (0.62 * scrub * opacity).toFixed(3) + ")";
+    ctx.fill();
+  }
+
   function drawItem(ctx: CanvasRenderingContext2D, it: Item) {
     const V = view;
     switch (it.kind) {
@@ -762,15 +1089,18 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
         // posts and flaps: over riders in the gates, under riders on the ramps
         drawSlalomStartHouse(ctx, V.sx(0), V.sy(0), { scale: S, layer: "front", open, camX: V.camX });
         break;
-      case KIND_GATE:
+      case KIND_GATE: {
+        const flip = getSlalomGateFlip(it.x, getSlalomLaneX(it.side));
         drawSlalomGate(ctx, V.sx(it.x), V.sy(it.y), {
           side: it.side,
-          flip: getSlalomGateFlip(it.x, getSlalomLaneX(it.side)),
+          flip,
           scale: S,
           persp: V.persp(it.x),
           hit: hitFor(it.side, it.n, it.x, it.y),
         });
+        drawPuff(ctx, it.side, it.n, it.x, it.y, flip ? -1 : 1);
         break;
+      }
       case KIND_POST: {
         // the photocells stand just past the timing line, as in the mockups
         const ex = FENCE - 0.45;
@@ -846,15 +1176,37 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     const by = V.sy(r.y) - z * SLALOM_VZ * S;
     const seedR = side === "RED" ? 21 : 22;
     const amt = look.sprayAmount;
-    // once the replay stops the spray fades out, then is gone
-    const settle = frameStopped === undefined ? 1 : 1 - smooth(0, SPRAY_SETTLE, frameStopped);
+    // once the replay stops the spray fades out (settle), then is gone
     const sprayOn = amt > 0.01 && settle > 0;
+    // speed lines behind a rider riding fast along their path: long on the
+    // drive out of a turn, gone in the scrub. They fade out over the last
+    // metres to the finish line by position, so two riders reaching it
+    // together lose theirs together.
+    if (time !== undefined && (r.state === "carve" || r.state === "tuck" || r.state === "wobble")) {
+      const along = (r.speed ?? 0) / Math.max(Math.cos(r.heading), 0.8);
+      const fast = smooth(SPEED_FROM, SPEED_FULL, along) * settle * (1 - smooth(FINISH_Y - 14, FINISH_Y - 3, r.y));
+      if (fast > 0.02) drawSpeedLines(ctx, r, bx, by, heading, fast);
+    }
     if (sprayOn && look.spray === SPRAY_CARVE) {
+      // braking round a pole (the scrub, where the engine's skid rises) fans
+      // a sheet of snow off the outside edge and throws the grains wider
+      const scrub = smooth(SCRUB_FROM, SCRUB_FULL, r.skid || 0);
+      if (scrub > 0.01) {
+        drawScrubFan(
+          ctx,
+          bx - Math.sin(heading) * 0.25 * S,
+          by - Math.cos(heading) * 0.25 * S,
+          heading,
+          look.turn,
+          scrub,
+          settle,
+        );
+      }
       // thrown out and back (the camera rides with the rider)
       drawSlalomSpray(ctx, bx - Math.sin(heading) * 0.55 * S, by - Math.cos(heading) * 0.55 * S, {
-        angle: outsideAngle(heading, look.turn) + look.turn * 0.62,
-        amount: amt,
-        spread: 0.75,
+        angle: outsideAngle(heading, look.turn) + look.turn * 0.62 * (1 - 0.4 * scrub),
+        amount: Math.max(amt, scrub),
+        spread: 0.75 + 0.45 * scrub,
         scale: S,
         seed: seedR,
         flow: time,
@@ -1039,6 +1391,10 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     frameStopped = frame.stopped;
     frameRiders = frame.riders;
     frameHits = frame.hits;
+    framePasses = frame.passes;
+    raceTime = (frame.time ?? 0) - Math.max(0, frame.stopped ?? 0);
+    settle = frame.stopped === undefined ? 1 : 1 - smooth(0, SPRAY_SETTLE, frame.stopped);
+    const blur = frame.time === undefined ? 0 : (cam.blur ?? 0);
     // who celebrates: the board's winner, or as the board reads two times
     const board = frame.board;
     frameWinner = board?.winner;
@@ -1071,6 +1427,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
     if (cacheOff) paintStill(ctx, view, S);
+    drawGrains(ctx, blur);
 
     const startOn = view.sy(-7) < H + 4 && view.sy(RAMP + 1) > -4;
     const lights = open > 0 ? 4 : clamp(Math.floor(frame.lights ?? 0), 0, 3);
@@ -1147,6 +1504,8 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
       });
     }
     for (const it of items) if (it.y > lateY) drawItem(ctx, it);
+    // nearest the camera, and kept off the start house with its lights
+    drawAirSnow(ctx, blur, startOn ? view.sy(RAMP + 0.5) : -Infinity);
     ctx.restore();
 
     // ---- keep the strips near the view, and paint the next one down

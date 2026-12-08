@@ -342,6 +342,42 @@
   letter-spacing: 0;
 }
 
+/* The rider's speed in km/h, broadcast style: a dark plate on the end of
+   the lane label while the rider races, written by the frame loop and gone
+   while empty. As wide as three digits (the display face's tabular digits
+   are about 0.52em each; not 3ch, which measures its narrower plain zero)
+   and the unit's own fixed box, plus the padding, so the label never
+   changes width as the speed changes, past 99 included. Under .lane, so the
+   width outranks the page's min-width reset. */
+.lane .laneSpeed {
+  display: inline-flex;
+  align-items: baseline;
+  align-self: stretch;
+  justify-content: flex-end;
+  min-width: calc(1.7em + 45px);
+  margin: -1px -9px 0 2px;
+  padding: 5px 7px 0 6px;
+  border-radius: 0 7px 7px 0;
+  background: var(--plate);
+  font: italic 800 17px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.lane .laneSpeed:empty {
+  display: none;
+}
+
+.lane .laneSpeed::after {
+  content: "km/h";
+  flex: none;
+  width: 30px;
+  margin-left: 2px;
+  font: 800 11px/1 var(--ui);
+  letter-spacing: 0;
+  opacity: 0.9;
+}
+
 /* Callouts: placed over the riders every frame (see SlalomStage). */
 .callouts {
   position: absolute;

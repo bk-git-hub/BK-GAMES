@@ -1346,7 +1346,8 @@ export type SlalomGateOptions = {
   side?: SlalomSide;
   // false = panel to screen right, true = to the left.
   flip?: boolean;
-  // 0..1: the pole flexes toward the panel, the panel goes slack.
+  // -1..1: the pole flexes toward the panel, the panel going slack (+), or
+  // springs back past upright (-), held short by the panel pulled taut.
   hit?: number;
   persp?: number;
   scale?: number;
@@ -1362,7 +1363,9 @@ export function drawSlalomGate(
   const S = opts.scale || 15;
   const C = sideColors(opts.side);
   const dir = opts.flip ? -1 : 1;
-  const hit = clamp(opts.hit || 0, 0, 1);
+  const flex = clamp(opts.hit || 0, -1, 1);
+  // swinging back away from the panel, the pole soon pulls it taut
+  const hit = flex < 0 ? flex * 0.6 : flex;
   const persp = opts.persp || 0;
   const bst = boostFor(S);
   const HI = GATE.inner;
@@ -1370,8 +1373,8 @@ export function drawSlalomGate(
   const PW = GATE.width;
   const PL = GATE.low;
   // A brushed pole flexes from its base toward the panel and a little
-  // downhill (the rider's push); capped near 26 degrees so the gate still
-  // reads as a gate on a phone.
+  // downhill (the rider's push), and back the other way as it springs back;
+  // capped near 26 degrees so the gate still reads as a gate on a phone.
   const beta = hit * 0.46;
   const sb = HI * Math.sin(beta);
   const tip: Vec3 = [dir * 0.95 * sb, 0.31 * sb, HI * Math.cos(beta)];
@@ -1440,7 +1443,8 @@ export function drawSlalomGate(
   mound([dir * PW, 0, 0]);
   // outer short pole
   strokeLine(ctx, [P3([dir * PW, 0, 0]), P3([dir * PW, 0, HO + 0.06])], outW, C.dark);
-  // brushed-pole motion arcs: where the pole tip swung from
+  // brushed-pole motion arcs: where the pole tip swung from, for the push
+  // (not the spring back)
   const t1 = P3(bez(1));
   if (hit > 0.05) {
     const base = P3([0, 0, 0]);

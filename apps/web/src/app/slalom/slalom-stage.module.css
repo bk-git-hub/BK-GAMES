@@ -596,8 +596,12 @@
   box-shadow: 0 5px 0 rgb(11 59 115 / 30%);
 }
 
+/* The title and the PHOTO FINISH badge side by side; where they do not fit
+   (a phone under about 340px wide, or a long race number), the badge goes
+   onto its own line under the title rather than over it. */
 .boardHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -636,6 +640,7 @@
    it keeps the badge's face and colour over the page's button reset
    (.page :where(button), which can come later). */
 .boardBadge.boardBadgeButton {
+  flex: none;
   margin: 0;
   border: 0;
   color: var(--ink);

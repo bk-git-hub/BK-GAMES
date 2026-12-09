@@ -1261,7 +1261,10 @@ export function SlalomStage(props: SlalomStageProps) {
       });
 
       placeHud(frame, scene, active, nextHud);
-      drawPhoto(run, current, scene, again);
+      // Only while the HUD shows the panel. Once it is closed, React takes
+      // the canvas down a frame later, and painting it meanwhile on the race
+      // clock would flash the verdict in a panel closed before its verdict.
+      if (nextHud.review) drawPhoto(run, current, scene, again);
     };
 
     frameId = requestAnimationFrame(loop);
@@ -1467,6 +1470,13 @@ function SignalPlate({
   );
 }
 
+// A press on one of the HUD's buttons leaves focus where it was rather than
+// moving it into the HUD, which is hidden from assistive technology. The
+// click still comes.
+function keepFocus(event: { preventDefault: () => void }) {
+  event.preventDefault();
+}
+
 // The photo-finish review, once the replay of a race decided by a whisker
 // stops: the two riders at the finish line frame by frame (painted on the
 // canvas by the frame loop, see drawSlalomPhoto), then the result. Opened
@@ -1474,8 +1484,10 @@ function SignalPlate({
 //
 // The HUD is hidden from assistive technology and lets taps through, so its
 // two buttons (this close button and the result board's PHOTO FINISH badge)
-// take taps and clicks only and stay out of the tab order; the race card's
-// 사진 판독 다시 보기 plays the photo again for everyone.
+// take taps and clicks only, stay out of the tab order, and leave focus
+// where it was (keepFocus); the race card's 사진 판독 다시 보기 plays the
+// photo again from the keyboard. The panel is inside the HUD, so a screen
+// reader does not read it either way.
 function PhotoReview({
   run,
   stage,
@@ -1534,6 +1546,7 @@ function PhotoReview({
               aria-label="닫기"
               className={styles.photoClose}
               onClick={onClose}
+              onMouseDown={keepFocus}
               tabIndex={-1}
               title="닫기"
               type="button"
@@ -1646,6 +1659,7 @@ function ResultBoard({
           <button
             className={`${styles.boardBadge} ${styles.boardBadgeButton}`}
             onClick={onPhotoAgain}
+            onMouseDown={keepFocus}
             tabIndex={-1}
             title="사진 판독 다시 열기"
             type="button"

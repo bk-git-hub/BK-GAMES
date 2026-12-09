@@ -53,6 +53,7 @@ Prefer the narrowest relevant verification during development:
 web:          corepack pnpm --filter web typecheck
 web lint:     corepack pnpm --filter web lint
 game server:  corepack pnpm --filter game-server test
+game server lint (dormant; the root lint skips it): corepack pnpm --filter game-server lint:legacy
 engine:       corepack pnpm --filter @bk-games/game-engine test
 database:     corepack pnpm --filter @bk-games/db typecheck
 ```

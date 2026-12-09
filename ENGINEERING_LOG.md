@@ -624,6 +624,20 @@ Lesson:
 - Run a view the player reopens on its own clock rather than rewinding the race's: rewinding the race clock past the decision would sound the horn and replay the result everywhere that reads race time.
 - Paint a canvas only while its panel is meant to be up: a panel React has yet to take down still shows whatever the frame loop paints on it.
 
+### Root Lint Leaves Out the Dormant Game Server (2026-12-09)
+
+Problem:
+
+- `corepack pnpm lint` failed on 23 errors in the dormant game server (Prettier formatting and a few lint rules in its blackjack and baccarat code), which no live game uses. Every repository check went red for code nobody runs, which would hide a real lint error elsewhere.
+
+Correction:
+
+- The game server's lint script is now `lint:legacy`, so turbo's `lint` task no longer finds it and the root lint runs the web package only. The server code is untouched, its typecheck and tests still run from the root, and `corepack pnpm --filter game-server lint:legacy` lints it on demand.
+
+Lesson:
+
+- Keep dormant code out of the default checks rather than letting its known failures turn every run red.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

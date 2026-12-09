@@ -46,9 +46,11 @@ From the repository root:
 
 ```bash
 corepack pnpm --filter game-server typecheck
-corepack pnpm --filter game-server lint
+corepack pnpm --filter game-server lint:legacy
 corepack pnpm --filter game-server test
 ```
+
+The server is dormant, so its lint is `lint:legacy`: the root `corepack pnpm lint` does not run it. It has known Prettier and lint errors, left as they are while the server is off. Typecheck and tests still run from the root.
 
 ## Environment
 

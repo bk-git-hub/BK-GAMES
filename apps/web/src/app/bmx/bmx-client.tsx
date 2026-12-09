@@ -193,7 +193,7 @@ export function BmxClient() {
       : null;
   const feed =
     run && (phase === "race" || phase === "result")
-      ? buildBmxFeed(run.race, shownT)
+      ? buildBmxFeed(run.race, shownT, run.pick)
       : [];
   // Other games' winnings stay out of it too until their screens show them.
   const balance =

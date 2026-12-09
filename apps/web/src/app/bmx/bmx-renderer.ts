@@ -18,11 +18,13 @@ import {
 import type { BmxSound } from "./bmx-audio";
 import {
   CALL,
+  MANUAL_TICK_PRI,
   ORD,
   TICK_COL,
   TICK_PRI,
   evText,
   getBmxStandings,
+  isBmxManualTold,
   type BmxTextEvent,
   type BmxTone,
 } from "./bmx-commentary";
@@ -93,6 +95,8 @@ type Callout = {
   color: string;
   t0: number;
   stack: number;
+  // A manual's callout: smaller, and gone sooner.
+  small: boolean;
 };
 
 type Particle = {
@@ -350,7 +354,7 @@ function drawUpright(
   rc: RiderColors,
   f: BmxRiderFrame,
   wa: number,
-  opts: { lean: number; whip: number; stumble: number; slip: boolean },
+  opts: { lean: number; whip: number; stumble: number; slip: boolean; man: number },
 ) {
   const comp = clamp(f.pose, -1, 1);
   const bob = f.mode === M_RIDE ? Math.sin(f.crank * 2) * 0.018 : 0;
@@ -367,6 +371,16 @@ function drawUpright(
     // a dab: the front foot comes off to catch the bike
     p.pn = [0.27, 0.2];
     p.kn = ik(p.hip, p.pn, 0.47, 0.46, 1);
+  } else if (opts.man) {
+    // manual: hips back and down over the rear axle, torso up, arms almost
+    // straight to the bars
+    const m = opts.man;
+    p.hip = [p.hip[0] - 0.12 * m, p.hip[1] - 0.06 * m];
+    p.sh = [p.hip[0] + 0.33 - 0.13 * m, p.hip[1] + 0.37];
+    p.head = [p.sh[0] + 0.13, p.sh[1] + 0.2];
+    p.kn = ik(p.hip, p.pn, 0.47, 0.46, 1);
+    p.kf = ik(p.hip, p.pf, 0.47, 0.46, 1);
+    p.el = ik(p.sh, p.hand, 0.31, 0.3, -1);
   }
   seg(c, p.hip, p.kf, 0.12, "#191c26");
   seg(c, p.kf, p.pf, 0.1, "#191c26");
@@ -1100,6 +1114,9 @@ export function createBmxRenderer(
   }
 
   // ---------- riders ----------
+  // The front wheel comes up about 24 degrees in a held manual.
+  const MANUAL_ANG = 0.42;
+
   function drawRider(f: BmxRiderFrame, now: number) {
     const i = f.i;
     const rc = RC[i];
@@ -1136,12 +1153,20 @@ export function createBmxRenderer(
       let whip = 0;
       let stumble = 0;
       let slip = false;
+      let man = 0;
       if (md === M_GATE) lean = gateRock(now, i);
       if (md === M_AIR) whip = clamp(f.aux, 0, 1);
       if (md === M_REMOUNT) lean = 0.3;
       if (md === M_FIN && f.v < 3) lean = -0.2;
       if (md === M_RIDE && f.aux >= 1.5) slip = true;
-      else if (md === M_RIDE && f.aux < -0.05) {
+      else if (md === M_RIDE && f.aux > 0.02) {
+        // manual: the bike pivots up on the back wheel's contact patch and the
+        // hips go back over the rear axle
+        ctx.translate(-0.5, 0);
+        ctx.rotate(MANUAL_ANG * f.aux);
+        ctx.translate(0.5, 0);
+        man = Math.min(1, f.aux);
+      } else if (md === M_RIDE && f.aux < -0.05) {
         stumble = clamp(-f.aux, 0, 1);
         lean = -0.45 * stumble;
         // the whole bike shakes around the contact patch
@@ -1149,7 +1174,7 @@ export function createBmxRenderer(
         ctx.rotate(Math.sin(now / 30 + i * 2.1) * 0.14 * stumble);
         ctx.translate(0, -0.1);
       }
-      drawUpright(ctx, rc, f, wa, { lean, whip, stumble, slip });
+      drawUpright(ctx, rc, f, wa, { lean, whip, stumble, slip, man });
       // the winner's fist goes up past the line once the result is known
       const known = sc.phase === "result" || sc.fast;
       if (md === M_FIN && known && sc.race && sc.race.results[0].id === i + 1 && f.x > FINISH_X + 2) {
@@ -1322,7 +1347,8 @@ export function createBmxRenderer(
     for (let k = callouts.length - 1; k >= 0; k -= 1) {
       const c = callouts[k];
       const age = (now - c.t0) / 1000;
-      if (age > 1.5) {
+      const life = c.small ? 1.1 : 1.5;
+      if (age > life) {
         callouts.splice(k, 1);
         continue;
       }
@@ -1330,14 +1356,15 @@ export function createBmxRenderer(
       const p = P(f.x, f.lat, f.y + 2.15);
       if (p[0] < -40 || p[0] > W + 40) continue;
       const pop = age < 0.12 ? 0.7 + age * 2.5 : 1;
-      ctx.globalAlpha = age > 1.1 ? (1.5 - age) / 0.4 : 1;
+      ctx.globalAlpha = age > life - 0.4 ? (life - age) / 0.4 : 1;
       ctx.font = "italic 800 " + cfs + "px " + FONT_D;
       const half = (ctx.measureText(c.label).width + cfs * 0.9) / 2 + 6;
       const cx = clamp(p[0], half, W - half);
       const cy = Math.max(cfs + 4, p[1] - 30 - age * 16 - c.stack * (cfs + 8));
+      const scale = pop * (c.small ? 0.74 : 1);
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.scale(pop, pop);
+      ctx.scale(scale, scale);
       pill(0, 0, c.label, c.color, "#fff", cfs);
       ctx.restore();
       ctx.globalAlpha = 1;
@@ -1767,7 +1794,8 @@ export function createBmxRenderer(
         return;
       }
     } else [text, kind] = evText(e);
-    ticker.q.push({ text, kind, grp, pri: TICK_PRI[kind] || 1, t0: 0, fit: null });
+    const pri = e.type === "manual" ? MANUAL_TICK_PRI : TICK_PRI[kind] || 1;
+    ticker.q.push({ text, kind, grp, pri, t0: 0, fit: null });
     while (ticker.q.length > 2) {
       let k = 0;
       for (let i = 1; i < ticker.q.length; i += 1) if (ticker.q[i].pri < ticker.q[k].pri) k = i;
@@ -1869,6 +1897,7 @@ export function createBmxRenderer(
 
   // ---------- events during playback ----------
   function fireEvent(e: BmxRaceEvent, now: number, quiet: boolean) {
+    if (e.type === "manual" && !isBmxManualTold(e, sc.pick)) return;
     noteContact(e);
     if (quiet) return;
     tickerAdd(e);
@@ -1877,14 +1906,16 @@ export function createBmxRenderer(
         ? "pileup"
         : e.type === "lead" && e.how === "draft"
           ? "draft"
-          : e.type;
+          : e.type === "lead" && e.how === "manual"
+            ? "manpass"
+            : e.type;
     if (e.type === "finish") {
       const place = e.place ?? 9;
       if (place <= 3) pushCall(e.id, ORD[place - 1], place === 1 ? "#d9a514" : "#4b5874", now);
       if (place === 1) crowd(0.22, 2.5);
     } else {
       const call = CALL[key];
-      if (call) pushCall(e.id, call[0], call[1], now);
+      if (call) pushCall(e.id, call[0], call[1], now, key === "manual");
     }
     const f = curRiders ? curRiders[e.id - 1] : null;
     if (e.type === "crash") {
@@ -1902,20 +1933,24 @@ export function createBmxRenderer(
     } else if (e.type === "case" || e.type === "over") {
       if (f) dust(f.x, f.lat, f.y, 12, 3, "205,150,100");
       thud(0.16);
+    } else if (e.type === "mandrop") {
+      if (f) dust(f.x + 0.5, f.lat, f.y, 10, 3, "205,150,100");
+      thud(0.12);
     } else if (
       e.type === "whip" ||
       e.type === "holeshot" ||
       e.type === "block" ||
-      (e.type === "lead" && e.how === "draft")
+      (e.type === "lead" && e.how !== undefined) ||
+      (e.type === "manual" && (e.n ?? 1) >= 3)
     ) {
       crowd(0.13, 1.2);
     }
   }
 
-  function pushCall(id: number, label: string, color: string, now: number) {
+  function pushCall(id: number, label: string, color: string, now: number, small = false) {
     let stack = 0;
     for (const c of callouts) if (c.id === id && now - c.t0 < 900) stack = Math.max(stack, c.stack + 1);
-    callouts.push({ id, label, color, t0: now, stack: Math.min(stack, 2) });
+    callouts.push({ id, label, color, t0: now, stack: Math.min(stack, 2), small });
   }
 
   function processEvents(race: BmxRace, t: number, now: number, quiet: boolean) {

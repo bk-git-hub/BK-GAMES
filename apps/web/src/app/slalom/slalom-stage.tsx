@@ -1511,7 +1511,12 @@ function PhotoReview({
       {slalomSideNames[winner]} 승
     </b>
   );
-  let foot: ReactNode = "보드 앞코가 결승선에 먼저 닿는 쪽이 이겨요";
+  // Played again (a replay, or opened again from the result board, when it
+  // has its close button): the result is already in.
+  const again = run.replay || onClose !== undefined;
+  // Under the photo: nothing while the frames step, the dead heat on the
+  // decisive frame, then the winner and the gap.
+  let foot: ReactNode = null;
 
   if (done && deadHeat) {
     foot = <>1/1000초까지 동착 · 사진 판정 {name}</>;
@@ -1539,7 +1544,7 @@ function PhotoReview({
             PHOTO FINISH
           </span>
           <small className={done ? styles.photoDone : undefined}>
-            {done ? "판독 완료" : "결승선 판독 중"}
+            {done ? "판독 완료" : again ? "다시 보기" : "결승선 판독 중"}
           </small>
           {onClose ? (
             <button
@@ -1556,7 +1561,7 @@ function PhotoReview({
           ) : null}
         </div>
         <canvas className={styles.photoCanvas} ref={canvasRef} />
-        <p className={styles.photoFoot}>{foot}</p>
+        {foot ? <p className={styles.photoFoot}>{foot}</p> : null}
       </div>
     </div>
   );

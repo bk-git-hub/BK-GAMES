@@ -1,5 +1,6 @@
 import {
   getOtherSlalomSide,
+  slalomSides,
   type SlalomDecision,
   type SlalomRace,
   type SlalomRaceEvent,
@@ -80,9 +81,59 @@ export function formatSlalomGapBetween(
   ).toFixed(digits);
 }
 
-// A split gap (s): to hundredths, or to thousandths under 0.01 s.
-export function formatSlalomGap(gap: number) {
-  return gap < 0.01 ? gap.toFixed(3) : formatSlalomTime(gap);
+// A split as the plate over the course and the 중계 read it, like an Olympic
+// timing board: the riders in the order they went through the gate, each
+// with their time to it from the start, and how far the second is behind,
+// taken from the two times as they read so the gap is always the difference
+// of the times beside it. To hundredths, or thousandths when the hundredths
+// tie, as on the boards, but never to thousandths because the race goes to
+// the photo-finish review: a split must not give that away. Riders level to
+// 1/1000 s are both first, red then blue, with no gap.
+export type SlalomSplitRow = {
+  side: SlalomSide;
+  place: 1 | 2;
+  time: string;
+  // For the second: how far behind the first ("0.15"); otherwise null.
+  gap: string | null;
+};
+
+export function readSlalomSplit(
+  race: SlalomRace,
+  event: SlalomRaceEvent,
+): SlalomSplitRow[] {
+  const first = event.side;
+  const second = getOtherSlalomSide(first);
+  const index = (event.split ?? 1) - 1;
+  // Both riders are through the gate when its split is taken (the event's
+  // time is the second's); the event stands in should a record lack one.
+  const secondTime = race.riders[second].splits[index] ?? event.t;
+  const firstTime =
+    race.riders[first].splits[index] ?? secondTime - (event.gap ?? 0);
+  const digits = getSlalomTimeDigits(firstTime, secondTime);
+  const gap = formatSlalomGapBetween(firstTime, secondTime, digits);
+
+  if (Number(gap) === 0) {
+    const time = formatSlalomTime(firstTime, digits);
+
+    return slalomSides.map(
+      (side): SlalomSplitRow => ({ side, place: 1, time, gap: null }),
+    );
+  }
+
+  return [
+    {
+      side: first,
+      place: 1,
+      time: formatSlalomTime(firstTime, digits),
+      gap: null,
+    },
+    {
+      side: second,
+      place: 2,
+      time: formatSlalomTime(secondTime, digits),
+      gap,
+    },
+  ];
 }
 
 // ---- results
@@ -237,13 +288,14 @@ function describe(
       return { text: `${n} 출발, 반응 ${seconds}초`, tone: "plain" };
     }
     case "split": {
-      const gap = event.gap ?? 0;
+      // The same numbers as the split plate over the course.
+      const [first, second] = readSlalomSplit(race, event);
 
       return {
         text:
-          gap === 0
+          second.gap === null
             ? `기문 ${gate} 중간 기록: 두 선수 동시 통과!`
-            : `기문 ${gate} 중간 기록: ${n}가 ${formatSlalomGap(gap)}초 앞서요`,
+            : `기문 ${gate} 중간 기록: ${name(first.side)}가 ${second.gap}초 앞서요`,
         tone: "plain",
       };
     }

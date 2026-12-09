@@ -34,14 +34,15 @@ import {
 } from "./slalom-audio";
 import {
   formatSlalomClock,
-  formatSlalomGap,
   formatSlalomGapBetween,
   formatSlalomTime,
   getSlalomCallouts,
   getSlalomMissedGates,
   getSlalomTimeDigits,
+  readSlalomSplit,
   slalomSideNames,
   type SlalomCallout,
+  type SlalomSplitRow,
 } from "./slalom-commentary";
 import { slalomDisplayFontStack } from "./slalom-fonts";
 import {
@@ -166,9 +167,9 @@ const raceCamera: SlalomCamera = { anchor: RACE_ANCHOR };
 // Close racing: the camera keeps the board of the rider behind this far (m)
 // under the clock row, or under a split plate while one is up, room for
 // their body and helmet. To show both it lets the leader down the view as
-// far as FRAME_ANCHOR, about 9 m (0.4 s) of gap on a phone under a split
-// plate, and goes back to the leader alone as the gap grows past that (see
-// getSlalomFrameTrack).
+// far as FRAME_ANCHOR, about 8.4 m (0.35 s) of gap on a phone under a
+// split plate, and goes back to the leader alone as the gap grows past that
+// (see getSlalomFrameTrack).
 const FRAME_HEAD = 2.2;
 const FRAME_ANCHOR = 0.56;
 // Once the race is decided the camera eases, by the time the result board
@@ -182,9 +183,9 @@ const REVIEW_LEAVE = 0.3;
 const TRAIL_BACK = 19;
 const TRAIL_STEPS = 600;
 // The HUD's clock row ends 50 px down the view (54 px from 601 px wide)
-// and a split plate 100 px (106 px); callouts keep 6 px clear of them.
+// and a split plate 113 px (119 px); callouts keep 6 px clear of them.
 const HUD_CLOCK_BOTTOM = { narrow: 50, wide: 54 };
-const HUD_SPLIT_BOTTOM = { narrow: 100, wide: 106 };
+const HUD_SPLIT_BOTTOM = { narrow: 113, wide: 119 };
 const HUD_CLEAR = 6;
 
 const idleScene: StageScene = {
@@ -266,9 +267,8 @@ type TimedSplit = {
   wall: number;
   n: number;
   gate: number;
-  // The side behind; null when both passed together.
-  trailing: SlalomSide | null;
-  gap: number;
+  // The riders as the plate reads them, the first through the gate first.
+  rows: SlalomSplitRow[];
 };
 
 // What a run shows besides its frames, worked out once per run.
@@ -317,9 +317,7 @@ function describeRun(run: SlalomRun): RunInfo {
       wall: getWallAt(plan, event.t),
       n: event.split ?? index + 1,
       gate: event.gate ?? 0,
-      trailing:
-        (event.gap ?? 0) < 0.0005 ? null : getOtherSlalomSide(event.side),
-      gap: event.gap ?? 0,
+      rows: readSlalomSplit(race, event),
     }));
 
   return {
@@ -362,12 +360,7 @@ type Hud = {
   runId: number | null;
   tag: "live" | "replay" | "finish" | null;
   signal: { stage: SlalomSignalStage; lights: number } | null;
-  split: {
-    n: number;
-    gate: number;
-    trailing: SlalomSide | null;
-    gap: number;
-  } | null;
+  split: { n: number; gate: number; rows: SlalomSplitRow[] } | null;
   rate: number | null;
   callouts: HudCallout[];
   // The photo-finish panel: stepping through the frames, on the decisive
@@ -488,12 +481,7 @@ function getHud(
   if (!scene.decided) {
     for (const entry of info.splits) {
       if (scene.wall >= entry.wall && scene.wall < entry.wall + SPLIT_HOLD) {
-        split = {
-          n: entry.n,
-          gate: entry.gate,
-          trailing: entry.trailing,
-          gap: entry.gap,
-        };
+        split = { n: entry.n, gate: entry.gate, rows: entry.rows };
       }
     }
   }
@@ -1340,18 +1328,28 @@ export function SlalomStage(props: SlalomStageProps) {
           {hud.split ? (
             <div className={styles.splitRow}>
               <div className={styles.split}>
-                {hud.split.trailing === "RED" ? (
-                  <SplitDelta side="RED" gap={hud.split.gap} />
-                ) : null}
                 <div className={styles.splitHead}>
                   <b>SPLIT {hud.split.n}</b>
-                  <span>
-                    <i>·</i>기문 {hud.split.gate}
-                  </span>
+                  <span>기문 {hud.split.gate}</span>
                 </div>
-                {hud.split.trailing === "BLUE" ? (
-                  <SplitDelta side="BLUE" gap={hud.split.gap} />
-                ) : null}
+                <ol className={styles.splitTimes}>
+                  {hud.split.rows.map((row) => (
+                    <li className={sideClass[row.side]} key={row.side}>
+                      <span
+                        className={`${styles.splitPos} ${
+                          row.place === 2 ? styles.splitSecond : ""
+                        }`}
+                      >
+                        {row.place}
+                      </span>
+                      <span className={styles.splitSide}>{row.side}</span>
+                      <span className={styles.splitTime}>{row.time}</span>
+                      {row.gap !== null ? (
+                        <span className={styles.splitGap}>+{row.gap}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ol>
               </div>
             </div>
           ) : null}
@@ -1428,15 +1426,6 @@ export function SlalomStage(props: SlalomStageProps) {
         </div>
       </div>
     </section>
-  );
-}
-
-function SplitDelta({ side, gap }: { side: SlalomSide; gap: number }) {
-  return (
-    <div className={`${styles.splitDelta} ${sideClass[side]}`}>
-      <small>{side}</small>
-      <b>+{formatSlalomGap(gap)}</b>
-    </div>
   );
 }
 

@@ -1,3 +1,4 @@
+import { getDeviceLocalHeldWinnings } from "@bk-games/shared/src/device-local";
 import {
   getBmxLocalView,
   revealBmxLocalRace,
@@ -29,15 +30,21 @@ export function loadLocalBmx(): BmxLocalView {
 }
 
 // Places the bet (or none, to watch) and runs the whole race at once; the
-// screen plays it back from the returned record.
+// screen plays it back from the returned record. The bet may not spend
+// winnings any game has yet to show on screen.
 export function startLocalBmxRace(
   request: BmxLocalStartRequest,
 ): Promise<BmxLocalStartResponse> {
   return updateDeviceState((device) => {
+    const nowMs = Date.now();
     const result = startBmxLocalRace(
       { balance: device.balance, bmx: device.bmx },
       request,
-      { nowMs: Date.now(), createSeed: () => createRandomHex(32) },
+      {
+        nowMs,
+        createSeed: () => createRandomHex(32),
+        held: getDeviceLocalHeldWinnings(device, nowMs).amount,
+      },
     );
     const changed =
       result.bmx !== device.bmx || result.balance !== device.balance;

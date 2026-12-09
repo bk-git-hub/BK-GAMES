@@ -23,6 +23,7 @@ import {
   getRacingLocalConfig,
   getRacingLocalDailyReward,
   getRacingLocalDate,
+  getRacingLocalHeldWinnings,
   getRacingLocalStateResponse,
   listRacingLocalBets,
   listRacingLocalRaces,
@@ -970,4 +971,214 @@ test("records and a bought pick read back; a device from before them rebuilds", 
     })?.races.length,
     0,
   );
+});
+
+test("a race's winnings are held until its last horse crosses the line", () => {
+  const seed = "c".repeat(64);
+  const run = (tickets: RacingSoloTicketRequest[]) =>
+    startRacingLocalRace(
+      withBalance("1000"),
+      { commandId: "held", raceNo: 1, tickets },
+      { nowMs: startMs, createSeed: () => seed, createRaceId: () => "held" },
+    );
+  // A win ticket on every horse: exactly one of them wins.
+  const everyHorse = run(
+    [1, 2, 3, 4, 5, 6].map((number) => ({
+      betType: "WIN" as const,
+      entryNumbers: [number],
+      amount: "100",
+    })),
+  );
+  const { race } = everyHorse.response;
+  const finishedAtMs = Date.parse(race.finishedAt ?? "");
+  const paid = race.tickets.reduce(
+    (total, ticket) => total + BigInt(ticket.payoutAmount),
+    0n,
+  );
+  const held = { amount: paid.toString(), until: finishedAtMs };
+
+  assert.ok(paid > 0n);
+  assert.deepEqual(getRacingLocalHeldWinnings(everyHorse.state, startMs), held);
+  assert.deepEqual(
+    getRacingLocalHeldWinnings(everyHorse.state, finishedAtMs - 1),
+    held,
+  );
+  assert.equal(
+    getRacingLocalHeldWinnings(everyHorse.state, finishedAtMs),
+    null,
+  );
+
+  // The same race with only a losing ticket holds nothing, nor does a new
+  // device.
+  const winner = race.entries.find((entry) => entry.finalRank === 1);
+
+  assert.ok(winner);
+
+  const lost = run([
+    {
+      betType: "WIN",
+      entryNumbers: [winner.number === 1 ? 2 : 1],
+      amount: "100",
+    },
+  ]);
+
+  assert.equal(lost.response.race.tickets[0]?.status, "LOST");
+  assert.equal(getRacingLocalHeldWinnings(lost.state, startMs), null);
+  assert.equal(
+    getRacingLocalHeldWinnings(createRacingLocalState(), startMs),
+    null,
+  );
+});
+
+test("a slip or a pick may not spend winnings held on a screen", () => {
+  const ticket = { betType: "WIN" as const, entryNumbers: [1], amount: "1000" };
+  const startHeld = (
+    balance: string,
+    held: string | undefined,
+    raceNo = 1,
+    amount = "1000",
+  ) =>
+    startRacingLocalRace(
+      withBalance(balance),
+      { commandId: "held-slip", raceNo, tickets: [{ ...ticket, amount }] },
+      {
+        nowMs: startMs,
+        createSeed: nextSeed,
+        createRaceId: () => "held-race",
+        held,
+      },
+    );
+
+  // 1,500 points with 600 of them held can spend 900.
+  assertRefused(() => startHeld("1500", "600"), "INSUFFICIENT_BALANCE");
+  assert.throws(
+    () => startHeld("1500", "600"),
+    /600 of its points are winnings held/,
+  );
+  assertRefused(() => startHeld("1000", "5000"), "INSUFFICIENT_BALANCE");
+  // The card still comes before the balance, the balance before the limits.
+  assertRefused(() => startHeld("1500", "600", 2), "RACE_CARD_CHANGED");
+  assertRefused(
+    () => startHeld("1500", "1450", 1, "99"),
+    "INSUFFICIENT_BALANCE",
+  );
+  assert.equal(startHeld("1600", "600").state.races.length, 1);
+  assert.equal(startHeld("1000", "0").state.races.length, 1);
+  assert.equal(startHeld("1000", undefined).state.races.length, 1);
+
+  // A malformed hold is the caller's mistake, not a refused slip.
+  for (const held of ["-1", "1.5", "", "abc"]) {
+    assert.throws(
+      () => startHeld("5000", held),
+      (error: unknown) =>
+        error instanceof Error && !(error instanceof RacingLocalError),
+    );
+  }
+
+  // The granny tipster's pick costs 3,000.
+  const buyHeld = (balance: string, held: string | undefined) =>
+    buyRacingLocalTip(
+      withBalance(balance),
+      { commandId: "held-pick", raceNo: 1, tipsterId: "granny" },
+      { nowMs: startMs, createSeed: nextSeed, held },
+    );
+
+  assertRefused(() => buyHeld("3500", "501"), "INSUFFICIENT_BALANCE");
+  assert.throws(
+    () => buyHeld("3500", "501"),
+    /501 of its points are winnings held/,
+  );
+  assert.equal(buyHeld("3500", "500").state.balance, "500");
+  assert.equal(buyHeld("3000", "0").state.balance, "0");
+  assert.equal(buyHeld("3000", undefined).state.balance, "0");
+
+  // Retries return what was made, whatever is held now.
+  const slip = startHeld("1000", "0");
+  const slipAgain = startRacingLocalRace(
+    slip.state,
+    { commandId: "held-slip", raceNo: 1, tickets: [ticket] },
+    {
+      nowMs: startMs + 1_000,
+      createSeed: noSeed,
+      createRaceId: () => "unused",
+      held: "1000000",
+    },
+  );
+
+  assert.equal(slipAgain.response.replayed, true);
+  assert.equal(slipAgain.state, slip.state);
+  assert.deepEqual(slipAgain.response.race, slip.response.race);
+
+  const bought = buyHeld("3000", "0");
+  const boughtAgain = buyRacingLocalTip(
+    bought.state,
+    { commandId: "held-pick", raceNo: 1, tipsterId: "granny" },
+    { nowMs: startMs + 1_000, createSeed: noSeed, held: "1000000" },
+  );
+
+  assert.equal(boughtAgain.response.replayed, true);
+  assert.equal(boughtAgain.state, bought.state);
+  assert.deepEqual(boughtAgain.response.tip, bought.response.tip);
+});
+
+test("a race still running stays held when another tab starts the next one", () => {
+  // A win ticket on every horse: exactly one of them wins.
+  const everyHorse = [1, 2, 3, 4, 5, 6].map((number) => ({
+    betType: "WIN" as const,
+    entryNumbers: [number],
+    amount: "100",
+  }));
+  const paidOf = (race: { tickets: Array<{ payoutAmount: string }> }) =>
+    race.tickets.reduce(
+      (total, ticket) => total + BigInt(ticket.payoutAmount),
+      0n,
+    );
+  const first = startRacingLocalRace(
+    withBalance("2000"),
+    { commandId: "tab-a", raceNo: 1, tickets: everyHorse },
+    {
+      nowMs: startMs,
+      createSeed: () => "a".repeat(64),
+      createRaceId: () => "tab-a",
+    },
+  );
+  // Five seconds in, a second tab starts race 2 on the quick countdown.
+  const second = startRacingLocalRace(
+    first.state,
+    { commandId: "tab-b", raceNo: 2, tickets: everyHorse },
+    {
+      nowMs: startMs + 5_000,
+      createSeed: () => "b".repeat(64),
+      createRaceId: () => "tab-b",
+      countdown: "quick",
+    },
+  );
+  const firstPaid = paidOf(first.response.race);
+  const secondPaid = paidOf(second.response.race);
+  const firstFinishMs = Date.parse(first.response.race.finishedAt ?? "");
+  const secondFinishMs = Date.parse(second.response.race.finishedAt ?? "");
+
+  // Race 2 is shorter and started on the quick countdown: it finishes first.
+  assert.ok(firstPaid > 0n && secondPaid > 0n);
+  assert.ok(secondFinishMs < firstFinishMs);
+
+  // While both run, both are held, until the first of them finishes.
+  assert.deepEqual(getRacingLocalHeldWinnings(second.state, startMs + 6_000), {
+    amount: (firstPaid + secondPaid).toString(),
+    until: secondFinishMs,
+  });
+
+  // Race 2 is over on screen and race 1 is not: the history still leaves
+  // race 1 out, and its winnings stay held until its own finish.
+  assert.deepEqual(
+    listRacingLocalRaces(second.state, secondFinishMs).map(
+      (race) => race.raceNo,
+    ),
+    [2],
+  );
+  assert.deepEqual(getRacingLocalHeldWinnings(second.state, secondFinishMs), {
+    amount: firstPaid.toString(),
+    until: firstFinishMs,
+  });
+  assert.equal(getRacingLocalHeldWinnings(second.state, firstFinishMs), null);
 });

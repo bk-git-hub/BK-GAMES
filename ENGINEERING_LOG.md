@@ -434,6 +434,210 @@ Lesson:
 
 - Slow motion and fast-forward move the moment the finish appears on screen, so the reveal time has to come from the same plan the screen plays, worked out once when the race starts. An odds table counted from simulation stays honest only while a test recounts it against the model.
 
+### BK Slalom Duels (2026-12-08)
+
+Problem:
+
+- The next game was to be a snowboard parallel giant slalom with no rider entries and fixed odds of x1.97 on both sides. With fixed odds a side is a free bet as soon as it wins more than 50.76% of races, and an imbalance that size comes from small details: who moves first in a step, who gets a tie, whether the two courses are truly identical, floating-point drift. BK Underground had already shown that odds that are fair on paper can pay one side 106% in simulation.
+
+Correction:
+
+- The 50:50 is structural rather than tuned. `packages/game-engine/src/slalom` races riders A and B, the same model with the same numbers, and the seed's last hex digit, which the race never reads, decides whether A takes the red course or the blue one. The race runs in the red course's frame and the rider on blue is mirrored at the end, so the colour can never change the race. Every roll hashes the seed, the rider, the gate, and what it decides, so one rider's mistake never moves the other's luck. Red's chance is exactly half whatever the model favours, and a test checks that flipping the last digit swaps only the colours, frame by frame.
+- The race is a 60 Hz model of 20 gates over 420 m: start reactions, the day's form, a line judged at every gate (clean, late, edge catch, fall, or a missed gate and a DSQ), and pressure that makes the rider behind faster and more error-prone. Over 10,000 practice races red wins 50.50%, 18.6% are decided by 0.10 s or less and 43.1% by 0.30 s, the lead changes after the splits in 43.6%, 14.9% are won from behind at gate 15, 13.7% have a fall, and 2.9% a DSQ or DNF, around a median winning time of 25.00 s. A test reruns the 10,000 races in about three seconds.
+- `packages/shared/src/slalom-local.ts` takes one bet a race on a side, 100 to 1,000 points or a pick for nothing, draws the seed only after the bet is checked, runs and settles the race at x1.97, and stores it under the device document's new `slalom` key with the latest 30 races. The playback plan (a three-second start signal, slow motion on falls and photo finishes, fast-forward after a DSQ) fixes when the winner crosses the line on screen, and the result, the payout, and the race's dot in the recent-results strip wait for that moment.
+- `/slalom` draws the duel on a canvas with a chase camera, split times, English callouts, Korean commentary, and Web Audio sound, and shows the last 20 races with the current streak. The lobby lists it as the fourth game, and the service worker caches it for offline play. The design is in `docs/24_BK_SLALOM_DESIGN.md`.
+
+Lesson:
+
+- When the odds are fixed and the game should be even, make the evenness a property of the setup instead of a number to tune: let the seed draw which identical rider takes which side, keep that draw out of the race, and test that flipping it changes nothing but the colours.
+
+### Winnings Held Until Shown (2026-12-08)
+
+Problem:
+
+- BK Derby, BK Underground, BK BMX, and BK Slalom settle a bet when it starts and credit the shared balance at once, and only the game's own page left a payout out of its balance until the result appeared on screen. Opening the lobby or another game mid-race showed the settled balance and gave the result away, and a bet there could already spend the winnings.
+
+Correction:
+
+- Each of those games' modules says which of its winnings are still held and until when, by exactly its screen's reveal rule: BK Derby's winning tickets until the last horse crosses the line, a BK Underground slip until it is decided on screen, a BK BMX or BK Slalom bet until its result goes up. Skipping ahead ends the hold.
+- `device-local.ts` adds them up (`getDeviceLocalHeldWinnings`, with one game left out on request) and gives the balance to show (`getDeviceLocalShownBalance`). The lobby shows it; each game page shows its own screen-synced balance less the other games' held winnings, and reads again when the first of them is shown or another tab changes the device.
+- Every spend, BK Derby's slips and tipster picks and the other games' bets, takes the held amount and is refused with `INSUFFICIENT_BALANCE` when it is more than the balance less it. No points move, a retried command still returns what it made, and blackjack and baccarat are unchanged.
+
+Lesson:
+
+- A result one screen hides is still given away by every other screen that shows its effect. When outcomes are decided before they are shown, keep what is hidden in the shared code that knows each game's reveal moment, and let spending follow the same rule as the balance on screen.
+
+### Parallel Slalom Courses (2026-12-08)
+
+Problem:
+
+- BK Slalom set its two courses as mirror images, so the riders turned towards each other and apart again. A parallel event sets both courses the same way side by side, and its riders turn the same way at the same moment.
+
+Correction:
+
+- BLUE's course is now RED's moved 12 m to the right (`getSlalomCourseX` replaces `mirrorSlalomX`): the same gates and ideal line, and the rider on BLUE keeps RED-frame heading and turn instead of having them flipped. The race still runs in RED's frame, so no result, odds, or the 50:50 changes; a stored race replays the same, on parallel courses.
+- The fence easing now holds a rider inside both sides of the lane, since RED's inner side is where BLUE's fence stands once the run is moved across. The lobby card's art was regenerated with the blue course and rider set the same way as red's.
+
+Lesson:
+
+- When two copies of a course must be fair, check which symmetry the real sport uses before picking one: a mirror and a translation are both fair, but only one looks right.
+
+### Slalom Snow Stops With The Replay (2026-12-08)
+
+Problem:
+
+- When a BK Slalom replay stopped, the screen held its last frame but kept the clock for the moving parts running, so the winner went on celebrating. The snow off the boards ran on that clock too, and a winner held in the middle of the skid stop kept throwing snow for as long as the result stayed up, as did a race skipped to its result. The board sound already stopped with the replay.
+- Before the stop, too, the winner threw a growing skid-stop spray while already celebrating, at its biggest just as the replay stopped.
+
+Correction:
+
+- The stage now tells the renderer how long the replay has been stopped. The spray fades out over 0.4 s and no more is drawn, and a rider held in a wobble holds still. The celebration and the judges' flags keep moving.
+- The winner celebrates instead of skidding to a stop, so their board throws no snow once across the line; the other rider's skid stop still throws it. Neither the race nor its recorded frames changed.
+
+Lesson:
+
+- When a replay holds its last frame, every animation still running on a clock has to say whether it comes from the riding, which stops, or from the people, who go on.
+
+### Slalom Photo-Finish Review (2026-12-08)
+
+Problem:
+
+- A BK Slalom race decided by a whisker gave its result away the moment the first board crossed the line: the finish board lit the winner's time and gold 1, the horn and the big cheer went off, the winner began to celebrate, and the 중계 printed both finish lines, while the two riders were still too close to tell apart. A close finish should stay open until a photo settles it, and the photo should be there to look at frame by frame; a dead heat to the 1/1000 s that just named a winner beside two equal times read as rigged.
+
+Correction:
+
+- `planSlalomPlayback` sends a race decided at the line by less than 0.05 s, a dead heat included (`hasSlalomPhotoReview`, 9.53% of 10,000 practice races), to a 4-second review once the replay stops. `reviewWall` is the replay's stop, and `decidedWall`, when the result is in on screen, moves to the review's end; the replay itself plays and stops as before. The device's `finishedAt` follows `decidedWall`, so the result, the held winnings, and the recent-results strip wait for the review. The start signal to the result now averages 28.72 s instead of 28.16 s.
+- Until then only the photo itself shows who reached the line first; nothing else names the winner: both finish-board cells read PHOTO, the clock stops on the first time without saying whose, the 중계 holds both finish lines back, both riders skid to a stop, and the horn and the big cheer wait. With the result the winner's celebration blends in over 0.6 s, and the verdict fades out before the result board comes up rather than under it.
+- Once the result is in, a reviewed race reads to the 1/1000 s on the finish board, the result board, the 중계, and the race card, as the photo did; read on hundredths, a 0.005 s photo turned into +0.01 as soon as the panel went. Only a reviewed race carries PHOTO FINISH (the callout in its slow motion, the result board's badge) and the 중계's 사진 판정 wording: a close finish of 0.05 to 0.15 s keeps its slow motion but no longer promises a photo it never shows.
+- A race stored before the review existed has its `finishedAt` at the crossing. If it is still running when the new screen opens it, it plays without the review, so its result never shows after the strip and the balance already have it.
+- `slalom-photo.ts` builds the review from the recorded frames: RED's and BLUE's finish lines side by side at the same race time, 12 to 14 steps from just before the first board reaches the line to just after the second, each stamped to 1/1000 s, then the decisive frame with the gap the other board is short by. Each crossing is found by bisection on the frames, and each crop draws its line where the board's tip touches it at that instant, so the photo agrees with the official time: over all 953 reviews the frames' crossings land within 0.5 ms of it, in the same order wherever the times differ. A skipped race never shows the review, a replay shows it again, and reduced motion shows only the decisive frame.
+
+Lesson:
+
+- Hiding a close result means holding back everything on screen that reacts to the winner, the board, the clock, the feed, the sound, and the riders, until one shared moment, and the evidence shown then has to come from the same frames and the same instant as the official time, or the photo and the clock will disagree. Once the photo has spoken, every number after it has to read the race the way the photo did, and a label that names the photo belongs only where the photo is shown.
+
+### Slalom v2 Race Model: Speed, Turns, and Close Racing (2026-12-08)
+
+Problem:
+
+- BK Slalom looked slow next to a real parallel giant slalom: the riders averaged about 60 km/h and held a near-steady speed through every gate, so a turn read as a wiggle rather than a brake and a drive. The lead changed between splits in only 44% of races, 0.10 s finishes were under one race in five, and a rider's day form (±1% speed) often decided the race from the top. Speeding the playback up was not the answer; the riders themselves had to go faster and the corners had to bite.
+- A dead heat to the 1/1000 s went to rider A by rule, even when the frames showed the other board on the line first.
+
+Correction:
+
+- `slalom-v2` raises the section top speeds (about 83 km/h on the steep top, 77 in the middle, 84 on the bottom steep) and adds a turn rhythm: each turn scrubs speed from 5 m before the pole to 4 m after it and drives it back down to the next turn, both in proportion to u^2, so a turn takes the same share of the speed at any pace. Each turn's sharpness is rolled per rider and gate (1 ± 0.53 times an average turn), so a sharper turn carries speed out and a scrappy one costs it. The speed swings about 16% within a turn, peaks over 90 km/h driving out of the bottom turns (race peak median about 94 km/h), and the winning time median is 20.50 s (about 74 km/h).
+- Day form shrinks to ±0.2%, the clean-line speed kick goes, and the pressure rule becomes a chase: a rider more than 0.02 s behind at the last gate rides faster the further back they are, up to 3.5% more top speed flat out from 0.08 s, with mistakes up to 1.5 times as likely. Over 10,000 practice races the lead changes between splits in 69.00% of races (was 43.64%), the rider behind at gate 15 wins 29.20% (was 14.90%), 30.25% finish within 0.10 s (was 18.59%), and 16.35% within 0.05 s. Falls (13.54%) and riders out (2.77%) stay as they were, and RED still wins 50.29% by the course draw.
+- The first board across the line wins even when both times read the same to the 1/1000 s: the winner compares the exact crossings, so the photo-finish review always shows the winner reaching the line first. Only an exact tie would go to A. The 14 dead heats in the practice races split 8 to A and 6 to B, and the decisive frame now marks how far short the other board is in centimetres, since the time gap reads +0.000.
+- The photo-finish slow motion uses the review's 0.05 s threshold (`photoGap`), so a PHOTO FINISH always comes with the photo. The start signal to the result averages 24.58 s (was 28.72 s), with the review on about one race in six. The carve sound's top speed follows the new peak.
+- The version bump retires every stored race from before the photo-finish review: those now show their stored result, so the screen's guard for a pre-review record playing without its review is gone.
+
+Lesson:
+
+- A sense of speed is not the playback rate: it comes from speed that changes, slow into the pole and fast out of it, and close racing comes from many small swings both riders can win or lose rather than one big difference set at the start.
+
+### Slalom Sense of Speed (2026-12-08)
+
+Problem:
+
+- `slalom-v2` gave the BK Slalom riders their speed and their turns, but the screen hardly showed either. The groomed corduroy and the worn grooves run down the fall line, the way the camera moves, so at 90 km/h the slope itself barely seemed to move; a brake into a pole and the drive out of it could only be read from the riders' spacing. In a close race the camera sat on the leader, so a rider a few metres behind slid under the clock and split plates, and the boards' hiss was the only sound of speed.
+- The first version's framing camera made the view whip: it moved the leader down or back up the view as fast as the gap behind them changed, with nothing to bound it against the riders' speed, so after a fall, an edge catch, a DSQ or a DNF the view crawled at 2 to 3 m/s and then swept on at up to 79 m/s, more than 1.25 times the faster rider's speed in 76 of 300 practice races (3.2 times at worst). It also kept the rider behind clear of the split plate even while no plate was up. The streaks and the snow in the air vanished in two frames when the replay stopped, the slapped pole's wobble was drawn only on the side toward the panel, the speed chip widened by 4 px at 100 km/h, and the readout went blank half a second before a missed gate's DSQ call.
+
+Correction:
+
+- The lane labels under the course read each rider's speed in km/h like a broadcast: the race's speed down the fall line, averaged over the last 0.2 s of race time and read 8 times a second, so it steps from about 75 km/h round a gate to about 87 out of it (93 at a rider's best, as a median) without flickering. It goes blank during the start signal, while a rider is down, once a rider is called out (a rider who missed a gate reads on as they pull up, until the call), past the line, and once the replay stops. In a race going to a photo-finish review both go blank together as its slow motion begins, so neither the speeds at the line nor which readout goes first gives the winner away. The chip is as wide as three digits and its unit's own box, so it never changes width. On phones narrower than 360 px a label with 내 픽 and its chip ran past the edge of the view (and into the other label at 280 px), so there the chip stands on its own plate over the label.
+- The camera frames close racing from a track worked out once per race and screen size from the recorded frames: at each frame it wants the leader at 38% of the view, or lower (at most 56%) to keep the board of a close rider behind 2.2 m clear of the clock row, or of a split plate from 0.9 s before one shows until it goes; only riders both riding or across the line are framed together, and past what fits the view goes back to the leader alone over 8 m of gap. The leader moves down the view at most a quarter of the faster rider's speed and back up at most a fifth (counted from at least 8 m/s), and the track is averaged over 0.3 s of race time. Each step is limited by the slowest the faster rider gets over the 0.3 s that step is averaged into, so a limit set while a rider was fast never carries into frames where both have braked: taken from each step's own speed, an edge catch beside a wobbling rider let the view run at 1.36 times the faster rider. Before the result, in 3,000 practice races with slow motion included, no frame with the faster rider over 5 m/s runs the view faster than 1.25 times that rider (1.2 at worst). Over 300 practice races a rider 0.2 to 0.4 s behind is under the HUD for 0.2% of the time instead of 49%.
+- Known limit: on a phone held sideways the stage is taller than the screen (an existing page layout), so a leader the framing lowers sits below the fold in about 9% of frames before the result, against about 6% with a camera on the leader alone.
+- The snow shows the speed. Grains fixed on the slope are smeared into streaks by how far the view moved over a 1/30 s shutter, fainter the longer they are so they never read as rain, and a few flakes in three layers between the camera and the slope slide past 1.35 to 2.5 times as fast as the ground. Speed lines trail a rider above 72 km/h along their path, the scrub through a gate throws a fan of snow off the board's outside edge, trailing back along the slide and drawn without an outline, and a panel the rider's shoulder slaps bends, wobbles both ways for about 0.4 s (held short by the taut panel on the far side), and throws a puff of snow, timed from when that rider's board passed the pole. Once the replay stops the shutter keeps its last opening and all of it fades with the spray over 0.4 s; none of it is drawn for a race skipped to its result, all of it slows with the slow motion, and reduced motion drops the flakes, the puffs, and the panels' wobble.
+- A wind layer rises and brightens with the riders' path speed and drops in slow motion, and the boards' hiss swells on the drive out of a turn and takes on a scrape through the scrub.
+- Everything here comes from the recorded frames at the race time on screen, so a replay or a reload shows it exactly the same at any frame rate. The speed lines and the scrub's fan follow the board's own heading rather than the pose blend over a change of state, which runs from the screen frame that first showed the change: drawn by the blend, they differed for about 0.25 s after one between a live run, its replay, and a jump in time, as the rider and the snow off the board still do. Neither the race, its frames, nor the playback plan changed. A camera that lagged the leader by their speed, to show the brake and the drive as a surge, was tried and dropped: it swung the view's own speed about three times as much as the riders' and made the streaks longest just as a rider braked.
+- Drawing a frame at 390x844 CSS px and DPR 2 (seeds 0 and 258, every 1/60 s, three passes, the middle of three runs) went from a median 2.57 ms (p95 4.40 ms) to 2.93 ms (p95 4.71 ms). An early version took 3.90 ms, about 1 ms of it the grains as stroked lines; filling each grain as a small rectangle in two shades, in about a third of the cells, brought it down.
+
+Lesson:
+
+- Speed reads from what the camera passes, not from the camera: snow and gates that stay put while the view sweeps over them, and a number that drops into every turn and climbs out of it. A camera that changes what it frames must bound how fast it changes it against the riders' own speed, or every fall turns into a whip; working the framing out once over the race's frames gives that bound and still plays the same on every replay.
+
+### Slalom Speeds to Scale (2026-12-09)
+
+Problem:
+
+- BK Slalom's speed readout gave the engine's speed as it was: about 75 km/h round a gate and 87 out of it, a rider's best at 93 as a median and up to 99. Real parallel giant slalom is slower than that, so the numbers read as unreal, while the length of a race (about 20.5 s to the line) and how fast it moves on screen were right. The engine's course is 420 m; at that length and time the speeds cannot come down without the course reading shorter.
+
+Correction:
+
+- The screen reads the course to scale: one engine metre is 0.75 real metres (`SLALOM_REAL_SCALE` in `apps/web/src/app/slalom/slalom-motion.ts`), so it is a 315 m course run in about 20.5 s. The readout steps from about 56 km/h round a gate to about 65 out of it (58 to 67 on the bottom steep and the finish pitch), a rider's best is 70 km/h as a median (95% 72, at most 74), and a race averages about 55 km/h. A dead heat's centimetres in the photo-finish review use the same scale.
+- Only the numbers read out changed. The race, its frames and times, the odds, the camera, the snow, and the sound, all worked in engine metres, are as they were. The design document still measures the course in engine metres and gives the real figures to the scale.
+
+Lesson:
+
+- When a race's time and look are right but a number on screen reads wrong, scale the number, not the race: slowing the engine would have changed the times, the odds, and every test that pins them, for a figure the player only reads.
+
+### Slalom v3 Race Model: Real Turns, Races Open to the End (2026-12-09)
+
+Problem:
+
+- Playing `slalom-v2`, a rider who caught an edge almost never caught up again, and the race was often settled long before the line: the leader at gate 15 won 71% of races, and only one race in six went to the photo. Real parallel giant slalom also brakes far less into a turn than v2's 15% speed swing: GNSS work on the Swiss World Cup team (3,716 turns) puts a turn's entry-to-exit change at about ±1 km/h, a point-mass estimate gives 2 to 4% from fastest to slowest on a flat pitch and 5 to 7% on a tight steep one, and real mistakes cost tenths (a hand down at gate 6 lost an Olympic quarter-final by only 0.06 s; a rider 0.32 s down at the second split won a World Cup final by 0.20 s). The 2026 Olympic heats, scaled to a 20.5 s run, finish 28% within 0.05 s and 50% within 0.10 s.
+
+Correction:
+
+- `slalom-v3` softens every turn (`TURN` 0.034 to 0.01, times 1.25 on the steep pitches, 0.7 in the middle, 0.9 on the finish pitch): the speed swing within a turn is 6.1% as a median (7.0% on the steep top, 4.0% in the middle, 6.7% on the bottom steep), and the section top speeds read about 61 km/h on the top, 57 in the middle, 63 on the bottom steep, and 65 on the finish pitch, the fastest. A race still averages about 55 km/h; a rider's best readout is 67 as a median (95% 70, at most 74).
+- An edge catch costs 0.1 to 0.3 s instead of 0.3 to 0.8 s, and falls come about half as often: a fall in 6.64% of races (was 13.54%). A rider is out in 1.94% (was 2.77%), and missed gates barely change (1.33%, was 1.53%).
+- Each turn flows a little better or worse: its top speed is 1 + flow times the section's, with flow drawn per rider and turn around 0 (3.5%, about 2 km/h) and carrying 30% of the last turn's. These small gains and losses swap the lead turn after turn.
+- The chase follows the gap as it is, not as it was at the last gate: while both race, a rider behind pushes in proportion to the gap read as time at the two riders' mean speed, flat out from 0.12 s (5.5% more top speed, mistakes 1.15 times as likely), building and easing with a 0.4 s time constant. A chase that lagged the gap by 2.5 s overshot: the rider behind drew level and kept pushing past, so leading at gate 10 made a rider less likely to win (about 39%). With the quick chase the leader at a split wins about half through gate 10 and more after it: 50.6%, 50.7%, and 56.5% at gates 5, 10, and 15, then 74.5%, 84.3%, and 94.1% at gates 18 to 20. A small overshoot remains, as a rider who draws level takes a few tenths to ease off: a rider up to 0.2 s ahead at gate 10 wins 49.3% (60,000 practice races).
+- Over 10,000 practice races: 54.58% finish within 0.10 s (was 30.25%) and 87.29% within 0.30 s (was 57.99%), 30.34% go to the photo-finish review (was 16.35%) with 32 dead heats, the lead changes between splits in 81.66% (was 69.00%), the rider behind at gate 15 wins 42.80% (was 29.20%), and on screen, until the first rider reaches the line, the leader changes 1.52 times a race (was 1.24), twice or more in 48.0% (was 36.2%). A rider who alone caught an edge wins 28.0% (was 7.0%). RED wins 49.96% by the course draw, the winning time median stays 20.50 s, and the start signal to the result averages 25.42 s (was 24.58) with the review on three races in ten. All 3,034 reviews' crossing frames match the official times, and in the 32 dead heats the other board is short at the decisive frame.
+- The fixed seeds in the engine tests were found again for their roles under v3 (a both-DNF race is now rare: `both-out|578360`), and the camera, the speed lines, and the sound were re-measured on v3 races: in 3,000 practice races no frame runs the view faster than 1.25 times the faster rider (1.2 at worst), and in 300 a rider 0.2 to 0.4 s behind is under the HUD for under 0.05% of the time (44% with a camera on the leader alone). The version bump retires stored `slalom-v2` races to their stored results; their settlement stands.
+
+Lesson:
+
+- A race stays open when it is decided by many small swings both riders can win back, so a mistake should cost what it costs in real racing, not the race. A rider behind who chases must stop chasing once level: a push that lags the gap overshoots and turns the leader at a split into the likelier loser, which reads as unfair even when the 50:50 holds. Check the leader's chances by the size of the lead, not only overall: the overall rate at gate 10 (50.7%) hid the small overshoot left for leads under 0.2 s.
+
+### Slalom Photo-Finish Replay (2026-12-09)
+
+Problem:
+
+- A photo finish could be watched only once, or by replaying the whole race from the start signal.
+
+Correction:
+
+- After a race that went to the photo-finish review, the race card offers 사진 판독 다시 보기 (with a camera icon) once the result is in. It joins the race's own playback plan 2.5 s of screen time before the photo-finish slow motion, with no start signal, and plays the run to the line, the slow motion, the frame-by-frame review, and the result as they played, on the screen only. 결과로 건너뛰기 ends it. The button stays hidden while a race runs, since showing it would tell that race goes to the photo.
+
+Lesson:
+
+- A replay that joins late must hand the stage the time the gates opened, not the time the button was pressed, so every surface keyed to race time (the clock, the splits, the photo) picks up exactly where that moment of the race was.
+
+### Slalom Photo Panel From the Result Board (2026-12-09)
+
+Problem:
+
+- The photo-finish panel's verdict, the winner's crop framed in gold, was on screen for half a second before the result board took over, and the PHOTO FINISH badge on the board did nothing when tapped. Seeing the photo again meant replaying the run to the line from the race card.
+
+Correction:
+
+- The result board's PHOTO FINISH badge is now a button, with a small chevron. Tapping it puts the photo-finish panel back in place of the board: the frames step as the review played them, the decisive frame follows, and the verdict comes 4 s in and stays until the panel's close button brings the board back. The stage keeps its own clock for this (`PhotoAgain`, read by the frame loop), so the race's scene, the sound, the race card, the commentary, and the stored races stay as they are. It also opens after 결과로 건너뛰기 and at the end of a replay; starting a new race or a replay closes it.
+- Opened again, or played in a replay, the panel's header reads 다시 보기 instead of 결승선 판독 중, since the result is already in. The rule line under the photo (보드 앞코가 결승선에 먼저 닿는 쪽이 이겨요) is gone from every review: the line under the photo now shows only a dead heat on the decisive frame and then the verdict (the winner and the gap).
+- The frame loop paints the photo canvas only while the HUD shows the panel. React takes the canvas down a frame after a close, and painting it in that frame on the race clock flashed the verdict in a panel closed before its verdict.
+- The HUD is hidden from assistive technology and lets taps through, so the two buttons turn pointer events back on (`pointer-events: auto`) and stay out of the tab order: they take taps and clicks only, and a press leaves focus where it was (`preventDefault` on `mousedown`) instead of moving it into the hidden HUD. From the keyboard, the race card's 사진 판독 다시 보기 still plays the photo again; the panel itself is inside the hidden HUD, so a screen reader does not read it either way. Both buttons' rules use two classes (`.boardBadge.boardBadgeButton`, `.photoHead .photoClose`), since the page's button reset (`.page :where(button)`, which sets `color` and `font` to inherit) has the specificity of one class and comes later in the built CSS.
+- The board's head wraps: where the title and the badge do not fit side by side (phones under about 340 px wide, or a long race number), the badge goes under the title instead of over it. It never shrinks, so its chevron stays inside the gold. Before, from race 10 on a 320 px phone, the badge covered the title's last letter and the chevron stuck out of the pill.
+- Browser checks (69, production build): the panel opens straight away, steps through distinct frames, keeps its header until its verdict, reaches 판독 완료 with the winner and the gap, holds it, and closes back to the board. Closed before its verdict (at 0.9, 1.5, and 2.1 s), nothing is painted on its canvas between the click and the panel going 10 to 14 ms later. No oscillator or buffer source is made while it is open (the result's horn and cheer make them, as a control), and focus never moves into the hidden HUD. The stored document, the balance, and the race card are unchanged. A new race and 다시 보기 close it; it opens after a skip and after 사진 판독 다시 보기; non-review boards have no button; reduced motion and the wide layout work. From 280 to 390 px with races 1, 42, 123, and 1234, the title and the badge never overlap, the chevron stays inside the badge, and the badge still opens the panel at 280 px. After the header and foot change, 10 more: the live review reads 결승선 판독 중, the reopened panel and 사진 판독 다시 보기 read 다시 보기, nothing sits under the photo while the frames step, and each verdict reads 판독 완료 over 레드 승 · 0.024초 차.
+
+Lesson:
+
+- Run a view the player reopens on its own clock rather than rewinding the race's: rewinding the race clock past the decision would sound the horn and replay the result everywhere that reads race time.
+- Paint a canvas only while its panel is meant to be up: a panel React has yet to take down still shows whatever the frame loop paints on it.
+
+### Root Lint Leaves Out the Dormant Game Server (2026-12-09)
+
+Problem:
+
+- `corepack pnpm lint` failed on 23 errors in the dormant game server (Prettier formatting and a few lint rules in its blackjack and baccarat code), which no live game uses. Every repository check went red for code nobody runs, which would hide a real lint error elsewhere.
+
+Correction:
+
+- The game server's lint script is now `lint:legacy`, so turbo's `lint` task no longer finds it and the root lint runs the web package only. The server code is untouched, its typecheck and tests still run from the root, and `corepack pnpm --filter game-server lint:legacy` lints it on demand.
+
+Lesson:
+
+- Keep dormant code out of the default checks rather than letting its known failures turn every run red.
+
 ## Current Public Status
 
 Ready to show as portfolio material:
@@ -447,6 +651,7 @@ Ready to show as portfolio material:
 - On-device blackjack and baccarat with the server's rules, table screens, and pacing, sharing one device wallet (hidden from players since 2026-12-07)
 - On-device BK Underground fight nights with hidden fighter stats, record-based odds, and replays from the seed
 - On-device BK BMX races with public rider stats, fixed odds counted from 400 practice races, and a broadcast-style canvas replay
+- On-device BK Slalom duels at fixed x1.97 odds, with a 50:50 guaranteed by a course draw in the seed, checked over 10,000 races
 
 Still worth improving:
 

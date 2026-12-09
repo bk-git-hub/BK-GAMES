@@ -1,8 +1,8 @@
 # BK Games Web
 
-Next.js app for BK Games: BK Derby, BK Underground, BK BMX, blackjack, and baccarat. The workspace package is named `web` and lives in the `bk-games` repository.
+Next.js app for BK Games: BK Derby, BK Underground, BK BMX, BK Slalom, blackjack, and baccarat. The workspace package is named `web` and lives in the `bk-games` repository.
 
-This app owns the lobby, the BK Derby race screen, the BK Underground screen, the BK BMX screen, the blackjack and baccarat tables (hidden for now; see [Blackjack And Baccarat Tables](#blackjack-and-baccarat-tables)), the on-device store they share, and the PWA (manifest and service worker). No game needs an account or a server: points, tickets, table seats, and history stay in the browser on the device, and the installed app plays offline.
+This app owns the lobby, the BK Derby race screen, the BK Underground screen, the BK BMX screen, the BK Slalom screen, the blackjack and baccarat tables (hidden for now; see [Blackjack And Baccarat Tables](#blackjack-and-baccarat-tables)), the on-device store they share, and the PWA (manifest and service worker). No game needs an account or a server: points, tickets, table seats, and history stay in the browser on the device, and the installed app plays offline.
 
 The app also keeps the dormant server features: Better Auth and its screens, the server BK Derby route handlers under `/api/racing/solo`, `POST /api/game-token` for the card-game sockets, and the blackjack admin API. They still build, but nothing in the app calls them.
 
@@ -14,20 +14,21 @@ The app also keeps the dormant server features: Better Auth and its screens, the
 | `/racing/bk-derby` | BK Derby race screen |
 | `/underground` | BK Underground fight nights |
 | `/bmx` | BK BMX races |
+| `/slalom` | BK Slalom snowboard duels |
 | `/blackjack` | Blackjack table; hidden for now, redirects to `/` (`next.config.ts`) |
 | `/baccarat` | Baccarat table; hidden for now, redirects to `/` (`next.config.ts`) |
 | `/lobby` | Legacy redirect to `/` |
 | `/auth` | Redirects to `/` (`next.config.ts`); sign-in is hidden |
 
-The lobby, the BK Derby, BK Underground, and BK BMX screens, and both tables are static pages, and none of these routes needs an account.
+The lobby, the BK Derby, BK Underground, BK BMX, and BK Slalom screens, and both tables are static pages, and none of these routes needs an account.
 
 While a route loads, it shows the app icon spinning like a tossed coin over the lobby's paper, with the BK Games wordmark and the page's name (`src/app/_loading/route-loading-shells.tsx`); with reduced motion the icon stands still.
 
 ## Device Store
 
-`src/lib/device-store.ts` keeps one `localStorage` document, `bk-games:device:v1`, for every game: the shared points and daily reward, both card tables, BK Underground's league and nights, BK BMX's races, and BK Derby's races, horse records, and the picks bought for the next race. Every change takes the Web Lock `bk-games:device`, re-reads the document, and writes it once, so two tabs never spend the same points and a bet is never saved apart from its points. Other tabs hear about changes through the `storage` event. The first read carries BK Derby's earlier document, `bk-games:bk-derby:v1`, over, and the first write removes it. The document's rules live in `packages/shared/src/device-local.ts`.
+`src/lib/device-store.ts` keeps one `localStorage` document, `bk-games:device:v1`, for every game: the shared points and daily reward, both card tables, BK Underground's league and nights, BK BMX's and BK Slalom's races, and BK Derby's races, horse records, and the picks bought for the next race. Every change takes the Web Lock `bk-games:device`, re-reads the document, and writes it once, so two tabs never spend the same points and a bet is never saved apart from its points. Other tabs hear about changes through the `storage` event. The first read carries BK Derby's earlier document, `bk-games:bk-derby:v1`, over, and the first write removes it. The document's rules live in `packages/shared/src/device-local.ts`.
 
-The daily reward, 1,000 points per Korea-time day, is shared by every game and can be claimed on the lobby, the race screen, the BK Underground screen, the BK BMX screen, or either table (`src/lib/use-device-daily-reward.ts` on the BK Underground and BK BMX screens and the tables). The lobby also takes coupon codes (`redeemDeviceCoupon` in `src/lib/device-store.ts`): a code adds its points every time it is redeemed, and BK99 adds 10,000.
+The daily reward, 1,000 points per Korea-time day, is shared by every game and can be claimed on the lobby, the race screen, the BK Underground screen, the BK BMX screen, the BK Slalom screen, or either table (`src/lib/use-device-daily-reward.ts` on the BK Underground, BK BMX, and BK Slalom screens and the tables). The lobby also takes coupon codes (`redeemDeviceCoupon` in `src/lib/device-store.ts`): a code adds its points every time it is redeemed, and BK99 adds 10,000.
 
 ## BK Derby Screen
 
@@ -75,6 +76,21 @@ The race model is in the [repository README](../../README.md#race-model).
 
 `src/lib/bk-bmx-local.ts` runs `packages/shared/src/bmx-local.ts` inside the device store. The design is in [docs/23_BK_BMX_DESIGN.md](../../docs/23_BK_BMX_DESIGN.md), and the race model in the [repository README](../../README.md#bmx-race-model).
 
+## BK Slalom Screen
+
+`/slalom` races two snowboarders down mirrored red and blue courses on the device (`src/app/slalom/`):
+
+- Header: the device's points, the daily reward, a sound toggle, and 홈. Sound stays off until it is turned on; `slalom-audio.ts` makes the start beeps, the carving, the crowd, and the finish horn with Web Audio, with no sound files.
+- Race card (`slalom-client.tsx`): the race number and its state, 레드 and 블루 at x1.97 (the left and right courses), the stakes 구경만, 100, 500, and 1,000, what the stake pays back, 출발, 다시 보기, 결과로 건너뛰기, and the race's seed once it has run. The result line reads 적중! with the points won, 낙첨 with the stake, or for 구경만 just 적중! or 아쉽네요.
+- Course view: `slalom-stage.tsx` turns the clock into a scene every animation frame, the start signal and then the race on the engine's playback plan, and `slalom-renderer.ts` draws it on a canvas with the art in `slalom-art.ts`: a chase camera over the slope, the gates, carve trails and skid marks, spray, the start house and its lights, and the finish gantry with the timing board. HTML over the canvas holds the clock, the split box with the gap beside the side behind, the lane labels with 내 픽, English callouts over the riders, the start-signal plate, the rate during slow motion and fast-forward, and the result board.
+- Recent results: the last 20 revealed races as red and blue dots, each side's wins, and the current streak ("레드 3연승 중") with its dots underlined, from the view's `recent`; a race joins only once its result is shown.
+- Commentary (`slalom-feed.tsx`, with the Korean lines from `slalom-commentary.ts`): the start reactions, splits, mistakes, falls, disqualifications, and the finish so far, newest first.
+- Start: `startLocalSlalomRace` in `src/lib/bk-slalom-local.ts` places the bet, runs and settles the race, and returns it with the result held back. The screen plays the stored race from `loadLocalSlalomReplay`; the result line, the payout in the balance, and the recent strip wait until the winner crosses the line on screen (`finishedAt`), and 결과로 건너뛰기 calls `revealLocalSlalomRace` to show them at once. A reload mid-race picks the playback up where it is, and a race that finished before the page opened stays off the course.
+- 다시 보기 plays the last race again from its seed after a one-second start signal. It plays on the screen only and changes nothing on the device.
+- Type: Barlow Condensed for the timing graphics and callouts, self-hosted with `next/font` (`slalom-fonts.ts`) so it also works offline; Korean text uses the device's own fonts. The page has the light BK Games look only (`slalom.module.css`, `slalom-stage.module.css`).
+
+`src/lib/bk-slalom-local.ts` runs `packages/shared/src/slalom-local.ts` inside the device store. The design is in [docs/24_BK_SLALOM_DESIGN.md](../../docs/24_BK_SLALOM_DESIGN.md), and the race model in the [repository README](../../README.md#slalom-race-model).
+
 ## Blackjack And Baccarat Tables
 
 Both tables are hidden from players for now. The lobby leaves them out (`hidden` in `src/app/_home/game-list.tsx`), `next.config.ts` redirects `/blackjack` and `/baccarat` to `/`, and `public/sw.js` caches neither their pages nor the card faces. Undoing those three changes brings them back. Everything below is unchanged and still builds.
@@ -91,7 +107,7 @@ The table model is in the [repository README](../../README.md#card-table-model).
 ## Install And Offline
 
 - `src/app/manifest.ts` is the web app manifest; the icons are in `public/icons`, with `src/app/favicon.ico` and `src/app/apple-icon.png`.
-- `public/sw.js` is the service worker. It caches the lobby, BK Derby, BK Underground, and BK BMX pages with every `/_next` file they reference (BK BMX's self-hosted font included), plus the racing art and audio and the fighters' flags under `/underground/flags`, and answers page loads network first with a three-second fallback to the cache. Each page it caches at install must answer 200, since a redirect fails the install, so a hidden page has to leave `SHELL_PAGES` too.
+- `public/sw.js` is the service worker. It caches the lobby, BK Derby, BK Underground, BK BMX, and BK Slalom pages with every `/_next` file they reference (the self-hosted fonts of BK BMX and BK Slalom included), plus the racing art and audio and the fighters' flags under `/underground/flags`, and answers page loads network first with a three-second fallback to the cache. Each page it caches at install must answer 200, since a redirect fails the install, so a hidden page has to leave `SHELL_PAGES` too.
 - `src/app/_pwa/service-worker-registration.tsx` registers it as `/sw.js?v=<build>` in production builds only, with the per-build version from `next.config.ts`, so each deploy installs a fresh cache. In development it removes any leftover worker.
 - `src/app/_home/install-app-button.tsx` puts Install app in the lobby's top bar: it opens the browser's install prompt where there is one, and shows the Share-menu steps on iPhone Safari.
 

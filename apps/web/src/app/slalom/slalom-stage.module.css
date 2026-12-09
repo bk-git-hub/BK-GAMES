@@ -1,0 +1,1138 @@
+/* BK Slalom course feed and commentary list: the chase-camera canvas with the
+   broadcast HUD over it (clock, split, lane labels, callouts, start signal,
+   playback rate, photo-finish review, result board), and the 중계 card. The
+   page root defines --card --card2 --ink --sub --soft --line --shadow --red
+   --red-dark --blue --blue-dark --navy --gold --snow --plate --hud-shadow
+   --display and --ui. */
+
+.stage,
+.card {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.red {
+  --side: var(--red);
+  --side-dark: var(--red-dark);
+}
+
+.blue {
+  --side: var(--blue);
+  --side-dark: var(--blue-dark);
+}
+
+/* ---------- The course feed ---------- */
+
+.stage {
+  overflow: hidden;
+  border: 2px solid var(--line);
+  border-radius: 18px;
+  background: var(--snow);
+  box-shadow: 5px 6px 0 var(--shadow);
+}
+
+.view {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background-color: var(--snow);
+  background-image: linear-gradient(
+    180deg,
+    #eef4fb 0%,
+    #f7fafd 55%,
+    #eef3fa 100%
+  );
+}
+
+.view canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hud {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: #fff;
+  font-family: var(--ui);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The clock top left, the playback rate top right. */
+.hudTop {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 12px 0 7px;
+  border-radius: 10px;
+  background: var(--plate);
+  box-shadow: var(--hud-shadow);
+}
+
+.clock time {
+  min-width: 4.1em;
+  padding-top: 1px;
+  font: italic 800 27px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+/* LIVE, REPLAY, FINISH. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 1px 7px 0;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font: italic 800 15px/1 var(--display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.tag::before {
+  content: "";
+  flex: none;
+}
+
+.tagLive::before {
+  width: 8px;
+  height: 8px;
+  margin-top: -1px;
+  border-radius: 50%;
+  background: #ff3b3f;
+  box-shadow: 0 0 0 2.5px rgb(255 59 63 / 28%);
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+.tagReplay {
+  background: #d6dcea;
+}
+
+.tagReplay::before {
+  width: 12px;
+  height: 10px;
+  margin-top: -1px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M11.5 1.5v17L1 10zM23 1.5v17L12.5 10z' fill='black'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M11.5 1.5v17L1 10zM23 1.5v17L12.5 10z' fill='black'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.tagFinish {
+  background: var(--gold);
+}
+
+.tagFinish::before {
+  width: 11px;
+  height: 11px;
+  margin-top: -1px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: conic-gradient(
+      var(--ink) 25%,
+      #fff 0 50%,
+      var(--ink) 0 75%,
+      #fff 0
+    )
+    0 0 / 4.5px 4.5px;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* 빨리 감기 2x (navy) and 슬로 모션 (ink). */
+.rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 9px;
+  border-radius: 8px;
+  background: var(--navy);
+  box-shadow: var(--hud-shadow);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.rate::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 11px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M1 1.5l10.5 8.5L1 18.5zM12.5 1.5L23 10l-10.5 8.5z' fill='black'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M1 1.5l10.5 8.5L1 18.5zM12.5 1.5L23 10l-10.5 8.5z' fill='black'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.rate b {
+  padding-top: 1px;
+  font: italic 800 17px/1 var(--display);
+  letter-spacing: 0.02em;
+}
+
+.rateSlow {
+  background: var(--plate);
+}
+
+.rateSlow::before {
+  width: 13px;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M2 1.5l12 8.5-12 8.5z' fill='black'/%3E%3Crect x='16.5' y='1.5' width='5' height='17' rx='1.3' fill='black'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M2 1.5l12 8.5-12 8.5z' fill='black'/%3E%3Crect x='16.5' y='1.5' width='5' height='17' rx='1.3' fill='black'/%3E%3C/svg%3E");
+}
+
+/* "SPLIT 2 · 기문 10" with the gap beside the trailing side: first when RED
+   trails, last when BLUE does. */
+.splitRow {
+  position: absolute;
+  top: 60px;
+  right: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  animation: drop 0.22s ease-out;
+}
+
+.split {
+  display: inline-flex;
+  align-items: stretch;
+  height: 40px;
+  border-radius: 10px;
+  box-shadow: var(--hud-shadow);
+}
+
+.splitHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  background: var(--plate);
+  white-space: nowrap;
+}
+
+.splitHead b {
+  padding-top: 1px;
+  color: var(--gold);
+  font: italic 800 19px/1 var(--display);
+  letter-spacing: 0.04em;
+}
+
+.splitHead span {
+  color: #d3d9e6;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.splitHead span i {
+  margin-right: 5px;
+  color: #7f8aa1;
+  font-style: normal;
+}
+
+.splitDelta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 9px;
+  background: var(--side);
+  white-space: nowrap;
+}
+
+.splitDelta small {
+  padding-top: 1px;
+  font: italic 800 13px/1 var(--display);
+  letter-spacing: 0.08em;
+  opacity: 0.92;
+}
+
+.splitDelta b {
+  padding-top: 1px;
+  font: italic 800 25px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.split > :first-child {
+  border-radius: 10px 0 0 10px;
+}
+
+.split > :last-child {
+  border-radius: 0 10px 10px 0;
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+/* Lane labels over each course: RED's lane is a quarter of the way across,
+   BLUE's three quarters. */
+.lane {
+  position: absolute;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 1px 9px 0;
+  border-radius: 7px;
+  background: var(--side);
+  box-shadow:
+    0 0 0 2px #fff,
+    0 3px 0 2px rgb(11 59 115 / 18%);
+  font: italic 800 15px/1 var(--display);
+  letter-spacing: 0.07em;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.lane.red {
+  left: 25%;
+}
+
+.lane.blue {
+  left: 75%;
+}
+
+.lane::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top: 6px solid var(--side);
+}
+
+/* 내 픽: the side backed. */
+.lane em {
+  margin-right: -4px;
+  padding: 3px 5px 2px;
+  border-radius: 4px;
+  background: #fff;
+  color: var(--side-dark);
+  font: 800 11px/1 var(--ui);
+  font-style: normal;
+  letter-spacing: 0;
+}
+
+/* The rider's speed in km/h, broadcast style: a dark plate on the end of
+   the lane label while the rider races, written by the frame loop and gone
+   while empty. As wide as three digits (the display face's tabular digits
+   are about 0.52em each; not 3ch, which measures its narrower plain zero)
+   and the unit's own fixed box, plus the padding, so the label never
+   changes width as the speed changes, past 99 included. Under .lane, so the
+   width outranks the page's min-width reset. */
+.lane .laneSpeed {
+  display: inline-flex;
+  align-items: baseline;
+  align-self: stretch;
+  justify-content: flex-end;
+  min-width: calc(1.7em + 45px);
+  margin: -1px -9px 0 2px;
+  padding: 5px 7px 0 6px;
+  border-radius: 0 7px 7px 0;
+  background: var(--plate);
+  font: italic 800 17px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.lane .laneSpeed:empty {
+  display: none;
+}
+
+.lane .laneSpeed::after {
+  content: "km/h";
+  flex: none;
+  width: 30px;
+  margin-left: 2px;
+  font: 800 11px/1 var(--ui);
+  letter-spacing: 0;
+  opacity: 0.9;
+}
+
+/* Narrow phones (the view under about 330px, as on a 320px phone or a
+   folding phone's cover screen): a label with 내 픽 and the readout would
+   run past its half of the view, so the readout stands on its own plate
+   over the label, at the same width. */
+@media (max-width: 359px) {
+  .lane .laneSpeed {
+    position: absolute;
+    bottom: calc(100% + 5px);
+    left: 50%;
+    height: 22px;
+    margin: 0;
+    padding: 4px 7px 0 6px;
+    border-radius: 7px;
+    box-shadow:
+      0 0 0 2px #fff,
+      0 3px 0 2px rgb(11 59 115 / 18%);
+    transform: translateX(-50%);
+  }
+}
+
+/* Callouts: placed over the riders every frame (see SlalomStage). */
+.callouts {
+  position: absolute;
+  inset: 0;
+}
+
+.calloutPos {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  transform-origin: 50% 100%;
+  will-change: transform, opacity;
+}
+
+.callout {
+  --side: var(--ink);
+
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px 3px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: var(--side);
+  box-shadow:
+    inset 0 0 0 2px rgb(255 255 255 / 24%),
+    3px 3px 0 var(--ink);
+  font: italic 800 20px/1.05 var(--display);
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 25%);
+  transform: rotate(var(--tilt, -4deg));
+  white-space: nowrap;
+}
+
+.callout.red {
+  --side: var(--red);
+}
+
+.callout.blue {
+  --side: var(--blue);
+}
+
+.calloutTiltRight {
+  --tilt: 3deg;
+}
+
+.calloutGold {
+  --side: var(--gold);
+
+  color: var(--ink);
+  text-shadow: none;
+}
+
+.calloutLarge {
+  padding: 5px 14px 4px;
+  border-width: 2.5px;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 0 2.5px rgb(255 255 255 / 24%),
+    4px 4px 0 var(--ink);
+  font-size: 26px;
+}
+
+.callout .ico {
+  width: 0.85em;
+  height: 0.85em;
+  margin-top: -1px;
+}
+
+/* Icons: masks, so they take currentColor. */
+.ico {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  -webkit-mask: var(--ico) center / contain no-repeat;
+  mask: var(--ico) center / contain no-repeat;
+}
+
+.icoCamera {
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' fill='black' d='M3.6 6.6h3.6l1.8-2.7h6l1.8 2.7h3.6a1.8 1.8 0 0 1 1.8 1.8v10a1.8 1.8 0 0 1-1.8 1.8H3.6a1.8 1.8 0 0 1-1.8-1.8v-10a1.8 1.8 0 0 1 1.8-1.8zM12 9a4.1 4.1 0 1 0 0 8.2A4.1 4.1 0 0 0 12 9zm0 2.2a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8z'/%3E%3C/svg%3E");
+}
+
+.icoFlag {
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5.2 21.5V3' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M6.4 3.4h13.2l-3.4 5 3.4 5H6.4z' fill='black'/%3E%3C/svg%3E");
+}
+
+.icoClose {
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5.5 5.5l13 13M18.5 5.5l-13 13' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+/* The start signal: RIDERS READY, ATTENTION, three beeps, GO. Low on the
+   view, clear of the start house. */
+.signalRow {
+  position: absolute;
+  right: 0;
+  bottom: 50px;
+  left: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 7px 0 12px;
+  border-radius: 12px;
+  background: var(--plate);
+  box-shadow: var(--hud-shadow);
+  color: #6f7a90;
+  font: italic 800 15px/1 var(--display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.signalStep {
+  padding-top: 1px;
+}
+
+.signalStep.done {
+  color: #a8b1c3;
+}
+
+.signalStep.on {
+  color: #fff;
+}
+
+.signalLights {
+  display: inline-flex;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.signalLights i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #2a3247;
+  box-shadow:
+    inset 0 0 0 1.5px #4a5470,
+    inset 0 2px 2px rgb(0 0 0 / 45%);
+}
+
+.signalLights i.on {
+  background: #ffb020;
+  box-shadow:
+    0 0 0 2px rgb(255 176 32 / 25%),
+    0 0 10px rgb(255 176 32 / 75%);
+}
+
+.signalGo {
+  display: inline-grid;
+  place-items: center;
+  height: 26px;
+  padding: 1px 9px 0;
+  border-radius: 7px;
+  background: #2a3247;
+  box-shadow: inset 0 0 0 1.5px #4a5470;
+  color: #7c879e;
+}
+
+.signalGo.on {
+  background: #16a571;
+  box-shadow: 0 0 12px rgb(22 165 113 / 70%);
+  color: #fff;
+}
+
+/* ---------- The result board, risen over the bottom of the view ---------- */
+
+.boardRow {
+  position: absolute;
+  right: 10px;
+  bottom: 12px;
+  left: 10px;
+  display: flex;
+  justify-content: center;
+  animation: rise 0.36s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+
+.board {
+  width: min(100%, 330px);
+  padding: 13px 14px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #1a2234 0%, #111827 100%);
+  box-shadow: 0 5px 0 rgb(11 59 115 / 30%);
+}
+
+/* The title and the PHOTO FINISH badge side by side; where they do not fit
+   (a phone under about 340px wide, or a long race number), the badge goes
+   onto its own line under the title rather than over it. */
+.boardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.boardHead b {
+  padding-top: 1px;
+  color: var(--gold);
+  font: italic 800 23px/1 var(--display);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.boardBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 1px 7px 0;
+  border-radius: 6px;
+  background: var(--gold);
+  color: var(--ink);
+  font: italic 800 13px/1 var(--display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.boardBadge .ico {
+  width: 13px;
+  height: 13px;
+  margin-top: -1px;
+}
+
+/* The result board's PHOTO FINISH badge opens the photo-finish panel again:
+   a button in the HUD, which otherwise lets taps through. Two classes, so
+   it keeps the badge's face and colour over the page's button reset
+   (.page :where(button), which can come later). */
+.boardBadge.boardBadgeButton {
+  flex: none;
+  margin: 0;
+  border: 0;
+  color: var(--ink);
+  font: italic 800 13px/1 var(--display);
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    filter 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+
+.boardBadge.boardBadgeButton:hover {
+  filter: brightness(1.08);
+}
+
+.boardBadge.boardBadgeButton:active {
+  transform: translateY(1px);
+}
+
+/* A chevron after PHOTO FINISH: the badge opens something. */
+.boardBadgeMore {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: -1px 1px 0 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.boardWinner {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 7px 12px 6px;
+  border-radius: 10px;
+  background: var(--side);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 20%);
+}
+
+.boardWinner small {
+  font: 800 14px/1 var(--display);
+  letter-spacing: 0.14em;
+  opacity: 0.88;
+}
+
+.boardWinner b {
+  font: italic 800 33px/1 var(--display);
+  letter-spacing: 0.04em;
+}
+
+.boardWinner span {
+  align-self: center;
+  margin-left: auto;
+  padding: 3px 7px 2px;
+  border-radius: 6px;
+  background: rgb(17 24 39 / 30%);
+  font: italic 800 15px/1 var(--display);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.boardWinner span em {
+  font: 700 12px/1 var(--ui);
+  font-style: normal;
+  letter-spacing: 0;
+}
+
+.boardRows {
+  display: grid;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.boardRows li {
+  display: grid;
+  grid-template-columns: 22px 50px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 2px;
+}
+
+.boardRows li + li {
+  border-top: 1px solid rgb(255 255 255 / 12%);
+}
+
+.boardPos {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--ink);
+  font: 800 15px/22px var(--display);
+  text-align: center;
+}
+
+.boardRows li:nth-child(2) .boardPos {
+  background: #c9d1dc;
+}
+
+.boardRows li.out .boardPos {
+  background: #3a4256;
+  color: #c3cad8;
+}
+
+.boardSide {
+  display: inline-grid;
+  place-items: center;
+  height: 22px;
+  padding-top: 1px;
+  border-radius: 5px;
+  background: var(--side);
+  font: italic 800 14px/1 var(--display);
+  letter-spacing: 0.06em;
+}
+
+.boardTime {
+  font: 700 23px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.boardGap {
+  min-width: 40px;
+  color: #cbd3e1;
+  font: 700 18px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Under a dead heat's +0.000: the photo decided it. */
+.boardGap small {
+  display: block;
+  margin-top: 4px;
+  color: var(--gold);
+  font: 700 12px/1 var(--ui);
+}
+
+/* DSQ or DNF in place of a time. */
+.boardDsq {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffb4a8;
+  font: italic 800 20px/1 var(--display);
+  letter-spacing: 0.04em;
+}
+
+.boardDsq .ico {
+  width: 15px;
+  height: 15px;
+}
+
+.boardDsq small {
+  color: #cbd3e1;
+  font: 700 13px/1 var(--ui);
+  letter-spacing: 0;
+}
+
+.boardBet {
+  padding-top: 8px;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* A <p>: .board outranks the page's margin reset for p, which comes later. */
+.board .boardBet {
+  margin: 6px 0 0;
+}
+
+.boardBet.win {
+  color: #49d69a;
+}
+
+.boardBet.lose {
+  color: #ff9a9a;
+}
+
+/* ---------- The photo-finish review, over the middle of the view ---------- */
+
+.photoRow {
+  position: absolute;
+  top: 58px;
+  right: 10px;
+  left: 10px;
+  display: flex;
+  justify-content: center;
+  animation: rise 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+/* Goes as the result board comes up. */
+.photoLeaving {
+  animation: photoOut 0.3s ease-in forwards;
+}
+
+@keyframes photoOut {
+  to {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+}
+
+.photo {
+  width: min(100%, 420px);
+  padding: 10px 10px 9px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #1a2234 0%, #111827 100%);
+  box-shadow: 0 5px 0 rgb(11 59 115 / 30%);
+}
+
+.photoHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.photoHead small {
+  margin-left: auto;
+  color: #cbd3e1;
+  font: 700 12px/1 var(--ui);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* 닫기, on the panel opened again from the result board; it takes taps
+   from 8 px around it. Under .photoHead, over the page's button reset. */
+.photoHead .photoClose {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -2px -2px -2px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+
+.photoHead .photoClose::before {
+  position: absolute;
+  inset: -8px;
+  content: "";
+}
+
+.photoHead .photoClose:hover {
+  background: rgb(255 255 255 / 22%);
+}
+
+.photoHead .photoClose:active {
+  transform: scale(0.94);
+}
+
+.photoHead .photoClose .ico {
+  width: 11px;
+  height: 11px;
+}
+
+.photoHead small.photoDone {
+  color: var(--gold);
+}
+
+/* The two frames, painted by the frame loop; over .view canvas, which fills
+   the view. */
+.photo .photoCanvas {
+  position: static;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 10 / 7;
+  border-radius: 9px;
+  background: #0b1220;
+}
+
+.photoFoot {
+  color: #e7ecf5;
+  font: 700 13px/1.35 var(--ui);
+  text-align: center;
+}
+
+/* A <p>: .photo outranks the page's margin reset for p, which comes later. */
+.photo .photoFoot {
+  margin: 8px 0 0;
+}
+
+.photoWinner {
+  display: inline-block;
+  padding: 1px 7px 0;
+  border-radius: 5px;
+  background: var(--side);
+  color: #fff;
+  font-weight: 800;
+}
+
+/* ---------- 중계 ---------- */
+
+.card {
+  padding: 14px 12px 16px;
+  border: 2px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 5px 6px 0 var(--shadow);
+}
+
+.card h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cardHead small {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: right;
+}
+
+.feed {
+  min-width: 0;
+}
+
+.feedList {
+  display: grid;
+  gap: 2px;
+  max-height: 300px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.feedList li {
+  display: grid;
+  grid-template-columns: 40px 38px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 7px 6px 7px 2px;
+  border-bottom: 1px solid var(--soft);
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.feedList li:last-child {
+  border-bottom: 0;
+}
+
+.feedList time {
+  color: var(--sub);
+  font: 700 16px/21px var(--display);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.feedList li > span:last-child {
+  text-wrap: pretty;
+}
+
+.feedList li.fin {
+  border-radius: 10px;
+  background: rgb(242 194 48 / 22%);
+}
+
+.feedList li.fin > span:last-child,
+.feedList li.alert > span:last-child {
+  font-weight: 750;
+}
+
+.feedList .empty {
+  display: block;
+  padding: 2px 0;
+  border: 0;
+  color: var(--sub);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.sideTag {
+  display: inline-grid;
+  place-items: center;
+  height: 19px;
+  margin-top: 1px;
+  padding-top: 1px;
+  border-radius: 5px;
+  background: var(--side);
+  color: #fff;
+  font: italic 800 13px/1 var(--display);
+  letter-spacing: 0.05em;
+}
+
+/* ---------- Desktop ---------- */
+
+@media (min-width: 601px) {
+  .stage {
+    border-radius: 22px;
+    box-shadow: 8px 9px 0 var(--shadow);
+  }
+
+  .hudTop {
+    top: 14px;
+    right: 14px;
+    left: 14px;
+  }
+
+  .splitRow {
+    top: 66px;
+  }
+
+  .lane {
+    bottom: 16px;
+  }
+
+  .signalRow {
+    bottom: 56px;
+  }
+
+  .boardRow {
+    bottom: 16px;
+  }
+
+  .board {
+    width: min(100%, 360px);
+  }
+
+  .photoRow {
+    top: 66px;
+  }
+
+  .photo {
+    width: min(100%, 440px);
+    padding: 12px 12px 10px;
+  }
+
+  .photoFoot {
+    font-size: 14px;
+  }
+
+  .card {
+    padding: 16px 16px 18px;
+    border-radius: 22px;
+    box-shadow: 8px 9px 0 var(--shadow);
+  }
+
+  .feedList li {
+    grid-template-columns: 54px 40px minmax(0, 1fr);
+    font-size: 15px;
+    line-height: 22px;
+  }
+
+  .feedList time {
+    line-height: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tagLive::before {
+    animation: none;
+  }
+
+  .splitRow,
+  .boardRow,
+  .photoRow {
+    animation: none;
+  }
+
+  .photoLeaving {
+    animation: none;
+    opacity: 0;
+  }
+}

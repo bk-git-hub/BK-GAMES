@@ -150,13 +150,14 @@
 | 정보 | 화면에 나오는 때 |
 |---|---|
 | 순위, 베팅 결과 | 마지막 라이더가 화면에서 들어오거나 리타이어할 때(`finishedAt`), 또는 결과로 건너뛰기를 누를 때(`revealedAt`) |
-| 상단 잔액의 당첨금 | 같은 때. 그 전에는 당첨금을 뺀 잔액을 보여준다 |
+| 잔액의 당첨금 | 같은 때. 그 전에는 이 화면도, 로비와 다른 게임 화면도 당첨금을 뺀 잔액을 보여준다 |
 | 트랙의 결과판 | 마지막 라이더가 들어오고 0.6초 뒤 |
 | 시드와 출발 게이트 | 출발한 뒤 레이스 카드에 바로 |
 | 라이더 능력치, 배당, 우승·넘어짐 % | 늘 공개 |
 
 - 레이스 도중 새로고침하면 베팅이 잠긴 시각(`lockedAt`)부터 센 지금 위치에서 재생이 이어진다. 페이지를 열기 전에 결과가 나온 레이스는 트랙에 다시 올리지 않는다.
 - 정산은 출발할 때 끝나 있으므로 개발자 도구로 저장소를 열면 결과를 미리 볼 수 있다. 무료 포인트 솔로 게임이라 지킬 대상이 없다(`AGENTS.md`의 기기 게임 예외). 숨김은 재미를 위한 연출이고 보안 경계가 아니다.
+- 결과가 화면에 나오기 전의 당첨금은 기기 전체에서 보류된다(`getBmxLocalHeldWinnings`, `getDeviceLocalHeldWinnings`). 기기 잔액에는 출발할 때 이미 들어가 있지만, 로비는 모든 게임의 보류 당첨금을 뺀 잔액을, 다른 게임 화면은 자기 잔액에서 이 당첨금을 뺀 잔액을 보여준다. BK Derby의 마권과 픽 구매, BK Underground의 슬립, BK BMX와 BK Slalom의 베팅은 잔액에서 보류 당첨금을 뺀 만큼만 쓸 수 있고, 넘으면 `INSUFFICIENT_BALANCE`다(플레이어에게 숨겨 둔 블랙잭과 바카라는 보류를 보지 않는다). 결과가 나오거나 결과로 건너뛰기를 누르면 보류가 풀린다. 포인트를 잃거나 옮기는 일은 없다.
 
 ## 11. 화면 (`/bmx`)
 
@@ -227,9 +228,10 @@
 | `packages/game-engine/src/bmx/odds.ts` | 연습 레이스 400번 집계표, 배당, 지급액 |
 | `packages/game-engine/src/bmx/playback.ts` | 프레임 보간, 게이트 콜, 재생 계획 |
 | `packages/game-engine/src/bmx/random.ts` | 시드 난수(키 해시, 라이더별 스트림) |
-| `packages/shared/src/bmx-local.ts` | 기기 엔진: 출발과 정산, 결과 공개 시점, 결과로 건너뛰기, 다시 보기, 저장 상태 파싱. 엔진의 BMX 항목을 다시 내보내서 웹은 이 모듈만 읽는다 |
-| `packages/shared/src/device-local.ts` | 모든 게임 공용 기기 문서(`bmx` 키) |
+| `packages/shared/src/bmx-local.ts` | 기기 엔진: 출발과 정산, 결과 공개 시점, 보류 당첨금, 결과로 건너뛰기, 다시 보기, 저장 상태 파싱. 엔진의 BMX 항목을 다시 내보내서 웹은 이 모듈만 읽는다 |
+| `packages/shared/src/device-local.ts` | 모든 게임 공용 기기 문서(`bmx` 키), 기기 전체의 보류 당첨금과 보여줄 잔액 |
 | `apps/web/src/lib/bk-bmx-local.ts` | 기기 저장소에서 불러오기, 출발, 결과로 건너뛰기 |
+| `apps/web/src/lib/use-device-held-winnings.ts` | 다른 게임의 보류 당첨금과 로비 잔액을 읽고, 결과가 나오거나 다른 탭이 바꿀 때마다 다시 읽는 훅 |
 | `apps/web/src/app/bmx/` | 화면: 페이지와 상태(`bmx-client.tsx`, `use-bmx.ts`), 트랙 피드(`bmx-stage.tsx`, `bmx-renderer.ts`), 해설(`bmx-commentary.ts`), 라이더(`bmx-riders.tsx`), 중계(`bmx-feed.tsx`), 소리(`bmx-audio.ts`), 글꼴(`bmx-fonts.ts`), 스타일(`bmx.module.css`, `bmx-stage.module.css`) |
 
-테스트는 엔진의 `simulation`, `odds`, `playback` 테스트(Vitest)와 공유 패키지의 `bmx-local.test.ts`, `device-local.test.ts`(Node test runner)다. 엔진 테스트는 같은 시드의 같은 레이스(프레임 기록 여부와 무관), 결승 순서와 이벤트 기록, 연습 레이스 400번 재집계, 배당 공식과 지급액, 게이트 콜, 재생 계획의 결과 시각과 슬로 모션·빨리 감기를 확인한다. 공유 패키지 테스트는 적중과 낙첨, 관전과 구경만, 시드보다 먼저 하는 베팅 검사, 멱등 재시도, 결과 공개 시점과 건너뛰기, 정산된 레이스의 다시 보기, 최근 30레이스 보관, 저장 상태 파싱, BK BMX 이전 기기 문서를 확인한다. 웹 패키지에는 테스트 러너가 없다.
+테스트는 엔진의 `simulation`, `odds`, `playback` 테스트(Vitest)와 공유 패키지의 `bmx-local.test.ts`, `device-local.test.ts`(Node test runner)다. 엔진 테스트는 같은 시드의 같은 레이스(프레임 기록 여부와 무관), 결승 순서와 이벤트 기록, 연습 레이스 400번 재집계, 배당 공식과 지급액, 게이트 콜, 재생 계획의 결과 시각과 슬로 모션·빨리 감기를 확인한다. 공유 패키지 테스트는 적중과 낙첨, 관전과 구경만, 시드보다 먼저 하는 베팅 검사, 멱등 재시도, 결과 공개 시점과 건너뛰기, 보류 당첨금과 그것을 쓰려는 베팅의 거절, 정산된 레이스의 다시 보기, 최근 30레이스 보관, 저장 상태 파싱, BK BMX 이전 기기 문서를 확인한다. 웹 패키지에는 테스트 러너가 없다.

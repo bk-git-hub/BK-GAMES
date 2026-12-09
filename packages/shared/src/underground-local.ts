@@ -185,6 +185,19 @@ export type UndergroundLocalStartOptions = {
   nowMs: number;
   // A fresh random seed, called only after the slip is fixed.
   createSeed: () => string;
+  // Winnings on the device whose result is not shown yet, in any game, as
+  // a decimal string (see getDeviceLocalHeldWinnings); "0" when left out.
+  // The slip may not spend them.
+  held?: string;
+};
+
+// The winnings of a slip whose outcome is not on screen yet: paid on the
+// device when the night starts, but no screen shows them and no game may
+// spend them until `until` (epoch ms), when the slip is decided on screen.
+export type UndergroundLocalHeldWinnings = {
+  // Points, as a decimal string.
+  amount: string;
+  until: number;
 };
 
 export type UndergroundLocalView = {
@@ -298,8 +311,10 @@ export function getUndergroundLocalView(
 }
 
 // Places the slip (or none, to watch), plays every bout of the open night and
-// settles it in one step. Throws an UndergroundLocalError when the slip is
-// refused; a retried command returns the night it already played.
+// settles it in one step. The slip may spend the balance less the winnings
+// held on any screen (`options.held`). Throws an UndergroundLocalError when
+// the slip is refused; a retried command returns the night it already
+// played, whatever is held now.
 export function startUndergroundLocalFight(
   context: UndergroundLocalContext,
   request: unknown,
@@ -345,11 +360,12 @@ export function startUndergroundLocalFight(
 
   if (slip) {
     const minBet = BigInt(undergroundLocalRules.minBet);
+    const held = readHeld(options.held);
 
-    if (slip.amount > balance) {
+    if (slip.amount > balance - held) {
       throw new UndergroundLocalError(
         "INSUFFICIENT_BALANCE",
-        `The slip is ${slip.amount.toString()} points, more than the wallet holds.`,
+        `The slip is ${slip.amount.toString()} points, ${describeShortfall(held)}.`,
       );
     }
 
@@ -500,6 +516,26 @@ export function getUndergroundLocalSlipDecidedAt(
       : Math.max(...ends.map((end) => end.atMs));
 
   return Math.min(decidedAt, getUndergroundLocalRevealAt(fight));
+}
+
+// The winnings of the night on screen, if its slip won, held until the slip
+// is decided on screen; null when nothing is held. Only the latest night can
+// be on screen, as only it is replayed.
+export function getUndergroundLocalHeldWinnings(
+  state: UndergroundLocalState,
+  nowMs: number,
+): UndergroundLocalHeldWinnings | null {
+  const latest = state.fights[state.fights.length - 1];
+
+  if (!latest || latest.slip?.status !== "WON" || !isOnScreen(latest, nowMs)) {
+    return null;
+  }
+
+  const decidedAt = getUndergroundLocalSlipDecidedAt(latest);
+
+  return decidedAt !== null && nowMs < decidedAt
+    ? { amount: latest.slip.payoutAmount, until: decidedAt }
+    : null;
 }
 
 // The full timeline of one bout of a played night, for the screen to replay;
@@ -930,6 +966,27 @@ function getBoutSeed(seed: string, boutNo: number) {
 
 function isOnScreen(fight: UndergroundLocalFightRecord, nowMs: number) {
   return nowMs < Date.parse(fight.endsAt);
+}
+
+// Winnings held until their result is shown, as a start's options carry
+// them.
+function readHeld(value: string | undefined) {
+  if (value === undefined) {
+    return BigInt(0);
+  }
+
+  if (!isPointString(value)) {
+    throw new Error("held must be a whole number of points as a string.");
+  }
+
+  return BigInt(value);
+}
+
+// Why a slip is more than the wallet can spend.
+function describeShortfall(held: bigint) {
+  return held > BigInt(0)
+    ? `more than the wallet can spend while ${held.toString()} of its points are winnings held until their result is shown`
+    : "more than the wallet holds";
 }
 
 function requireStanding(

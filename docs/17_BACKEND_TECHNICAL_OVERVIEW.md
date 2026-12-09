@@ -2,7 +2,7 @@
 
 이 문서는 BK Games 백엔드 구현을 포트폴리오/면접 설명에 연결하기 위한 현재 기준 문서다.
 
-현재 운영 라인업은 싱글플레이 경마 BK Derby, 지하 격투 리그 BK Underground, BMX 레이스 BK BMX, 블랙잭, 바카라다. 다섯 게임 모두 가입 없이 기기(브라우저) 안에서 베팅부터 정산까지 처리하고, 기기 지갑 하나를 함께 쓰며, 포인트와 기록을 브라우저 저장소에 둔다. 설치형 PWA라서 한 번 연 뒤에는 오프라인에서도 돈다. 서버는 앱 파일을 내려줄 뿐이다. 2026-12-07부터 블랙잭과 바카라는 플레이어에게서 숨겨 두어서 로비에는 BK Derby, BK Underground, BK BMX만 보인다(7절).
+현재 운영 라인업은 싱글플레이 경마 BK Derby, 지하 격투 리그 BK Underground, BMX 레이스 BK BMX, 스노보드 평행대회전 BK Slalom, 블랙잭, 바카라다. 여섯 게임 모두 가입 없이 기기(브라우저) 안에서 베팅부터 정산까지 처리하고, 기기 지갑 하나를 함께 쓰며, 포인트와 기록을 브라우저 저장소에 둔다. 설치형 PWA라서 한 번 연 뒤에는 오프라인에서도 돈다. 서버는 앱 파일을 내려줄 뿐이다. 2026-12-07부터 블랙잭과 바카라는 플레이어에게서 숨겨 두어서 로비에는 BK Derby, BK Underground, BK BMX, BK Slalom만 보인다(7절).
 
 BK Derby는 세 단계를 거쳤다. 공유 테이블에서 정해진 시간마다 출발하던 멀티플레이 버전(NestJS + Socket.IO)은 git 기록(`da6a4dc`까지)에 있다. 그다음의 서버 권위 싱글플레이 버전(Next.js route handler + PostgreSQL, 출발 요청 한 번에 정산)은 휴면 상태로 코드에 남아 있고 지금도 빌드·테스트된다. 이 문서의 서버 쪽 설명(인증, 지갑, route handler)은 그 휴면 경로와 카드 게임 서버 버전에 해당한다. `docs/15_HORSE_RACING_BACKEND_SPEC.md`는 구현 전에 쓴 멀티플레이 설계 스펙이며, 실제 구현과 다른 부분은 코드와 이 문서가 우선한다. 이 문서는 상세 룰보다 다음 질문에 답하는 것을 목표로 한다.
 
@@ -25,7 +25,7 @@ BK Games는 무료 포인트 기반 게임 플랫폼이다.
 
 ```text
 apps/web
-  Next.js app: 로비, BK Derby·BK Underground·BK BMX 화면, 블랙잭/바카라 테이블, 다섯 게임이 함께 쓰는 기기 내 저장소(src/lib/device-store.ts),
+  Next.js app: 로비, BK Derby·BK Underground·BK BMX·BK Slalom 화면, 블랙잭/바카라 테이블, 여섯 게임이 함께 쓰는 기기 내 저장소(src/lib/device-store.ts),
   PWA(manifest, public/sw.js)
   휴면: Better Auth session/화면, BK Derby route handler(/api/racing/solo), game token route, 블랙잭 admin API
 
@@ -33,7 +33,7 @@ apps/game-server
   NestJS + Socket.IO realtime game server (기본값으로 꺼진 카드 게임 서버 버전 전용, 운영 중인 게임은 사용하지 않는다)
 
 packages/shared
-  기기 내 엔진(BK Derby racing-local.ts, BK Underground underground-local.ts, BK BMX bmx-local.ts, blackjack-local.ts, baccarat-local.ts)과 공용 기기 지갑(device-local.ts),
+  기기 내 엔진(BK Derby racing-local.ts, BK Underground underground-local.ts, BK BMX bmx-local.ts, BK Slalom slalom-local.ts, blackjack-local.ts, baccarat-local.ts)과 공용 기기 지갑(device-local.ts),
   BK Derby 티켓 규칙(racing-tickets.ts), 말 40마리와 출전표·배당(racing-stable.ts, racing-card.ts),
   말들의 전적과 관중의 확률(racing-form.ts), 유료 픽스터(racing-tipsters.ts),
   결과 추첨과 replay timeline(racing-card-simulation.ts, 휴면 서버는 racing-simulation.ts),
@@ -44,7 +44,7 @@ packages/db
 
 packages/game-engine
   pure deterministic game-domain logic (블랙잭/바카라 규칙은 기기 내 카드 테이블이, BK Underground의 선수·경기 시뮬레이션·리그·배당은 underground-local.ts가,
-  BK BMX의 트랙·라이더·레이스 시뮬레이션·배당·재생 계획은 bmx-local.ts가 쓴다)
+  BK BMX의 트랙·라이더·레이스 시뮬레이션·배당·재생 계획은 bmx-local.ts가, BK Slalom의 코스·레이스 시뮬레이션·배당·재생 계획은 slalom-local.ts가 쓴다)
 ```
 
 중요한 원칙:
@@ -53,7 +53,8 @@ packages/game-engine
 - 블랙잭과 바카라도 기기 내 엔진이 셔플, 딜링, 베팅 검증, 정산을 결정한다. 서버 타이머가 하던 단계는 그 단계를 시작한 명령 안에서 끝내고, 화면은 서버가 보내던 갱신을 같은 속도로 재생한다.
 - BK Underground도 기기 내 엔진이 슬립 검증, seed, 다섯 경기 결과, 전적과 배당, 정산을 결정한다. 화면은 같은 seed로 각 경기를 재생하고, HP 같은 숨은 상태는 엔진 밖으로 나가지 않는다.
 - BK BMX도 기기 내 엔진이 베팅 검증, seed(베팅 확정 뒤), 레이스 결과, 정산을 결정한다. 배당은 연습 레이스 400번으로 미리 센 고정 배당이고, 화면은 같은 seed로 레이스를 재생하며 마지막 라이더가 들어올 때까지 결과를 숨긴다.
-- 다섯 게임 모두 무료 포인트 솔로 게임이라 플레이어가 자기 포인트를 고쳐도 지킬 대상이 없다. 그래서 서버 권위 원칙의 예외로 둔다(`AGENTS.md`). 대신 멱등성, 전부-아니면-전무 처리, 정수 배당 계산은 기기 안에서도 지킨다.
+- BK Slalom도 같은 구조다. 배당은 양쪽 모두 ×1.97 고정이고, 레드가 이길 확률 50%는 튜닝이 아니라 seed의 마지막 글자로 두 선수의 코스를 정하는 코스 추첨으로 보장한다. 레이스 시뮬레이션은 그 글자를 읽지 않는다. 화면은 이긴 선수가 결승선을 넘을 때까지 결과를 숨긴다.
+- 여섯 게임 모두 무료 포인트 솔로 게임이라 플레이어가 자기 포인트를 고쳐도 지킬 대상이 없다. 그래서 서버 권위 원칙의 예외로 둔다(`AGENTS.md`). 대신 멱등성, 전부-아니면-전무 처리, 정수 배당 계산은 기기 안에서도 지킨다.
 - 서버 경로(휴면 서버 경마, 휴면 카드 게임 서버)는 기존 원칙을 그대로 따른다. 포인트 증감은 `packages/db`의 transaction helper로만 처리하고, `wallets.balance`와 `point_ledgers`를 같은 DB transaction 안에서 갱신하며, 잔액은 본인에게만 돌려준다.
 
 ---
@@ -63,7 +64,7 @@ packages/game-engine
 | 영역 | 사용 기술 | 선택 이유 |
 |---|---|---|
 | Web | Next.js App Router, React, TypeScript | 정적 페이지로 로비, BK Derby 화면, 카드 테이블 제공, 휴면 인증 UI와 route handler |
-| 기기 내 저장 | `localStorage`, Web Locks | 다섯 게임의 공용 지갑과 기록을 문서 하나에 저장, 탭 사이 이중 지출 방지 |
+| 기기 내 저장 | `localStorage`, Web Locks | 여섯 게임의 공용 지갑과 기록을 문서 하나에 저장, 탭 사이 이중 지출 방지 |
 | PWA | Web App Manifest, service worker(`apps/web/public/sw.js`) | 홈 화면 설치와 오프라인 플레이 |
 | Realtime server | NestJS, Socket.IO | 카드 게임 서버 버전용 long-running WebSocket 서버, namespace/room, gateway/service 구조 분리 (기본값으로 꺼짐) |
 | DB | PostgreSQL | 서버 지갑, 원장, 게임 결과, 히스토리 저장 (휴면 서버 기능: 서버 경마, 카드 게임 서버 버전) |
@@ -76,7 +77,7 @@ packages/game-engine
 | Test | Jest, Vitest, node:test, smoke scripts | game-server service/gateway, pure engine, shared simulation, DB client, DB transaction path 검증 |
 | Local infra | Docker Compose PostgreSQL | 로컬 DB 개발/검증 환경 구성 |
 
-Redis는 현재 MVP 필수 구성에 넣지 않았다. 운영 중인 다섯 게임은 서버 상태가 아예 없다.
+Redis는 현재 MVP 필수 구성에 넣지 않았다. 운영 중인 여섯 게임은 서버 상태가 아예 없다.
 
 카드 게임 서버 버전을 되살릴 때의 Redis 도입 기준:
 
@@ -131,7 +132,7 @@ Redis는 현재 MVP 필수 구성에 넣지 않았다. 운영 중인 다섯 게�
 
 ## 4. 인증과 게임 서버 연결
 
-Better Auth는 web app이 소유한다. 지금은 휴면 상태다. 운영 중인 다섯 게임에는 계정이 없고, `/auth`는 `/`로 리다이렉트한다. Better Auth는 처음 쓸 때 만들어지므로 `BETTER_AUTH_SECRET` 없이도 앱이 빌드되고 돈다. session 읽기는 `apps/web/src/lib/auth.ts`의 `getRequestSession()`으로 모았다(request header를 먼저 읽어서 빌드 중에 Better Auth를 만들지 않는다).
+Better Auth는 web app이 소유한다. 지금은 휴면 상태다. 운영 중인 여섯 게임에는 계정이 없고, `/auth`는 `/`로 리다이렉트한다. Better Auth는 처음 쓸 때 만들어지므로 `BETTER_AUTH_SECRET` 없이도 앱이 빌드되고 돈다. session 읽기는 `apps/web/src/lib/auth.ts`의 `getRequestSession()`으로 모았다(request header를 먼저 읽어서 빌드 중에 Better Auth를 만들지 않는다).
 
 휴면 서버 BK Derby route handler는 Better Auth session cookie를 server-side에서 직접 읽고, 티켓의 `userId`를 session에서만 가져온다. 브라우저가 보낸 `userId`는 쓰지 않으며 game token도 필요 없다.
 
@@ -208,9 +209,9 @@ commit
 포인트 변경은 PostgreSQL transaction 안에서 wallet row lock, idempotency key, ledger insert, balance update를 함께 처리했습니다. 이를 통해 중복 요청과 동시 요청에서도 잔액과 변경 이력이 어긋나지 않도록 설계했습니다.
 ```
 
-### 기기 내 지갑 (다섯 게임 공용)
+### 기기 내 지갑 (여섯 게임 공용)
 
-다섯 게임의 지갑은 브라우저 `localStorage` 문서 하나(`bk-games:device:v1`)에 있고, BK Derby의 레이스 기록, 말들의 전적, 다음 레이스에 산 픽, BK Underground의 리그와 밤 기록, BK BMX의 레이스 기록, 블랙잭/바카라 테이블도 같은 문서에 있다. 위 서버 규칙을 기기 안의 형태로 옮겼다.
+여섯 게임의 지갑은 브라우저 `localStorage` 문서 하나(`bk-games:device:v1`)에 있고, BK Derby의 레이스 기록, 말들의 전적, 다음 레이스에 산 픽, BK Underground의 리그와 밤 기록, BK BMX와 BK Slalom의 레이스 기록, 블랙잭/바카라 테이블도 같은 문서에 있다. 위 서버 규칙을 기기 안의 형태로 옮겼다.
 
 ```text
 Web Lock(bk-games:device) 획득
@@ -224,7 +225,7 @@ Web Lock 해제
 - 출발은 `commandId`로 멱등하다. 재시도하면 같은 레이스를 돌려주고, 같은 id에 다른 티켓이면 `IDEMPOTENCY_CONFLICT`로 거절한다. 픽 구매도 `commandId`로 멱등하고, 한 레이스에서 같은 픽스터의 값은 한 번만 받는다. 카드 테이블은 최근 명령 id 32개를 기억해 재시도를 무시한다.
 - 거절된 슬립과 거절된 베팅은 상태를 바꾸지 않는다. 출발과 테이블 명령은 전부 반영되거나 전혀 반영되지 않는다.
 - ledger 대신 각 레이스 기록이 티켓, 스테이크, 배당을 담는다. 최근 50개 레이스와 바카라 최근 72라운드만 남긴다.
-- 일일 보상은 한국 시간 하루에 1,000P 한 번이고 다섯 게임이 함께 쓴다.
+- 일일 보상은 한국 시간 하루에 1,000P 한 번이고 여섯 게임이 함께 쓴다.
 - 쿠폰 코드는 쓸 때마다 포인트를 더한다(무제한 리필, BK99 = 10,000P). 없는 코드는 아무것도 바꾸지 않는다. 다른 기기나 브라우저는 이 문서를 볼 수 없어서, 한 번만 쓰는 코드는 서버가 있어야 만들 수 있다. 기기당 한 번만 주던 첫 버전이 남긴 `redeemedCoupons` 목록은 문서를 읽을 때 버린다.
 - 예전 BK Derby 문서(`bk-games:bk-derby:v1`)는 처음 읽을 때 포인트, 보상 날짜, 레이스를 그대로 옮기고, 첫 쓰기에서 지운다.
 
@@ -258,7 +259,7 @@ BK Derby의 HTTP contract는 `packages/shared/src/racing-solo.ts`에, 카드 게
 상태:
 
 ```text
-가입 없는 싱글플레이 경마, BK Underground, BK BMX, 블랙잭/바카라, 기기 내 엔진 + 설치형 오프라인 PWA로 운영
+가입 없는 싱글플레이 경마, BK Underground, BK BMX, BK Slalom, 블랙잭/바카라, 기기 내 엔진 + 설치형 오프라인 PWA로 운영
 블랙잭/바카라는 2026-12-07부터 숨김: 로비에 없고 /blackjack, /baccarat은 로비로 리다이렉트
 서버 권위 싱글플레이 경마 backend/API(Next.js route handler + PostgreSQL)는 휴면 상태로 유지
 카드 게임 서버 버전(NestJS game-server + PostgreSQL)도 휴면 상태로 유지
@@ -282,9 +283,9 @@ replay tick interval: 100ms (브라우저)
 - seed는 레이스마다 `crypto.getRandomValues`로 한 번 뽑는다: 픽을 처음 살 때, 산 픽이 없으면 티켓을 모두 확정한 뒤에. 그 seed로 출전표의 실제 우승 확률대로 순위와 결승 시각을 추첨한다(Plackett-Luce, `drawRacingCardRaceResult`). 모든 말이 결승선을 통과하므로 다시 뽑거나 취소하지 않는다
 - 적중 판정과 지급액은 `packages/shared/src/racing-tickets.ts`의 정수 계산 (판매한 배당률 분자를 티켓에 저장)
 - 화면은 같은 seed와 저장된 결승 시각으로 레이스를 재생한다(`buildRacingCardRaceTimeline`). 말은 주행 습성(도주/선행/선입/추입)대로 달리고, 레이스의 20%에서는 뒤처져 있던 3착 이내 말이 막판에 몰아친다. 재생은 결과를 바꾸지 않는다. 출전표 이전의 레이스는 원래 시뮬레이션(`buildRacingSimulationTimeline`)으로 재생한다
-- `finishedAt`은 마지막 말이 화면에서 결승선을 통과하는 시각이다. 그 전까지 레이스 내역은 그 레이스를 빼고, 화면은 지급액과 티켓 결과를 보여주지 않는다. 레이스 도중 새로고침해도 결과가 미리 보이지 않고 재생이 이어진다
+- `finishedAt`은 마지막 말이 화면에서 결승선을 통과하는 시각이다. 그 전까지 레이스 내역은 그 레이스를 빼고, 화면은 지급액과 티켓 결과를 보여주지 않는다. 레이스 도중 새로고침해도 결과가 미리 보이지 않고 재생이 이어진다. 그때까지 지급액은 기기 전체에서 보류되어(`getRacingLocalHeldWinnings`) 로비와 다른 게임 화면의 잔액에서도 빠지고, 픽 구매를 포함해 BK Derby, BK Underground, BK BMX, BK Slalom의 어떤 베팅도 그 지급액을 쓸 수 없다
 - 빈 슬립으로 출발하면 포인트를 쓰지 않는 연습 레이스를 한다 (기록하지 않음). 연습 레이스는 관중의 확률로 결과를 뽑으므로 출전표에 나온 것 이상을 알려주지 않고, 미리 뽑은 seed도 쓰지 않는다
-- 일일 보상(한국 시간 하루 1,000P, 다섯 게임 공용)은 로비, 경주 화면, BK Underground 화면, BK BMX 화면, 두 카드 테이블에서 받는다
+- 일일 보상(한국 시간 하루 1,000P, 여섯 게임 공용)은 로비, 경주 화면, BK Underground 화면, BK BMX 화면, BK Slalom 화면, 두 카드 테이블에서 받는다
 - 쿠폰 입력창은 로비에 있다(BK99, 쓸 때마다 10,000P)
 
 현재 bet types:
@@ -440,10 +441,52 @@ BK Derby는 플레이어가 출발을 누르면 기기 내 엔진이 슬립 전�
 - `apps/web/src/lib/bk-bmx-local.ts`, `apps/web/src/app/bmx/`
 - `docs/23_BK_BMX_DESIGN.md` (설계와 프로토타입과 다른 점)
 
+### BK Slalom (기기 내 스노보드 평행대회전)
+
+규칙:
+
+```text
+선수 엔트리 없음: 똑같은 두 선수가 같은 모양으로 나란히 놓인 레드 코스(왼쪽)와 블루 코스(오른쪽)를 동시에 내려온다. 블루 코스는 레드 코스를 12m 옮긴 것이라 두 선수는 같은 순간에 같은 방향으로 턴한다
+코스: 420m(엔진 기준. 화면의 km/h와 cm는 엔진 1m를 0.75m로 읽으므로 실제로는 315m 코스다), 기문 20개, 상단 급사면, 둔덕이 있는 중간 완사면, 하단 급사면, 피니시 피치. 중간 기록은 기문 5, 10, 15
+코스 추첨: seed는 16진수 64자. 마지막 글자가 짝수면 선수 A가 레드, 홀수면 블루. 레이스는 앞 63자만 읽는다
+레이스: 초당 60스텝, 출발 반응, 그날 컨디션, 기문마다 라인 판정(깔끔, 늦음, 엣지 걸림, 기문 놓침), 뒤진 선수의 압박, 넘어짐, 실격, 미완주, 60초 상한
+승부: 먼저 결승선을 넘은 쪽(1/1000초, 넘어간 만큼 되돌려 계산). 둘 다 실격·미완주면 지난 기문 수, 같으면 그 기문을 먼저 지난 쪽. 완전히 같으면 A
+베팅: 한 레이스에 레드나 블루 한쪽, 100~1,000P(화면 칩 100·500·1,000), 구경만(0P)도 가능, 고르지 않으면 관전
+배당: 양쪽 모두 x1.97 고정(정수 197), 환급률 98.5%
+지급: 고른 쪽이 이기면 floor(건 포인트 × 197 / 100), 원금 포함. 무승부와 환불 없음
+```
+
+진행 속도:
+
+```text
+출발 → 출발 신호 3.0초(RIDERS READY 1.0초, ATTENTION 0.8초, 삐 소리 세 번, 높은 삐 소리와 함께 게이트) → 레이스 재생 → 이긴 선수가 결승선을 넘으면 결과
+레이스 재생: 정속, 넘어짐 0.4배속 1.0초(레이스당 두 번까지), 사진 판정 0.3배속 1.2초(한 번), 실격·미완주 뒤 남은 선수가 들어올 때까지 2배속, 승부 뒤 정속 1.5초
+다시 보기: 짧은 출발 신호 1.0초, 화면에서만 재생
+사진 판독 다시 보기: 사진 판독 레이스의 결과가 나온 뒤, 사진 판정 슬로 모션 2.5초 전부터 판독과 결과까지, 화면에서만 재생
+판독 패널 다시 열기: 사진 판독 레이스의 결과판 PHOTO FINISH 배지로 판독 패널만 다시 열어 4초 판독 뒤 판정에서 멈춤, 닫기(×)로 결과판에 돌아감, 화면에서만
+```
+
+주요 구현:
+
+- 출발 명령 하나가 요청 형태 → 멱등성 → 레이스 번호(`RACE_CLOSED`) → 화면에 남은 레이스(`RACE_IN_PROGRESS`) → 잔액 → 한도 순서로 검사하고, 통과하면 seed 추첨(`crypto.getRandomValues`, 32바이트), 레이스 시뮬레이션, 정산을 Web Lock 안에서 한 번에 쓴다. 거절된 베팅은 seed도 뽑지 않는다. `commandId`로 멱등하다.
+- 50:50은 튜닝이 아니라 구조로 보장한다. 두 선수는 같은 모델이고, 레이스는 한쪽 코스 좌표에서 돌린 뒤 다른 코스의 선수만 옆 코스로 옮긴다. 판정은 seed 앞 63자, 선수, 기문을 묶은 키의 해시로 굴려서 한 선수의 실수가 다른 선수의 판정을 밀어내지 않는다. 엔진 테스트가 마지막 글자의 홀짝만 바꾸면 색만 뒤바뀌는지와 연습 레이스 10,000번의 레드 승률(48.5~51.5%)을 확인한다.
+- 출발할 때 재생 계획까지 계산해서, 게이트가 열리는 시각(`startedAt`)과 이긴 선수가 화면에서 결승선을 넘는 시각(`finishedAt`)을 레이스 기록에 고정한다.
+- 화면은 결과, 베팅 결과, 잔액의 당첨금, 최근 결과 줄과 연승을 `finishedAt`까지 숨긴다. 결과로 건너뛰기는 `revealedAt`을 남겨 바로 보여준다. 레이스 도중 새로고침해도 재생이 이어진다.
+- 최근 결과 줄(최근 20레이스의 승자, 승수, 지금 연승)은 저장된 최근 30레이스 중 결과가 공개된 것으로 계산하고 따로 저장하지 않는다.
+- 최근 30레이스를 기기에 남긴다. 다시 보기는 마지막 레이스를 seed로 다시 돌려 그린다. 엔진 버전(`slalomEngineVersion`, 지금은 `slalom-v3`)이 다르거나 다시 돌린 결과가 저장된 결과와 다르면 저장된 결과만 보여준다.
+- 화면은 캔버스에 추적 카메라로 사면, 기문, 카빙 자국과 눈보라, 출발 게이트, 결승 전광판을 그리고, 소리는 Web Audio로 만든다(음원 파일 없음).
+
+관련 코드:
+
+- `packages/game-engine/src/slalom` (코스, 시뮬레이션, 배당, 재생 계획)
+- `packages/shared/src/slalom-local.ts` (기기 내 엔진)
+- `apps/web/src/lib/bk-slalom-local.ts`, `apps/web/src/app/slalom/`
+- `docs/24_BK_SLALOM_DESIGN.md` (설계와 측정한 밸런스)
+
 ### 오프라인 PWA
 
 - `apps/web/src/app/manifest.ts`, `public/icons`, `apple-icon.png`, `favicon.ico`로 설치 정보 제공
-- `apps/web/public/sw.js`가 로비, BK Derby, BK Underground, BK BMX 페이지를 그 페이지가 참조하는 `/_next` 파일 전부와 함께 캐시하고, 경마 그림과 음악, BK Underground 국기도 캐시한다. BK BMX는 캔버스와 Web Audio만 쓰므로 페이지와 빌드 파일(직접 서빙하는 글꼴 포함)이면 충분하다. 페이지는 파일이 모두 캐시된 뒤에만 저장하므로 캐시된 페이지는 항상 오프라인에서 열린다. 설치 때 캐시하는 페이지는 200으로 응답해야 해서(리다이렉트되면 설치가 실패한다) 숨긴 카드 테이블은 목록에서 뺐다
+- `apps/web/public/sw.js`가 로비, BK Derby, BK Underground, BK BMX, BK Slalom 페이지를 그 페이지가 참조하는 `/_next` 파일 전부와 함께 캐시하고, 경마 그림과 음악, BK Underground 국기도 캐시한다. BK BMX와 BK Slalom은 캔버스와 Web Audio만 쓰므로 페이지와 빌드 파일(직접 서빙하는 글꼴 포함)이면 충분하다. 페이지는 파일이 모두 캐시된 뒤에만 저장하므로 캐시된 페이지는 항상 오프라인에서 열린다. 설치 때 캐시하는 페이지는 200으로 응답해야 해서(리다이렉트되면 설치가 실패한다) 숨긴 카드 테이블은 목록에서 뺐다
 - 페이지 요청은 네트워크 우선, 3초 안에 응답이 없거나 실패하면 캐시. 캐시에 없는 페이지는 오프라인일 때 로비로 보낸다
 - `/sw.js?v=<build>`로 등록하고 빌드마다 버전이 바뀌므로, 배포마다 새 캐시를 만들고 이전 캐시를 지운다. 그림/음악/카드/국기는 별도 캐시에 두고 조건부 요청으로 재검증한다
 - 음악의 byte range 요청은 캐시된 파일에서 잘라 응답한다 (Safari 오프라인 재생에 필요)
@@ -453,7 +496,7 @@ BK Derby는 플레이어가 출발을 누르면 기기 내 엔진이 슬립 전�
 
 ## 8. API Surface
 
-운영 중인 다섯 게임은 API를 호출하지 않는다. 아래 route handler는 휴면 서버 버전이다.
+운영 중인 여섯 게임은 API를 호출하지 않는다. 아래 route handler는 휴면 서버 버전이다.
 
 휴면 서버 BK Derby (Next.js route handler):
 
@@ -497,7 +540,7 @@ corepack pnpm --filter @bk-games/shared test
 
 BK Derby 기기 내 엔진은 `@bk-games/shared` 테스트(`racing-local.test.ts`, `racing-card.test.ts`, `racing-card-simulation.test.ts`, `racing-form.test.ts`, `racing-tipsters.test.ts`, `racing-tickets.test.ts`)가 검증한다: 한국 시간 일일 보상 경계, 거절된 슬립의 무변경, 멱등 재시도와 충돌, 바뀐 출전표의 거절, 출전표 결정성과 적중 확률 합, 연속 출전 없는 블록 편성과 폼의 폭, 프리시즌과 전적 누적, 관중 확률의 평균 정확도, 배당과 지급률, 픽스터별 적중률, 픽 구매의 멱등성·거절·미리 뽑은 seed로의 정산, 끝난 레이스만 세는 픽스터 기록, 주행 습성 사이 균형, 결과 추첨 빈도, 역전과 막판 추입 빈도, 정산과 배당, replay 결정성, 내역 노출 시점, 저장 상태 파싱(출전표·전적 이전 레이스 포함).
 
-블랙잭/바카라 기기 내 엔진과 공용 지갑은 `blackjack-local.test.ts`, `baccarat-local.test.ts`, `device-local.test.ts`가 검증한다: 서버 순서와 속도의 딜링·공개, split/double/surrender/딜러 피크, 배당, 거절된 베팅의 무변경, 멱등 재시도, shoe 교체와 장부 맞춤, 저장 상태 파싱, 다섯 게임 공용 잔액과 일일 보상, 쓸 때마다 주는 쿠폰, 예전 BK Derby 문서 이전, BK BMX 이전 문서에 새 레이스 기록 만들기.
+블랙잭/바카라 기기 내 엔진과 공용 지갑은 `blackjack-local.test.ts`, `baccarat-local.test.ts`, `device-local.test.ts`가 검증한다: 서버 순서와 속도의 딜링·공개, split/double/surrender/딜러 피크, 배당, 거절된 베팅의 무변경, 멱등 재시도, shoe 교체와 장부 맞춤, 저장 상태 파싱, 여섯 게임 공용 잔액과 일일 보상, 쓸 때마다 주는 쿠폰, 예전 BK Derby 문서 이전, BK BMX와 BK Slalom 이전 문서에 새 레이스 기록 만들기.
 
 BK Underground는 `underground-local.test.ts`가 기기 내 엔진을 검증한다: 단일 픽과 조합 슬립의 정산, 틀린 픽 하나로 슬립 전체 실패, 거절된 슬립의 무변경(seed도 뽑지 않음), 멱등 재시도와 충돌, 결과 공개 시점과 건너뛰기, seed 재생, 최근 30밤 보관, 손상된 리그 복구, 로스터에 능력치·특성·반전이 없음. 선수, 시뮬레이션(HP가 공개 타임라인에 없음 포함), 리그, 배당은 game-engine의 `underground` Vitest가 검증한다.
 
@@ -524,7 +567,7 @@ corepack pnpm --filter @bk-games/db smoke:racing-solo
 
 배포에서 중요한 점:
 
-- 다섯 게임 모두 환경변수 없이 정적 페이지만으로 배포된다. 모든 Vercel 배포(미리보기 포함)가 그대로 다섯 게임을 서빙한다. DB 클라이언트와 Better Auth는 처음 쓸 때 만들어지므로 `DATABASE_URL`, `BETTER_AUTH_SECRET` 없이도 빌드된다.
+- 여섯 게임 모두 환경변수 없이 정적 페이지만으로 배포된다. 모든 Vercel 배포(미리보기 포함)가 그대로 여섯 게임을 서빙한다. DB 클라이언트와 Better Auth는 처음 쓸 때 만들어지므로 `DATABASE_URL`, `BETTER_AUTH_SECRET` 없이도 빌드된다.
 - 서버 부하는 앱 파일 다운로드뿐이다. 설치 뒤에는 service worker가 캐시에서 연다.
 - 배포 주소(origin)마다 브라우저 저장소가 따로라서, 미리보기 주소에서 쌓은 포인트는 정식 주소로 넘어가지 않는다.
 - PostgreSQL, function region, game-server는 휴면 서버 기능이나 카드 게임 서버 버전을 다시 켤 때만 필요하다 (`docs/18_BACKEND_DEPLOYMENT_CHECKLIST.md`).
@@ -532,7 +575,7 @@ corepack pnpm --filter @bk-games/db smoke:racing-solo
 저비용 demo 배포 조합:
 
 ```text
-Frontend + 다섯 게임: Vercel (환경변수 없음)
+Frontend + 여섯 게임: Vercel (환경변수 없음)
 DB: 휴면 서버 기능을 켤 때만 Neon / Supabase PostgreSQL
 Card-game server: 카드 게임 서버 버전을 켤 때만 Railway / Render / Fly small always-on service
 Redis: 초기 생략, 카드 게임 server scale-out 때 도입
@@ -620,7 +663,7 @@ Next.js 웹 앱, 공유 게임 규칙·contract 패키지, DB 패키지를 모�
 
 주의:
 
-- 현재 플레이어에게 보이는 게임은 BK Derby, BK Underground, BK BMX다. 블랙잭과 바카라도 기기 내 싱글플레이로 구현되어 있지만 2026-12-07부터 숨겨 두었다. 서버의 같은 계정/지갑/원장 구조 위에서 여러 게임을 운영 중이라고 말하지 않는다.
+- 현재 플레이어에게 보이는 게임은 BK Derby, BK Underground, BK BMX, BK Slalom이다. 블랙잭과 바카라도 기기 내 싱글플레이로 구현되어 있지만 2026-12-07부터 숨겨 두었다. 서버의 같은 계정/지갑/원장 구조 위에서 여러 게임을 운영 중이라고 말하지 않는다.
 - 같은 계정/지갑/원장 구조 위에 블랙잭과 바카라를 구현했던 근거는 `docs/archive/card-games/17_BACKEND_OVERVIEW_CARD_GAMES.md`에 있다. 그 서버 버전은 지금 기본값으로 꺼져 있다.
 
 ### 검증 가능한 개발 흐름 구성
@@ -633,7 +676,7 @@ TypeScript typecheck, Jest/Vitest/node:test 테스트, DB smoke script를 통해
 
 - game-server Jest specs
 - game-engine Vitest specs
-- shared node:test (simulation, 출전표와 배당, 전적과 픽스터, replay timeline, 기기 내 엔진 다섯 개와 공용 지갑, 티켓 규칙)
+- shared node:test (simulation, 출전표와 배당, 전적과 픽스터, replay timeline, 기기 내 엔진 여섯 개와 공용 지갑, 티켓 규칙)
 - db smoke scripts (`smoke:racing-solo` 포함)
 
 ### deterministic simulation과 replay
@@ -683,11 +726,12 @@ BK Derby는 레이스마다 한 번 뽑은 seed(픽을 살 때, 아니면 티켓
 - `docs/15_HORSE_RACING_BACKEND_SPEC.md`
 - `docs/22_BK_UNDERGROUND_DESIGN.md`
 - `docs/23_BK_BMX_DESIGN.md`
+- `docs/24_BK_SLALOM_DESIGN.md`
 - `AUTH_STRUCTURE.md`
 - `WALLET_TRANSACTIONS.md`
 - `ENGINEERING_LOG.md`
 
-`docs/02`, `04`, `05`, `06`, `11`은 첫 테이블 게임(블랙잭)을 예시로 쓴 초기 설계 문서다. 서버 권위, 지갑/원장 멱등성, 환불 규칙은 서버 경로(휴면 카드 게임 서버, 휴면 서버 경마)에서 그대로 유효하고, 지금의 다섯 게임은 기기 내 정산이라는 명시적 예외다. 경마의 설계 의도는 `docs/15_HORSE_RACING_BACKEND_SPEC.md`에 있지만, 이 문서는 구현 전에 쓴 멀티플레이 스펙이므로 실제 구현과 다른 부분은 코드와 이 문서가 우선한다.
+`docs/02`, `04`, `05`, `06`, `11`은 첫 테이블 게임(블랙잭)을 예시로 쓴 초기 설계 문서다. 서버 권위, 지갑/원장 멱등성, 환불 규칙은 서버 경로(휴면 카드 게임 서버, 휴면 서버 경마)에서 그대로 유효하고, 지금의 여섯 게임은 기기 내 정산이라는 명시적 예외다. 경마의 설계 의도는 `docs/15_HORSE_RACING_BACKEND_SPEC.md`에 있지만, 이 문서는 구현 전에 쓴 멀티플레이 스펙이므로 실제 구현과 다른 부분은 코드와 이 문서가 우선한다.
 
 스펙과 실제 구현이 다르게 보일 때는 실제 코드와 이 문서의 "게임 구현 상태"를 우선해서 포트폴리오 문구를 작성한다.
 

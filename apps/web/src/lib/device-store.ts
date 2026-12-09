@@ -2,11 +2,15 @@ import {
   claimDeviceLocalDailyReward,
   createDeviceLocalState,
   getDeviceLocalDailyReward,
+  getDeviceLocalHeldWinnings,
+  getDeviceLocalShownBalance,
   migrateRacingLocalState,
   parseDeviceLocalState,
   redeemDeviceLocalCoupon,
   type DeviceLocalCouponStatus,
   type DeviceLocalDailyReward,
+  type DeviceLocalHeldGame,
+  type DeviceLocalHeldWinnings,
   type DeviceLocalState,
 } from "@bk-games/shared/src/device-local";
 import { parseRacingLocalState } from "@bk-games/shared/src/racing-local";
@@ -32,6 +36,16 @@ let hasAskedForPersistence = false;
 
 export type DeviceDailyReward = DeviceLocalDailyReward;
 export type DeviceCouponStatus = DeviceLocalCouponStatus;
+export type DeviceHeldGame = DeviceLocalHeldGame;
+export type DeviceHeldWinnings = DeviceLocalHeldWinnings;
+
+// The balance as every screen shows it, and when it next changes on its own.
+export type DeviceShownBalance = {
+  balance: string;
+  // When the first winnings held now are shown (epoch ms); null when
+  // nothing is held.
+  until: number | null;
+};
 
 export function readDeviceState(): DeviceLocalState {
   const stored = readStoredState();
@@ -87,6 +101,26 @@ export function subscribeToDeviceChanges(onChange: () => void) {
 
 export function getDeviceBalance() {
   return readDeviceState().balance;
+}
+
+// Winnings no screen has shown yet, in every game but `except`; see
+// getDeviceLocalHeldWinnings.
+export function getDeviceHeldWinnings(
+  except?: DeviceHeldGame,
+): DeviceHeldWinnings {
+  return getDeviceLocalHeldWinnings(readDeviceState(), Date.now(), { except });
+}
+
+// The points less every game's held winnings: the balance to show anywhere
+// but a game screen, which shows its own winnings in step with its playback.
+export function getDeviceShownBalance(): DeviceShownBalance {
+  const state = readDeviceState();
+  const nowMs = Date.now();
+
+  return {
+    balance: getDeviceLocalShownBalance(state, nowMs),
+    until: getDeviceLocalHeldWinnings(state, nowMs).until,
+  };
 }
 
 export function getDeviceDailyReward(): DeviceDailyReward {

@@ -106,11 +106,13 @@
 |---|---|
 | 각 경기의 결과 | 그 경기가 화면에서 끝난 뒤 |
 | 슬립 결과 | 고른 경기 중 처음 틀린 경기가 끝날 때, 전부 맞혔으면 고른 마지막 경기가 끝날 때. 늦어도 결과판이 뜰 때 |
-| 상단 잔액의 당첨금 | 슬립 결과가 나올 때 |
+| 잔액의 당첨금 | 슬립 결과가 나올 때. 그 전에는 이 화면도, 로비와 다른 게임 화면도 당첨금을 뺀 잔액을 보여준다 |
 | 전적과 랭킹 | 그 밤 결과판이 내려가고 다음 밤이 열릴 때. 그 전까지는 그 밤 이전 기록을 보여준다 |
 | HP, 체력, 능력치, 특성 | 나오지 않는다. 컨디션은 표정, 땀, 비틀거림, 해설로만 드러난다 |
 
 정산은 시작할 때 이미 끝나 있으므로, 개발자 도구로 저장소를 열면 결과를 미리 볼 수 있다. 무료 포인트 솔로 게임이라 지킬 대상이 없다(`AGENTS.md`의 기기 게임 예외). 숨김은 재미를 위한 연출이고 보안 경계가 아니다. 같은 이유로 숨은 능력치도 브라우저로 내려가는 엔진 코드 안에 있다.
+
+슬립 결과가 화면에 나오기 전의 당첨금은 기기 전체에서 보류된다(`getUndergroundLocalHeldWinnings`, `getDeviceLocalHeldWinnings`). 기기 잔액에는 밤이 시작할 때 이미 들어가 있지만, 로비는 모든 게임의 보류 당첨금을 뺀 잔액을, 다른 게임 화면은 자기 잔액에서 이 당첨금을 뺀 잔액을 보여준다. BK Derby의 마권과 픽 구매, BK Underground의 슬립, BK BMX와 BK Slalom의 베팅은 잔액에서 보류 당첨금을 뺀 만큼만 쓸 수 있고, 넘으면 `INSUFFICIENT_BALANCE`다(플레이어에게 숨겨 둔 블랙잭과 바카라는 보류를 보지 않는다). 슬립 결과가 나오거나 결과 바로 보기를 누르면 보류가 풀린다. 포인트를 잃거나 옮기는 일은 없다.
 
 ## 9. 화면 (`/underground`)
 
@@ -180,9 +182,10 @@
 | `packages/game-engine/src/underground/league.ts` | 전적, 대진, 랭킹, 이변 기준 |
 | `packages/game-engine/src/underground/odds.ts` | 레이팅, 배당, 슬립 지급액 |
 | `packages/game-engine/src/underground/random.ts` | 시드 난수 |
-| `packages/shared/src/underground-local.ts` | 기기 엔진: 밤 시작과 정산, 결과 공개 시점, 다시보기, 목록, 저장 상태 파싱. 웹은 이 모듈만 읽는다 |
-| `packages/shared/src/device-local.ts` | 모든 게임 공용 기기 문서 |
+| `packages/shared/src/underground-local.ts` | 기기 엔진: 밤 시작과 정산, 결과 공개 시점, 보류 당첨금, 다시보기, 목록, 저장 상태 파싱. 웹은 이 모듈만 읽는다 |
+| `packages/shared/src/device-local.ts` | 모든 게임 공용 기기 문서, 기기 전체의 보류 당첨금과 보여줄 잔액 |
 | `apps/web/src/lib/bk-underground-local.ts` | 기기 저장소에서 불러오기, 시작, 결과 바로 보기, 다음 경기로 |
+| `apps/web/src/lib/use-device-held-winnings.ts` | 다른 게임의 보류 당첨금과 로비 잔액을 읽고, 결과가 나오거나 다른 탭이 바꿀 때마다 다시 읽는 훅 |
 | `apps/web/src/app/underground/` | 화면: 탭(`underground-client.tsx`), 대진과 슬립(`fight-card.tsx`), 라이브와 결과판(`live-night.tsx`), 아레나(`arena.tsx`, `bout-playback.ts`), 해설(`underground-commentary.ts`), 초상과 스프라이트(`underground-art.ts`), 로스터, 기록, 다시보기 |
 | `apps/web/public/underground/flags/` | 국기 SVG 22개와 라이선스 |
 

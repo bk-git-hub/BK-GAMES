@@ -15,6 +15,12 @@ import {
   type BmxLocalView,
 } from "@bk-games/shared/src/bmx-local";
 
+import { formatCompactPoints } from "@/lib/compact-points";
+import {
+  useOtherHeldWinnings,
+  withoutHeldWinnings,
+} from "@/lib/use-device-held-winnings";
+
 import { getBmxAudio } from "./bmx-audio";
 import { buildBmxFeed, getBmxLiveRows } from "./bmx-commentary";
 import { BmxFeed } from "./bmx-feed";
@@ -22,8 +28,6 @@ import { bmxDisplayFont } from "./bmx-fonts";
 import { BmxRiders } from "./bmx-riders";
 import { BmxStage, type BmxRun } from "./bmx-stage";
 import styles from "./bmx.module.css";
-import { formatCompactPoints } from "@/lib/compact-points";
-
 import { formatBmxPoints, useBmx, useClockUntil } from "./use-bmx";
 
 // "all" stakes the whole wallet.
@@ -111,6 +115,7 @@ function stakeAmount(stake: Stake, balance: string | null) {
 export function BmxClient() {
   const game = useBmx();
   const { view, dailyReward } = game;
+  const otherHeld = useOtherHeldWinnings("bmx");
   // Races whose result came in before this page opened stay off the track.
   const [openedAtMs] = useState(() => Date.now());
   const [pick, setPick] = useState<number | null>(null);
@@ -189,7 +194,11 @@ export function BmxClient() {
     run && (phase === "race" || phase === "result")
       ? buildBmxFeed(run.race, shownT)
       : [];
-  const balance = view ? getShownBalance(view) : null;
+  // Other games' winnings stay out of it too until their screens show them.
+  const balance =
+    view && otherHeld
+      ? withoutHeldWinnings(getShownBalance(view), otherHeld)
+      : null;
   const isRewardClaimed = dailyReward.reward?.claimedToday ?? false;
   const canReplay = last !== null && !isRacing && !live;
   const raceNo = record && phase !== "idle" ? record.raceNo : (view?.nextRaceNo ?? 1);

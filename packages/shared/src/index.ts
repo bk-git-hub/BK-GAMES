@@ -15,3 +15,4 @@ export * from "./baccarat-local.js";
 export * from "./device-local.js";
 export * from "./underground-local.js";
 export * from "./bmx-local.js";
+export * from "./slalom-local.js";

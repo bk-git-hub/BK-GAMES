@@ -1,7 +1,7 @@
 // BK Games service worker. It makes the app installable and lets BK Derby,
-// BK Underground, and BK BMX run without a network: their points, races, and
-// fights stay on the device, so cached pages, scripts, and art are all they
-// need.
+// BK Underground, BK BMX, and BK Slalom run without a network: their points,
+// races, and fights stay on the device, so cached pages, scripts, and art are
+// all they need.
 //
 // Two caches:
 // - Pages: the HTML of the app's pages and the /_next files they load, for
@@ -29,9 +29,16 @@ const ASSETS_CACHE = `${CACHE_PREFIX}assets`;
 // first one instead. Each must answer 200: a redirected page fails the
 // install. Blackjack and baccarat are hidden for now and next.config.ts
 // redirects them to the lobby, so neither their pages nor the card faces are
-// cached. BK BMX draws everything on its canvas, so its page and the build
-// files it loads (its font included) are all it needs.
-const SHELL_PAGES = ["/", "/racing/bk-derby", "/underground", "/bmx"];
+// cached. BK BMX and BK Slalom draw everything on their canvases and make
+// their sound on the device, so their pages and the build files they load
+// (their fonts included) are all they need.
+const SHELL_PAGES = [
+  "/",
+  "/racing/bk-derby",
+  "/underground",
+  "/bmx",
+  "/slalom",
+];
 
 // The flag beside every BK Underground fighter's name.
 const UNDERGROUND_FLAGS = [

@@ -251,6 +251,20 @@ export type RacingLocalStartOptions = {
   // The countdown to the gates opening; standard when left out. It only times
   // the race, so a retried start returns the stored race with its own.
   countdown?: RacingLocalCountdown;
+  // Winnings on the device whose result is not shown yet, in any game, as
+  // a decimal string (see getDeviceLocalHeldWinnings); "0" when left out.
+  // The tickets may not spend them.
+  held?: string;
+};
+
+// The winnings of races whose result is not on screen yet: paid on the
+// device at the start, but no screen shows them and no game may spend them
+// until each race's last horse crosses the line. `until` (epoch ms) is the
+// first of those finishes, when the amount drops.
+export type RacingLocalHeldWinnings = {
+  // Points, as a decimal string.
+  amount: string;
+  until: number;
 };
 
 export type RacingLocalStartRequest = RacingSoloStartRequest & {
@@ -303,6 +317,10 @@ export type RacingLocalBuyTipOptions = {
   nowMs: number;
   // A fresh random seed, called only when the race has none yet.
   createSeed: () => string;
+  // Winnings on the device whose result is not shown yet, in any game, as
+  // a decimal string (see getDeviceLocalHeldWinnings); "0" when left out.
+  // The pick may not spend them.
+  held?: string;
 };
 
 export type RacingLocalBuyTipResponse = {
@@ -457,9 +475,51 @@ export function getRacingLocalStateResponse(
   };
 }
 
-// Places the slip, runs the race and settles it in one step. Throws a
-// RacingLocalError with the HTTP API's error codes, or RACE_CARD_CHANGED,
-// when the slip is refused.
+// The winnings of the races still running on screen, the sum of their
+// winning tickets, each race's held until its own last horse crosses the
+// line; `until` is the first of those finishes. Null when nothing is held.
+// A screen starts the next race only once its race is over, but a second tab
+// can start one while the first still runs, and a quick countdown or a
+// shorter race can finish first; so every race counts by its own finish, as
+// the race history does.
+export function getRacingLocalHeldWinnings(
+  state: Pick<RacingLocalState, "races">,
+  nowMs: number,
+): RacingLocalHeldWinnings | null {
+  let amount = BigInt(0);
+  let until: number | null = null;
+
+  for (const { race } of state.races) {
+    const finishedAtMs = race.finishedAt ? Date.parse(race.finishedAt) : NaN;
+
+    if (
+      race.status !== "SETTLED" ||
+      !Number.isFinite(finishedAtMs) ||
+      nowMs >= finishedAtMs
+    ) {
+      continue;
+    }
+
+    const won = race.tickets.reduce(
+      (total, ticket) =>
+        ticket.status === "WON" ? total + BigInt(ticket.payoutAmount) : total,
+      BigInt(0),
+    );
+
+    if (won > BigInt(0)) {
+      amount += won;
+      until = until === null ? finishedAtMs : Math.min(until, finishedAtMs);
+    }
+  }
+
+  return until === null ? null : { amount: amount.toString(), until };
+}
+
+// Places the slip, runs the race and settles it in one step. The slip may
+// spend the balance less the winnings held on any screen (`options.held`).
+// Throws a RacingLocalError with the HTTP API's error codes, or
+// RACE_CARD_CHANGED, when the slip is refused; a retried start returns the
+// race it made, whatever is held now.
 export function startRacingLocalRace(
   state: RacingLocalState,
   request: unknown,
@@ -501,11 +561,12 @@ export function startRacingLocalRace(
     (total, ticket) => total + ticket.amount,
     BigInt(0),
   );
+  const held = readHeld(options.held);
 
-  if (totalStake > balance) {
+  if (totalStake > balance - held) {
     throw new RacingLocalError(
       "INSUFFICIENT_BALANCE",
-      `The tickets total ${totalStake.toString()} points, more than the wallet holds.`,
+      `The tickets total ${totalStake.toString()} points, ${describeShortfall(held)}.`,
     );
   }
 
@@ -630,9 +691,10 @@ export function startRacingLocalRace(
 
 // Sells a tipster's pick for the next race. The first pick bought for a race
 // draws the race's seed, so the pick can read its result; the race then runs
-// from that seed. A pick already bought is returned without charging again.
-// Throws a RacingLocalError with the HTTP API's error codes, or
-// RACE_CARD_CHANGED, when the purchase is refused.
+// from that seed. A pick already bought is returned without charging again,
+// whatever is held now; a new one may spend the balance less the winnings
+// held on any screen (`options.held`). Throws a RacingLocalError with the
+// HTTP API's error codes, or RACE_CARD_CHANGED, when the purchase is refused.
 export function buyRacingLocalTip(
   state: RacingLocalState,
   request: unknown,
@@ -689,11 +751,12 @@ export function buyRacingLocalTip(
 
   const balance = BigInt(state.balance);
   const price = BigInt(tipster.price);
+  const held = readHeld(options.held);
 
-  if (price > balance) {
+  if (price > balance - held) {
     throw new RacingLocalError(
       "INSUFFICIENT_BALANCE",
-      `The pick costs ${tipster.price} points, more than the wallet holds.`,
+      `The pick costs ${tipster.price} points, ${describeShortfall(held)}.`,
     );
   }
 
@@ -1684,4 +1747,25 @@ function isPositiveNumber(value: unknown) {
 
 function isPointString(value: unknown): value is string {
   return typeof value === "string" && /^\d{1,30}$/.test(value);
+}
+
+// Winnings held until their result is shown, as a start's or a pick's
+// options carry them.
+function readHeld(value: string | undefined) {
+  if (value === undefined) {
+    return BigInt(0);
+  }
+
+  if (!isPointString(value)) {
+    throw new Error("held must be a whole number of points as a string.");
+  }
+
+  return BigInt(value);
+}
+
+// Why a slip or a pick is more than the wallet can spend.
+function describeShortfall(held: bigint) {
+  return held > BigInt(0)
+    ? `more than the wallet can spend while ${held.toString()} of its points are winnings held until their result is shown`
+    : "more than the wallet holds";
 }

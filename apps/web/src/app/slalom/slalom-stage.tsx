@@ -620,16 +620,16 @@ function isRiding(rider: SlalomDrawRider) {
   );
 }
 
-// The speed readout on rider `index`'s lane label (0 RED, 1 BLUE), in km/h,
-// as the race plays: the speed down the fall line, read SLALOM_SPEED_HZ
-// times a second of wall time, so it steps like a broadcast's and never
-// flickers. Empty (and gone) before the gates open, while the rider waits in
-// the gate or is down, once called out (a rider who missed a gate reads on as
-// they pull up, until the DSQ call), once across the line, and once the
-// replay stops. For a race that goes to a photo-finish review both go
-// together as its slow motion begins (with the PHOTO FINISH callout), so
-// neither the speeds at the line nor one readout going first tells who
-// crossed first.
+// The speed readout on rider `index`'s lane label (0 RED, 1 BLUE), in km/h to
+// scale (SLALOM_REAL_SCALE), as the race plays: the speed down the fall line,
+// read SLALOM_SPEED_HZ times a second of wall time, so it steps like a
+// broadcast's and never flickers. Empty (and gone) before the gates open,
+// while the rider waits in the gate or is down, once called out (a rider who
+// missed a gate reads on as they pull up, until the DSQ call), once across
+// the line, and once the replay stops. For a race that goes to a photo-finish
+// review both go together as its slow motion begins (with the PHOTO FINISH
+// callout), so neither the speeds at the line nor one readout going first
+// tells who crossed first.
 function getSpeedText(
   info: RunInfo,
   scene: StageScene,

@@ -23,6 +23,7 @@ import {
   type SlalomRiderOptions,
 } from "./slalom-art";
 import { formatSlalomTime } from "./slalom-commentary";
+import { SLALOM_REAL_SCALE } from "./slalom-motion";
 import {
   getSlalomRiderLook,
   type SlalomCanvasSize,
@@ -638,7 +639,8 @@ export function drawSlalomPhoto(
   }
 
   // the decisive frame: how far short of the line the other board is, in
-  // time, or, in a dead heat the time cannot split, in centimetres
+  // time, or, in a dead heat the time cannot split, in centimetres to scale
+  // (SLALOM_REAL_SCALE)
   if (shot.stage === "decisive") {
     const side = photo.loser;
     const box = boxes[side];
@@ -669,7 +671,7 @@ export function drawSlalomPhoto(
 
     const short = FINISH - frame.riders[side === "RED" ? 0 : 1].y;
     const text = photo.deadHeat
-      ? `+${Math.max(0.1, short * 100).toFixed(1)}cm`
+      ? `+${Math.max(0.1, short * SLALOM_REAL_SCALE * 100).toFixed(1)}cm`
       : `+${formatSlalomTime(photo.margin, 3)}`;
     const chipY = clamp((top + L) / 2 - px * 0.66, 30, L - px * 1.32 - 3);
 

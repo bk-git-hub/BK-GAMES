@@ -27,10 +27,16 @@ import {
 // frame to the next, so a replay, a reload, or a jump in time shows exactly
 // the same.
 
+// The course to scale: real metres per engine metre in what the screen
+// reads out. The engine lays the course out over 420 m and runs it in about
+// 20.5 s; the screen shows it as a 315 m course, so the riders average about
+// 55 km/h and top out near 70 rather than 74 and 94. Only the numbers read
+// out (the speed readout, a dead heat's centimetres) use it: the race, its
+// times, and how it moves on screen stay as they are.
+export const SLALOM_REAL_SCALE = 0.75;
 // The speed readout: read this many times a second of wall time, each the
-// rider's speed down the fall line (the race's own speed: about 75 km/h
-// round a gate, about 87 out of it) averaged over the last SPEED_WINDOW of
-// race time.
+// rider's speed down the fall line, to scale (about 56 km/h round a gate,
+// about 65 out of it), averaged over the last SPEED_WINDOW of race time.
 export const SLALOM_SPEED_HZ = 8;
 const SPEED_WINDOW = 0.2;
 const SPEED_SAMPLES = 12;
@@ -149,9 +155,9 @@ function readPathSpeed(race: SlalomRace, rider: number, t: number) {
 }
 
 // The readout's speed for rider `rider` (0 RED, 1 BLUE) at race time t, in
-// km/h: down the fall line, averaged over the last SPEED_WINDOW, so it reads
-// the scrub through a gate and the drive out of it without the flutter of
-// single frames.
+// km/h to scale (SLALOM_REAL_SCALE): down the fall line, averaged over the
+// last SPEED_WINDOW, so it reads the scrub through a gate and the drive out
+// of it without the flutter of single frames.
 export function getSlalomReadoutSpeed(
   race: SlalomRace,
   rider: number,
@@ -168,7 +174,7 @@ export function getSlalomReadoutSpeed(
     );
   }
 
-  return (sum / (SPEED_SAMPLES + 1)) * 3.6;
+  return (sum / (SPEED_SAMPLES + 1)) * 3.6 * SLALOM_REAL_SCALE;
 }
 
 // How hard rider `rider` drives out of a turn at race time t, 0..1: their

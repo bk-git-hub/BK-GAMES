@@ -556,6 +556,21 @@ Lesson:
 
 - Speed reads from what the camera passes, not from the camera: snow and gates that stay put while the view sweeps over them, and a number that drops into every turn and climbs out of it. A camera that changes what it frames must bound how fast it changes it against the riders' own speed, or every fall turns into a whip; working the framing out once over the race's frames gives that bound and still plays the same on every replay.
 
+### Slalom Speeds to Scale (2026-12-09)
+
+Problem:
+
+- BK Slalom's speed readout gave the engine's speed as it was: about 75 km/h round a gate and 87 out of it, a rider's best at 93 as a median and up to 99. Real parallel giant slalom is slower than that, so the numbers read as unreal, while the length of a race (about 20.5 s to the line) and how fast it moves on screen were right. The engine's course is 420 m; at that length and time the speeds cannot come down without the course reading shorter.
+
+Correction:
+
+- The screen reads the course to scale: one engine metre is 0.75 real metres (`SLALOM_REAL_SCALE` in `apps/web/src/app/slalom/slalom-motion.ts`), so it is a 315 m course run in about 20.5 s. The readout steps from about 56 km/h round a gate to about 65 out of it (58 to 67 on the bottom steep and the finish pitch), a rider's best is 70 km/h as a median (95% 72, at most 74), and a race averages about 55 km/h. A dead heat's centimetres in the photo-finish review use the same scale.
+- Only the numbers read out changed. The race, its frames and times, the odds, the camera, the snow, and the sound, all worked in engine metres, are as they were. The design document still measures the course in engine metres and gives the real figures to the scale.
+
+Lesson:
+
+- When a race's time and look are right but a number on screen reads wrong, scale the number, not the race: slowing the engine would have changed the times, the odds, and every test that pins them, for a figure the player only reads.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

@@ -20,6 +20,7 @@ import {
 } from "@bk-games/shared/src/slalom-local";
 
 import { loadLocalSlalomReplay } from "@/lib/bk-slalom-local";
+import { formatCompactPoints } from "@/lib/compact-points";
 import {
   useOtherHeldWinnings,
   withoutHeldWinnings,
@@ -42,7 +43,8 @@ import {
 import styles from "./slalom.module.css";
 import { formatSlalomPoints, useClockUntil, useSlalom } from "./use-slalom";
 
-type Stake = "100" | "500" | "1000" | null;
+// "all" stakes the whole balance a bet may spend.
+type Stake = "100" | "500" | "1000" | "all" | null;
 type Phase = "idle" | "signal" | "race" | "result";
 
 const stakes: { value: Stake; label: string }[] = [
@@ -50,6 +52,7 @@ const stakes: { value: Stake; label: string }[] = [
   { value: "100", label: "100" },
   { value: "500", label: "500" },
   { value: "1000", label: "1,000" },
+  { value: "all", label: "올인" },
 ];
 
 const courses: Record<SlalomSide, string> = {
@@ -128,6 +131,21 @@ function payoutFor(amount: string) {
   return getSlalomPayout(BigInt(amount)).toString();
 }
 
+// The points a stake chip bets: going all in bets the whole balance a bet
+// may spend, which leaves out winnings other games have yet to show.
+function stakeAmount(stake: Stake, balance: string | null) {
+  return stake === "all" ? balance : stake;
+}
+
+// The chip a race's bet was made with: any amount off the chips was all in.
+function chipFor(amount: string | null): Stake {
+  if (amount === null) return null;
+
+  return stakes.some((entry) => entry.value === amount)
+    ? (amount as Stake)
+    : "all";
+}
+
 export function SlalomClient() {
   const game = useSlalom();
   const { view, dailyReward } = game;
@@ -188,7 +206,7 @@ export function SlalomClient() {
           plan: playback.plan,
           raceNo: record.raceNo,
           pick: record.pick,
-          amount: Number(record.bet?.amount ?? 0),
+          amount: record.bet?.amount ?? "0",
           signalStartMs: replayRun
             ? replayGoMs - replaySignalMs
             : Date.parse(record.lockedAt),
@@ -250,10 +268,13 @@ export function SlalomClient() {
     slipEditedAfter !== finished.raceNo;
   // While a race runs, the card shows the slip it was started with.
   const shownPick = isRacing && record ? record.pick : pick;
-  const shownStake: Stake =
-    isRacing && record && record.pick !== null
-      ? ((record.bet?.amount as Stake | undefined) ?? null)
-      : stake;
+  const racingBet = isRacing && record && record.pick !== null;
+  const shownStake: Stake = racingBet
+    ? chipFor(record.bet?.amount ?? null)
+    : stake;
+  const shownAmount = racingBet
+    ? (record.bet?.amount ?? null)
+    : stakeAmount(stake, balance);
   const winner = showsResult && finished ? finished.result.winner : null;
 
   // A change to the slip: the card shows the new slip instead of the last
@@ -268,13 +289,20 @@ export function SlalomClient() {
   };
 
   const startRace = async () => {
-    if (!view || isRacing || live) return;
+    // Going all in waits until the spendable balance is known.
+    if (!view || isRacing || live || (stake === "all" && balance === null)) {
+      return;
+    }
 
     if (sound) getSlalomAudio().unlock();
     game.clearError();
     setNotice(null);
 
-    const response = await game.start(view.nextRaceNo, pick, stake);
+    const response = await game.start(
+      view.nextRaceNo,
+      pick,
+      stakeAmount(stake, balance),
+    );
 
     if (response) {
       // Only once the new race is on the card: cleared before the start is
@@ -390,8 +418,12 @@ export function SlalomClient() {
         </div>
         <div className={styles.wallet}>
           <span>보유 포인트</span>
-          <strong>
-            {balance !== null ? formatSlalomPoints(balance) : "-"}
+          <strong
+            title={
+              balance !== null ? `${formatSlalomPoints(balance)}P` : undefined
+            }
+          >
+            {balance !== null ? formatCompactPoints(balance) : "-"}
             {balance !== null ? <small>P</small> : null}
           </strong>
         </div>
@@ -525,8 +557,8 @@ export function SlalomClient() {
               finished={showsResult ? finished : null}
               isReplay={isReplay}
               photoReview={photoReview}
+              amount={shownAmount}
               pick={shownPick}
-              stake={shownStake}
             />
 
             <button
@@ -603,13 +635,15 @@ export function SlalomClient() {
 // The line under the amount chips: what the slip pays, the race's result
 // once it is in, or why a start was refused.
 function SlipLine({
+  amount: stake,
   error,
   finished,
   isReplay,
   photoReview,
   pick,
-  stake,
 }: {
+  // The points the slip bets; null to watch.
+  amount: string | null;
   error: string | null;
   // The race whose result the card shows.
   finished: SlalomLocalRaceRecord | null;
@@ -617,7 +651,6 @@ function SlipLine({
   // That race went to the photo-finish review: its gap reads to 1/1000 s.
   photoReview: boolean;
   pick: SlalomSide | null;
-  stake: Stake;
 }) {
   if (error) {
     return (
@@ -649,15 +682,15 @@ function SlipLine({
 
       title = won ? (
         <>
-          적중! <b>+{formatSlalomPoints(profit)}P</b>
+          적중! <b>+{formatCompactPoints(profit)}P</b>
         </>
       ) : (
         <>
-          낙첨 <b>−{formatSlalomPoints(amount)}P</b>
+          낙첨 <b>−{formatCompactPoints(amount)}P</b>
         </>
       );
       sub = won
-        ? `받은 포인트 ${formatSlalomPoints(payout)}P · ${describeSlalomWin(result, photoReview)}`
+        ? `받은 포인트 ${formatCompactPoints(payout)}P · ${describeSlalomWin(result, photoReview)}`
         : describeSlalomLoss(result, backed, photoReview);
       tone = won ? styles.bannerWin : styles.bannerLose;
     } else {
@@ -716,11 +749,11 @@ function SlipLine({
       <p>
         <span>받을 포인트</span>
         <small>
-          {sideName} · {formatSlalomPoints(stake)}P × {(odds / 100).toFixed(2)}
+          {sideName} · {formatCompactPoints(stake)}P × {(odds / 100).toFixed(2)}
         </small>
       </p>
       <b>
-        {formatSlalomPoints(payoutFor(stake))}
+        {formatCompactPoints(payoutFor(stake))}
         <small>P</small>
       </b>
     </div>

@@ -1060,7 +1060,7 @@ export function BkDerbyClient() {
     showFeedback({
       detail: outcome.replayed
         ? "이미 산 픽입니다. 포인트는 다시 나가지 않았습니다."
-        : `${tipster.name}의 예상 1·2·3등이 열렸습니다.`,
+        : `${tipster.epithet} ${tipster.name}의 예상 1·2·3등이 열렸습니다.`,
       title: "픽 도착",
       tone: "success",
     });
@@ -2160,7 +2160,7 @@ function TipsterPanel({
         {tipsters.map((tipster) => {
           const canAfford =
             walletBalance !== null && walletBalance >= Number(tipster.price);
-          const { record, tip } = tipster;
+          const { tip } = tipster;
 
           return (
             <li className={styles.tipsterItem} key={tipster.id}>
@@ -2170,6 +2170,9 @@ function TipsterPanel({
                   tipsterId={tipster.id}
                 />
                 <div className={styles.tipsterIdentity}>
+                  <small className={styles.tipsterEpithet}>
+                    {tipster.epithet}
+                  </small>
                   <div className={styles.tipsterTopline}>
                     <strong>{tipster.name}</strong>
                     <em>{formatPointText(tipster.price)}P</em>
@@ -2179,16 +2182,6 @@ function TipsterPanel({
                   </p>
                   <p className={styles.tipsterMotto}>{tipster.motto}</p>
                 </div>
-              </div>
-              <div className={styles.tipsterRates}>
-                <span title="이 픽스터가 내세우는 적중률">
-                  적중률 단승 {tipster.winRate}% · 연승 {tipster.placeRate}%
-                </span>
-                <small title="이 기기에서 끝난 최근 경주의 적중 횟수">
-                  {record.races > 0
-                    ? `최근 ${record.races}경주 단승 ${record.hits.WIN} · 연승 ${record.hits.PLACE}`
-                    : "이 기기 기록 없음"}
-                </small>
               </div>
               {tip ? (
                 <>

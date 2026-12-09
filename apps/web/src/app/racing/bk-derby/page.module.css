@@ -2237,6 +2237,14 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+/* How they are doing lately, before the name. */
+.tipsterEpithet {
+  color: #ffb4a2;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
 .tipsterBio {
   color: #9fb6aa;
   font-size: 10px;
@@ -2287,27 +2295,6 @@
   font-weight: 800;
 }
 
-.tipsterRates {
-  align-items: baseline;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  justify-content: space-between;
-}
-
-.tipsterRates span {
-  color: #fff4c4;
-  font-size: 11px;
-  font-weight: 900;
-  line-height: 1.1;
-}
-
-.tipsterRates small {
-  color: #9fb6aa;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1.1;
-}
 
 .tipsterBuyButton,
 .tipsterApplyButton {

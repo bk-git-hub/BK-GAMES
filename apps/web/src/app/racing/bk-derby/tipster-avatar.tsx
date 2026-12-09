@@ -7,6 +7,129 @@ import type { RacingTipsterId } from "@bk-games/shared/src/racing-tipsters";
 // Each face fills a 100 by 100 square; the frame's class crops it to a circle.
 // Shapes use flat colors, with no ids, so a face can show twice on a page.
 const faces: Record<RacingTipsterId, ReactElement> = {
+  // The Chairman.
+  chairman: (
+    <>
+      {/* His box in the stands: deep green behind a gold rail. */}
+      <rect width="100" height="100" fill="#123a2f" />
+      <circle cx="50" cy="44" r="38" fill="#1a4d3e" />
+      <path d="M0 71 H100" stroke="#c9a244" strokeWidth="2.2" />
+      <path
+        d="M10 71 V100 M30 71 V100 M70 71 V100 M90 71 V100"
+        stroke="#c9a244"
+        strokeWidth="1.2"
+        opacity="0.6"
+      />
+      {/* A charcoal suit, a white shirt and a gold tie. */}
+      <path
+        d="M8 100 C10 84 26 77 50 77 C74 77 90 84 92 100 Z"
+        fill="#2b2f36"
+      />
+      <path d="M39 78 L50 99 L61 78 Z" fill="#fbfbf7" />
+      <path d="M46.5 78.5 H53.5 L52.4 82.8 H47.6 Z" fill="#b8892c" />
+      <path d="M47.6 82.6 H52.4 L55 95 L50 100 L45 95 Z" fill="#d6a63a" />
+      <path d="M39 78 L50 99 L44.5 101 L31 82 Z" fill="#1d2026" />
+      <path d="M61 78 L50 99 L55.5 101 L69 82 Z" fill="#1d2026" />
+      {/* An owner's rosette on the lapel. */}
+      <path
+        d="M67 91 L65.4 98.5 L68.3 96.6 Z M71 91 L72.6 98.5 L69.7 96.6 Z"
+        fill="#c8323f"
+      />
+      <circle cx="69" cy="88" r="4.4" fill="#c8323f" />
+      <circle cx="69" cy="88" r="2.1" fill="#f6d27a" />
+      {/* Neck, ears and head. */}
+      <rect x="43.5" y="64" width="13" height="15" fill="#e2b38f" />
+      <ellipse cx="28.5" cy="50" rx="3.6" ry="5.6" fill="#ebc29f" />
+      <ellipse cx="71.5" cy="50" rx="3.6" ry="5.6" fill="#ebc29f" />
+      <ellipse cx="50" cy="48" rx="21.5" ry="24.5" fill="#f1cdaa" />
+      {/* Silver hair at the temples. */}
+      <path d="M28.6 48 C28 39 30 34 34.5 31.5 L35.5 42 Z" fill="#d9dde3" />
+      <path d="M71.4 48 C72 39 70 34 65.5 31.5 L64.5 42 Z" fill="#d9dde3" />
+      {/* A grey fedora with a black band. */}
+      <ellipse cx="50" cy="31.5" rx="30" ry="5.6" fill="#454a53" />
+      <path
+        d="M32.5 31 C32.5 18 39.5 11 50 11 C60.5 11 67.5 18 67.5 31 Z"
+        fill="#5a606b"
+      />
+      <path d="M33 25.8 H67 V31 H33 Z" fill="#17191d" />
+      <path
+        d="M43.5 12.6 Q50 16.4 56.5 12.6"
+        stroke="#3f444c"
+        strokeWidth="1.4"
+        fill="none"
+        strokeLinecap="round"
+      />
+      {/* Silver brows. */}
+      <path
+        d="M35 39.4 Q40 37.4 45 39.2"
+        stroke="#c9ced6"
+        strokeWidth="2.3"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        d="M55 39.2 Q60 37.4 65 39.4"
+        stroke="#c9ced6"
+        strokeWidth="2.3"
+        fill="none"
+        strokeLinecap="round"
+      />
+      {/* Knowing, half-shut eyes behind gold-rimmed glasses. */}
+      <circle cx="40.5" cy="46.5" r="6" fill="#fff8e6" opacity="0.32" />
+      <circle cx="59.5" cy="46.5" r="6" fill="#fff8e6" opacity="0.32" />
+      <path
+        d="M37 47.2 Q40.5 45 44 47.2"
+        stroke="#2a2420"
+        strokeWidth="1.9"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        d="M56 47.2 Q59.5 45 63 47.2"
+        stroke="#2a2420"
+        strokeWidth="1.9"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <circle
+        cx="40.5"
+        cy="46.5"
+        r="6"
+        fill="none"
+        stroke="#c9a244"
+        strokeWidth="1.6"
+      />
+      <circle
+        cx="59.5"
+        cy="46.5"
+        r="6"
+        fill="none"
+        stroke="#c9a244"
+        strokeWidth="1.6"
+      />
+      <path d="M46.5 46.2 H53.5" stroke="#c9a244" strokeWidth="1.4" />
+      {/* Nose, a silver moustache and a small, satisfied smile. */}
+      <path
+        d="M50 49 L48.4 55.4 L51.4 55.8"
+        stroke="#cf9670"
+        strokeWidth="1.7"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M39.5 60 Q45 56 50 58.6 Q55 56 60.5 60 Q55 62 50 60.8 Q45 62 39.5 60 Z"
+        fill="#d9dde3"
+      />
+      <path
+        d="M44.5 64.2 Q50 67 55.5 64.2"
+        stroke="#8a4b3a"
+        strokeWidth="1.6"
+        fill="none"
+        strokeLinecap="round"
+      />
+    </>
+  ),
   // The All-in Gentleman.
   granny: (
     <>

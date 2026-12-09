@@ -16,10 +16,19 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  // Link previews (KakaoTalk, Facebook, X) show app/opengraph-image.png, the BK
+  // logo on navy, on every page. Without it KakaoTalk picked a racing picture
+  // from the lobby. The base makes the image URL absolute, as previews need.
+  metadataBase: new URL("https://bk-games-web.vercel.app"),
   title: "BK Games",
   description:
     "Free-points horse racing, underground fight nights, BMX racing, and snowboard slalom",
   applicationName: "BK Games",
+  openGraph: {
+    type: "website",
+    siteName: "BK Games",
+    locale: "ko_KR",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

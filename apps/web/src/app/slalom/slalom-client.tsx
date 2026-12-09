@@ -8,6 +8,9 @@ import {
   getSlalomPayout,
   getSlalomSignalLength,
   replaySlalomLocalRace,
+  roundSlalomTime,
+  slalomEngineVersion,
+  slalomPlaybackRules,
   slalomSides,
   type SlalomLocalLiveRace,
   type SlalomLocalRaceRecord,
@@ -95,6 +98,23 @@ function getReplay(record: SlalomLocalLiveRace | SlalomLocalRaceRecord) {
   }
 
   return replayCache.get(key) ?? null;
+}
+
+// Whether a stored race went to the photo-finish review, read from its
+// record alone so that offering 사진 판독 다시 보기 runs no race: the
+// playback plan's rule (decided at the line, both riders with a time, by
+// less than reviewGap), for a race this engine still replays.
+function wentToPhotoReview(record: SlalomLocalRaceRecord) {
+  const { decidedBy, times } = record.result;
+
+  return (
+    record.engineVersion === slalomEngineVersion &&
+    decidedBy === "finish" &&
+    times.RED !== null &&
+    times.BLUE !== null &&
+    roundSlalomTime(Math.abs(times.RED - times.BLUE)) <
+      slalomPlaybackRules.reviewGap
+  );
 }
 
 function getRunPhase(run: SlalomRun, nowMs: number): Exclude<Phase, "idle"> {
@@ -221,9 +241,7 @@ export function SlalomClient() {
   // 사진 판독 다시 보기, for a last race that went to the photo-finish
   // review, offered only once its result is in: shown while a race runs, it
   // would tell that race goes to the photo.
-  const lastPlayback = canReplay && last ? getReplay(last) : null;
-  const canReplayPhoto =
-    lastPlayback !== null && lastPlayback.plan.reviewWall !== null;
+  const canReplayPhoto = canReplay && last !== null && wentToPhotoReview(last);
   const raceNo =
     record && phase !== "idle" ? record.raceNo : (view?.nextRaceNo ?? 1);
   const showsResult =

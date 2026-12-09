@@ -155,12 +155,14 @@ const MISS_AFTER_EDGE = 0.0065;
 // The chase. Racing side by side, a rider sees how far the other is ahead
 // and pushes harder the further behind they are, flat out from CHASE_GAP
 // (s) behind. The push builds and eases with time constant CHASE_TAU (s),
-// quick enough that a rider who draws level stops pushing before going far
-// past: who leads at a split never makes a rider less likely to win. Flat
-// out, their top speed is CHASE_SPEED higher and mistakes (and falls from
-// an edge) are CHASE_RISK (CHASE_FALL) times as likely; a lighter chase
-// gains and risks in proportion. A gap in metres is read as time at the two
-// riders' mean speed, never under CHASE_MIN_SPEED (m/s).
+// so a rider who draws level eases off within a few tenths and goes only a
+// little past: the leader at a split wins about half the races through
+// gate 10 and more after it, though a lead under 0.2 s at gate 10 wins
+// only about 49%. Flat out, their top speed is CHASE_SPEED higher and
+// mistakes (and falls from an edge) are CHASE_RISK (CHASE_FALL) times as
+// likely; a lighter chase gains and risks in proportion. A gap in metres
+// is read as time at the two riders' mean speed, never under
+// CHASE_MIN_SPEED (m/s).
 const CHASE_GAP = 0.12;
 const CHASE_TAU = 0.4;
 const CHASE_SPEED = 0.055;
@@ -406,7 +408,7 @@ type Rider = {
   // well each turn flows (see FLOW_SIGMA), by turnGateAt.
   turns: number[];
   flow: number[];
-  // How hard the rider chases, 0 to 1 (flat out); 0 while ahead.
+  // How hard the rider chases, 0 to 1 (flat out), easing to 0 once ahead.
   chase: number;
   nextGate: number;
   judged: number;

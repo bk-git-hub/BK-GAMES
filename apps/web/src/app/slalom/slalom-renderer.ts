@@ -256,9 +256,11 @@ const AIR = [
 // faint rather than reading as rain.
 const STREAK_INK = 0.45;
 // Speed lines behind a rider: from this speed along their path (m/s; the
-// scrub through a gate is about 21), full length (m) at SPEED_FULL (the
-// drive out of a turn on the steeps), fading out over the last metres
-// before the finish line.
+// scrub through a gate is about 21.5), full length (m) at SPEED_FULL (about
+// 75 km/h on the readout's scale; a turn's fastest is about 26.5 as a
+// median and 27.7 on the bottom steep and the finish pitch, where nearly
+// all full-length lines are), fading out over the last metres before the
+// finish line.
 const SPEED_FROM = 20;
 const SPEED_FULL = 28;
 const SPEED_LINE_M = 2.1;

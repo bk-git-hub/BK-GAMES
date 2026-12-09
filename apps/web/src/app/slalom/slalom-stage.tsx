@@ -373,11 +373,18 @@ type Hud = {
   // The photo-finish panel: stepping through the frames, on the decisive
   // frame, the result in, then going before the result board comes up.
   review: ReviewStage | null;
+  // The panel is open again from the result board (see PhotoAgain), with
+  // its close button, in place of the board.
+  again: boolean;
   board: boolean;
   lanes: boolean;
 };
 
 type ReviewStage = "frames" | "decisive" | "verdict" | "leaving";
+
+// The photo-finish panel opened again from the result board's PHOTO FINISH
+// badge, for run `runId`, at `startMs` (Date.now() epoch ms).
+type PhotoAgain = { runId: number; startMs: number };
 
 const idleHud: Hud = {
   runId: null,
@@ -387,6 +394,7 @@ const idleHud: Hud = {
   rate: null,
   callouts: [],
   review: null,
+  again: false,
   board: false,
   lanes: true,
 };
@@ -445,12 +453,33 @@ function getReviewStage(
   return since < board ? "leaving" : null;
 }
 
+// The photo-finish panel opened again from the result board `elapsed`
+// seconds ago (see PhotoAgain): the review's frames as they first played,
+// then the verdict, held until the panel is closed. Null for a race with no
+// review.
+function getAgainStage(
+  info: RunInfo,
+  elapsed: number,
+  still: boolean,
+): ReviewStage | null {
+  const { plan, photo } = info;
+
+  if (!photo || plan.reviewWall === null) return null;
+
+  return elapsed < plan.decidedWall - plan.reviewWall
+    ? getSlalomPhotoShot(photo, elapsed, still).stage
+    : "verdict";
+}
+
+// `again`: seconds since the photo-finish panel was opened again from the
+// result board, or null.
 function getHud(
   run: SlalomRun | null,
   info: RunInfo | null,
   scene: StageScene,
   active: readonly ActiveCallout[],
   still: boolean,
+  again: number | null,
 ): Hud {
   if (!run || !info) return idleHud;
 
@@ -494,6 +523,8 @@ function getHud(
     });
   }
 
+  const againStage = again === null ? null : getAgainStage(info, again, still);
+
   return {
     runId: run.runId,
     tag: scene.decided ? "finish" : run.replay ? "replay" : "live",
@@ -504,8 +535,12 @@ function getHud(
     rate: scene.phase === "race" && scene.rate !== 1 ? scene.rate : null,
     callouts,
     review:
-      scene.phase === "end" ? getReviewStage(run, info, scene.wall, still) : null,
-    board: scene.board,
+      againStage ??
+      (scene.phase === "end"
+        ? getReviewStage(run, info, scene.wall, still)
+        : null),
+    again: againStage !== null,
+    board: scene.board && againStage === null,
     lanes: !scene.board,
   };
 }
@@ -671,6 +706,9 @@ export function SlalomStage(props: SlalomStageProps) {
   const blueSpeedRef = useRef<HTMLElement>(null);
   const calloutLayerRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLCanvasElement>(null);
+  // Set by the result board's PHOTO FINISH badge and the panel's close
+  // button; the frame loop reads it.
+  const againRef = useRef<PhotoAgain | null>(null);
   const latest = useRef(props);
   const [loopHud, setHud] = useState<Hud>(idleHud);
 
@@ -1001,11 +1039,14 @@ export function SlalomStage(props: SlalomStageProps) {
       return track;
     };
 
-    // The photo-finish panel's frame, once React has put its canvas up.
+    // The photo-finish panel's frame, once React has put its canvas up: as
+    // the review plays, or as it plays again from the result board `again`
+    // seconds ago (see PhotoAgain).
     const drawPhoto = (
       run: SlalomRun | null,
       current: RunInfo | null,
       scene: StageScene,
+      again: number | null,
     ) => {
       const target = photoRef.current;
 
@@ -1022,10 +1063,13 @@ export function SlalomStage(props: SlalomStageProps) {
       const size = fitSlalomCanvas(target);
       const shot = getSlalomPhotoShot(
         photo,
-        scene.wall - plan.reviewWall,
+        again ?? scene.wall - plan.reviewWall,
         reduceMotion,
       );
-      const verdict = scene.decided;
+      const verdict =
+        again === null
+          ? scene.decided
+          : again >= plan.decidedWall - plan.reviewWall;
       const fonts =
         typeof document !== "undefined" && document.fonts
           ? document.fonts.status
@@ -1063,7 +1107,18 @@ export function SlalomStage(props: SlalomStageProps) {
       const racing = scene.phase === "race" || scene.phase === "end";
       const active =
         current && racing ? getActiveCallouts(current, scene.wall) : [];
-      const nextHud = getHud(run, current, scene, active, reduceMotion);
+      // The photo-finish panel opened again from the result board, for the
+      // run on screen only: a new run closes it.
+      const opened = againRef.current;
+      let again: number | null = null;
+
+      if (opened && (!run || opened.runId !== run.runId)) {
+        againRef.current = null;
+      } else if (opened && scene.board) {
+        again = Math.max(0, (nowMs - opened.startMs) / 1000);
+      }
+
+      const nextHud = getHud(run, current, scene, active, reduceMotion, again);
       const key = hudKey(nextHud);
 
       if (key !== lastHud) {
@@ -1206,7 +1261,7 @@ export function SlalomStage(props: SlalomStageProps) {
       });
 
       placeHud(frame, scene, active, nextHud);
-      drawPhoto(run, current, scene);
+      drawPhoto(run, current, scene, again);
     };
 
     frameId = requestAnimationFrame(loop);
@@ -1224,6 +1279,17 @@ export function SlalomStage(props: SlalomStageProps) {
   // its HUD is still the last run's: shown against the new run, the last
   // run's result board would show the new race's result at its start.
   const hud = loopHud.runId === (run ? run.runId : null) ? loopHud : idleHud;
+  // The result board's PHOTO FINISH badge opens the photo-finish panel
+  // again in place of the board: the frames as the review played them, then
+  // the verdict, held until the panel's close button. Only the course feed
+  // changes: no sound, and the race card and the stored races stay as they
+  // are.
+  const openPhotoAgain = () => {
+    if (run) againRef.current = { runId: run.runId, startMs: Date.now() };
+  };
+  const closePhotoAgain = () => {
+    againRef.current = null;
+  };
 
   return (
     <section
@@ -1343,12 +1409,17 @@ export function SlalomStage(props: SlalomStageProps) {
           ) : null}
 
           {hud.review && run ? (
-            <PhotoReview canvasRef={photoRef} run={run} stage={hud.review} />
+            <PhotoReview
+              canvasRef={photoRef}
+              onClose={hud.again ? closePhotoAgain : undefined}
+              run={run}
+              stage={hud.review}
+            />
           ) : null}
 
           {hud.board && run ? (
             <div className={styles.boardRow}>
-              <ResultBoard run={run} />
+              <ResultBoard onPhotoAgain={openPhotoAgain} run={run} />
             </div>
           ) : null}
         </div>
@@ -1398,15 +1469,23 @@ function SignalPlate({
 
 // The photo-finish review, once the replay of a race decided by a whisker
 // stops: the two riders at the finish line frame by frame (painted on the
-// canvas by the frame loop, see drawSlalomPhoto), then the result.
+// canvas by the frame loop, see drawSlalomPhoto), then the result. Opened
+// again from the result board it has a close button (`onClose`).
+//
+// The HUD is hidden from assistive technology and lets taps through, so its
+// two buttons (this close button and the result board's PHOTO FINISH badge)
+// take taps and clicks only and stay out of the tab order; the race card's
+// 사진 판독 다시 보기 plays the photo again for everyone.
 function PhotoReview({
   run,
   stage,
   canvasRef,
+  onClose,
 }: {
   run: SlalomRun;
   stage: ReviewStage;
   canvasRef: RefObject<HTMLCanvasElement | null>;
+  onClose?: () => void;
 }) {
   const { race } = run;
   const winner = race.winner;
@@ -1450,6 +1529,18 @@ function PhotoReview({
           <small className={done ? styles.photoDone : undefined}>
             {done ? "판독 완료" : "결승선 판독 중"}
           </small>
+          {onClose ? (
+            <button
+              aria-label="닫기"
+              className={styles.photoClose}
+              onClick={onClose}
+              tabIndex={-1}
+              title="닫기"
+              type="button"
+            >
+              <i className={`${styles.ico} ${styles.icoClose}`} />
+            </button>
+          ) : null}
         </div>
         <canvas className={styles.photoCanvas} ref={canvasRef} />
         <p className={styles.photoFoot}>{foot}</p>
@@ -1461,8 +1552,14 @@ function PhotoReview({
 // The result board, up 0.5 s after the result is in on screen: both times
 // and the gap (or DSQ and DNF), and how the pick did. A race that went to
 // the photo-finish review carries its badge and reads to 1/1000 s, as the
-// photo did.
-function ResultBoard({ run }: { run: SlalomRun }) {
+// photo did; the badge opens the photo-finish panel again (`onPhotoAgain`).
+function ResultBoard({
+  run,
+  onPhotoAgain,
+}: {
+  run: SlalomRun;
+  onPhotoAgain: () => void;
+}) {
   const { race } = run;
   const winner = race.winner;
   const loser = getOtherSlalomSide(winner);
@@ -1546,10 +1643,17 @@ function ResultBoard({ run }: { run: SlalomRun }) {
       <div className={styles.boardHead}>
         <b>RACE {run.raceNo} RESULT</b>
         {photoReview ? (
-          <span className={styles.boardBadge}>
+          <button
+            className={`${styles.boardBadge} ${styles.boardBadgeButton}`}
+            onClick={onPhotoAgain}
+            tabIndex={-1}
+            title="사진 판독 다시 열기"
+            type="button"
+          >
             <i className={`${styles.ico} ${styles.icoCamera}`} />
             PHOTO FINISH
-          </span>
+            <i className={styles.boardBadgeMore} />
+          </button>
         ) : null}
       </div>
       <div className={`${styles.boardWinner} ${sideClass[winner]}`}>

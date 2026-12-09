@@ -487,6 +487,10 @@
   --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5.2 21.5V3' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M6.4 3.4h13.2l-3.4 5 3.4 5H6.4z' fill='black'/%3E%3C/svg%3E");
 }
 
+.icoClose {
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5.5 5.5l13 13M18.5 5.5l-13 13' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
 /* The start signal: RIDERS READY, ATTENTION, three beeps, GO. Low on the
    view, clear of the start house. */
 .signalRow {
@@ -625,6 +629,42 @@
   width: 13px;
   height: 13px;
   margin-top: -1px;
+}
+
+/* The result board's PHOTO FINISH badge opens the photo-finish panel again:
+   a button in the HUD, which otherwise lets taps through. Two classes, so
+   it keeps the badge's face and colour over the page's button reset
+   (.page :where(button), which can come later). */
+.boardBadge.boardBadgeButton {
+  margin: 0;
+  border: 0;
+  color: var(--ink);
+  font: italic 800 13px/1 var(--display);
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    filter 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+
+.boardBadge.boardBadgeButton:hover {
+  filter: brightness(1.08);
+}
+
+.boardBadge.boardBadgeButton:active {
+  transform: translateY(1px);
+}
+
+/* A chevron after PHOTO FINISH: the badge opens something. */
+.boardBadgeMore {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: -1px 1px 0 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
 }
 
 .boardWinner {
@@ -819,10 +859,53 @@
 }
 
 .photoHead small {
+  margin-left: auto;
   color: #cbd3e1;
   font: 700 12px/1 var(--ui);
   letter-spacing: 0;
   white-space: nowrap;
+}
+
+/* 닫기, on the panel opened again from the result board; it takes taps
+   from 8 px around it. Under .photoHead, over the page's button reset. */
+.photoHead .photoClose {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -2px -2px -2px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+
+.photoHead .photoClose::before {
+  position: absolute;
+  inset: -8px;
+  content: "";
+}
+
+.photoHead .photoClose:hover {
+  background: rgb(255 255 255 / 22%);
+}
+
+.photoHead .photoClose:active {
+  transform: scale(0.94);
+}
+
+.photoHead .photoClose .ico {
+  width: 11px;
+  height: 11px;
 }
 
 .photoHead small.photoDone {

@@ -604,6 +604,22 @@ Lesson:
 
 - A replay that joins late must hand the stage the time the gates opened, not the time the button was pressed, so every surface keyed to race time (the clock, the splits, the photo) picks up exactly where that moment of the race was.
 
+### Slalom Photo Panel From the Result Board (2026-12-09)
+
+Problem:
+
+- The photo-finish panel's verdict, the winner's crop framed in gold, was on screen for half a second before the result board took over, and the PHOTO FINISH badge on the board did nothing when tapped. Seeing the photo again meant replaying the run to the line from the race card.
+
+Correction:
+
+- The result board's PHOTO FINISH badge is now a button, with a small chevron. Tapping it puts the photo-finish panel back in place of the board: the frames step as the review played them, the decisive frame follows, and the verdict comes 4 s in and stays until the panel's close button brings the board back. The stage keeps its own clock for this (`PhotoAgain`, read by the frame loop), so the race's scene, the sound, the race card, the commentary, and the stored races stay as they are. A new race or a replay closes it. It also works after 결과로 건너뛰기 and after a replay.
+- The HUD is hidden from assistive technology and lets taps through, so the two buttons take pointer input only (`pointer-events: auto`, out of the tab order); the race card's 사진 판독 다시 보기 remains the way to the photo for everyone. Both buttons restate their face and colour with two-class selectors, since the page's button reset (`.page :where(button)`) has the same specificity and can load later.
+- Browser checks (33): the panel opens within a frame, steps, reaches its verdict, holds it, and closes back to the board; no sound node is made while it is open (the result's horn makes two); the stored document, balance, and race card are unchanged; a new race and 다시 보기 close it; non-review boards have no button; reduced motion and the wide layout work.
+
+Lesson:
+
+- Run a view the player reopens on its own clock rather than rewinding the race's: rewinding the race clock past the decision would sound the horn and replay the result everywhere that reads race time.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

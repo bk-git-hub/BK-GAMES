@@ -10,7 +10,11 @@ const units = [
 ] as const;
 
 export function formatCompactPoints(value: string | number | bigint) {
-  const amount = BigInt(value);
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    return exactFormat.format(value);
+  }
+
+  const amount = BigInt(typeof value === "number" ? Math.trunc(value) : value);
   const negative = amount < BigInt(0);
   const size = negative ? -amount : amount;
   const unit = units.find((candidate) => size >= candidate.size);

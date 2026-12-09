@@ -16,6 +16,8 @@ import {
   type UndergroundStanding,
 } from "@bk-games/shared/src/underground-local";
 
+import { formatCompactPoints } from "@/lib/compact-points";
+
 import {
   Flag,
   getUndergroundProfile,
@@ -371,8 +373,10 @@ export function FightCard({
             </div>
             <div className={styles.totalsPayout}>
               <span>모두 맞히면</span>
-              <strong>
-                {payout === null ? "-" : `${formatPoints(payout)}P`}
+              <strong
+                title={payout === null ? undefined : `${formatPoints(payout)}P`}
+              >
+                {payout === null ? "-" : `${formatCompactPoints(payout)}P`}
               </strong>
             </div>
           </div>
@@ -445,8 +449,8 @@ export function FightCard({
                 className={`${styles.slipOutcome} ${lastFight.slip.status === "WON" ? styles.slipWon : styles.slipLost}`}
               >
                 {lastFight.slip.status === "WON"
-                  ? `슬립 적중! +${formatPoints(lastFight.slip.payoutAmount)}P`
-                  : `슬립 실패 -${formatPoints(lastFight.slip.amount)}P`}
+                  ? `슬립 적중! +${formatCompactPoints(lastFight.slip.payoutAmount)}P`
+                  : `슬립 실패 -${formatCompactPoints(lastFight.slip.amount)}P`}
               </div>
             ) : null}
           </section>

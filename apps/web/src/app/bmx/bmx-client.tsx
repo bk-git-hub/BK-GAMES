@@ -530,10 +530,10 @@ function PickLine({
         <span className={won ? styles.win : styles.lose}>
           {won
             ? amount
-              ? `적중! +${formatBmxPoints(record.bet?.payoutAmount ?? "0")}P (${formatOdds(odds)})`
+              ? `적중! +${formatCompactPoints(record.bet?.payoutAmount ?? "0")}P (${formatOdds(odds)})`
               : "적중!"
             : amount
-              ? `낙첨 -${formatBmxPoints(amount)}P`
+              ? `낙첨 -${formatCompactPoints(amount)}P`
               : "아쉽네요"}
         </span>
         {isReplay ? " (다시 보기)" : null}
@@ -564,7 +564,7 @@ function PickLine({
       </b>
       {` 단승 · ${formatOdds(odds)}${
         amount
-          ? ` · ${formatBmxPoints(amount)}P → ${formatBmxPoints(payoutFor(amount, odds))}P`
+          ? ` · ${formatCompactPoints(amount)}P → ${formatCompactPoints(payoutFor(amount, odds))}P`
           : " · 구경만"
       }`}
     </div>

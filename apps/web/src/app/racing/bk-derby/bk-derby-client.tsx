@@ -1017,7 +1017,7 @@ export function BkDerbyClient() {
       detail: `${activeBetTypeConfig.label} ${formatEntryNumbers(
         activeSelectedNumbers,
         activeBetTypeConfig.ordered,
-      )} · ${formatPoints(amount)}P`,
+      )} · ${formatCompactPoints(amount)}P`,
       title: "마권 추가",
       tone: "success",
     });
@@ -1171,7 +1171,7 @@ export function BkDerbyClient() {
     }
 
     showFeedback({
-      detail: `${activeSlip.length}장 · ${formatPoints(slipTotal)}P 발권 중입니다.`,
+      detail: `${activeSlip.length}장 · ${formatCompactPoints(slipTotal)}P 발권 중입니다.`,
       title: "출발 준비",
       tone: "pending",
     });
@@ -1667,7 +1667,7 @@ function RacingBettingPanel({
       : "연습 출발";
   const startDetail =
     slip.length > 0
-      ? `${slip.length}장 · ${formatPoints(slipTotal)}P`
+      ? `${slip.length}장 · ${formatCompactPoints(slipTotal)}P`
       : "포인트 없이 진행";
 
   return (
@@ -1861,7 +1861,7 @@ function RacingBettingPanel({
               /{" "}
               {estimatedReturn === null
                 ? "-"
-                : `${formatPoints(estimatedReturn)}P`}
+                : `${formatCompactPoints(estimatedReturn)}P`}
             </strong>
           </div>
           <div className={styles.betActions}>
@@ -1934,7 +1934,7 @@ function RacingBettingPanel({
                       ))}
                     </span>
                     <em>
-                      {formatPoints(ticket.amount)}P
+                      {formatCompactPoints(ticket.amount)}P
                       {ticketOdds === null
                         ? ""
                         : ` · x${formatOdds(ticketOdds)}`}
@@ -2053,7 +2053,7 @@ function TicketHistoryPanel({
                   <span>
                     {ticket.amount === null
                       ? "Stake -"
-                      : `${formatPoints(ticket.amount)}P`}
+                      : `${formatCompactPoints(ticket.amount)}P`}
                     {ticket.oddsNumerator === null
                       ? ""
                       : ` · x${formatOdds(ticket.oddsNumerator)}`}
@@ -2087,7 +2087,7 @@ function TicketHistoryPanel({
                   {ticket.projectedReturn !== null ? (
                     <strong>
                       {ticket.outcomeStatus === "won" ? "지급" : "반환"}{" "}
-                      {formatPoints(ticket.projectedReturn)}P
+                      {formatCompactPoints(ticket.projectedReturn)}P
                     </strong>
                   ) : null}
                 </div>
@@ -3271,7 +3271,7 @@ function getRunFeedback(
 
     return {
       atMs,
-      detail: `${run.tickets.length}장 · ${formatPoints(stake)}P 발권 완료. 결과는 결승선에서 공개됩니다.`,
+      detail: `${run.tickets.length}장 · ${formatCompactPoints(stake)}P 발권 완료. 결과는 결승선에서 공개됩니다.`,
       title: "출발",
       tone: "pending",
     };
@@ -3280,7 +3280,7 @@ function getRunFeedback(
   if (run.payoutTotal > 0) {
     return {
       atMs,
-      detail: `${formatPoints(run.payoutTotal)}P가 지급되었습니다.`,
+      detail: `${formatCompactPoints(run.payoutTotal)}P가 지급되었습니다.`,
       title: "적중",
       tone: "success",
     };

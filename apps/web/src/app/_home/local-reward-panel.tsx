@@ -19,6 +19,7 @@ import {
   subscribeToDeviceChanges,
   type DeviceDailyReward,
 } from "@/lib/device-store";
+import { formatCompactPoints } from "@/lib/compact-points";
 
 type WalletView = {
   balance: string;
@@ -157,8 +158,9 @@ export function LocalRewardPanel() {
           <p
             aria-live="polite"
             className="mt-3 text-4xl leading-none font-black tracking-tight break-words tabular-nums"
+            title={wallet ? `${formatPoints(wallet.balance)} pts` : undefined}
           >
-            {wallet ? formatPoints(wallet.balance) : "—"}
+            {wallet ? formatCompactPoints(wallet.balance) : "—"}
             <span className="ml-1.5 text-lg font-bold tracking-normal text-[#8fc4e8]">
               pts
             </span>

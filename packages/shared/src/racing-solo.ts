@@ -40,7 +40,8 @@ export type RacingSoloConfig = {
   raceDistanceM: number;
   bettingLimits: {
     minBet: string;
-    maxBet: string;
+    // Null when a ticket may stake the whole wallet (the on-device races).
+    maxBet: string | null;
   };
   payoutRateBps: number;
   maxTicketsPerRace: number;

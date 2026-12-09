@@ -27,7 +27,6 @@ const errorMessages: Record<BmxLocalErrorCode, string> = {
   INVALID_REQUEST: "베팅을 다시 확인해 주세요.",
   INSUFFICIENT_BALANCE: "포인트가 부족합니다. 금액을 낮춰 주세요.",
   BET_TOO_LOW: `최소 ${formatBmxPoints(bmxLocalRules.minBet)}P부터 걸 수 있어요.`,
-  BET_TOO_HIGH: `최대 ${formatBmxPoints(bmxLocalRules.maxBet)}P까지 걸 수 있어요.`,
   IDEMPOTENCY_CONFLICT: "같은 베팅이 두 번 들어왔어요. 다시 걸어 주세요.",
   RACE_CLOSED: "그 레이스는 이미 출발했어요. 다음 레이스를 불러왔어요.",
   RACE_IN_PROGRESS: "레이스가 아직 진행 중이에요.",

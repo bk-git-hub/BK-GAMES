@@ -11,7 +11,6 @@ import {
 
 import {
   BmxLocalError,
-  bmxLocalRules,
   createBmxLocalState,
   getBmxLocalRevealAt,
   getBmxLocalView,
@@ -241,11 +240,11 @@ test("a bet is checked before the seed is drawn", () => {
 
   refused(() => tryStart("500", "1000"), "INSUFFICIENT_BALANCE");
   refused(() => tryStart("5000", "99"), "BET_TOO_LOW");
-  refused(() => tryStart("5000", "1001"), "BET_TOO_HIGH");
   refused(() => tryStart("5000", "100", 2), "RACE_CLOSED");
   assert.equal(draws, 0);
 
-  tryStart("5000", bmxLocalRules.maxBet);
+  // A bet can stake the whole wallet.
+  tryStart("5000", "5000");
   assert.equal(draws, 1);
 });
 

@@ -13,6 +13,8 @@ import { HistoryView } from "./history-view";
 import { LiveNight } from "./live-night";
 import { ReplayDialog } from "./replay-dialog";
 import { RosterView } from "./roster-view";
+import { formatCompactPoints } from "@/lib/compact-points";
+
 import { formatPoints } from "./underground-format";
 import styles from "./underground.module.css";
 import { useNow, useUnderground } from "./use-underground";
@@ -103,8 +105,12 @@ export function UndergroundClient() {
           <div className={styles.wallet}>
             <div className={styles.balance}>
               <span>보유 포인트</span>
-              <strong>
-                {balance === null ? "-" : `${formatPoints(balance)}P`}
+              <strong
+                title={
+                  balance === null ? undefined : `${formatPoints(balance)}P`
+                }
+              >
+                {balance === null ? "-" : `${formatCompactPoints(balance)}P`}
               </strong>
             </div>
             <button

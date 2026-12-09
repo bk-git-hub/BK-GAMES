@@ -221,7 +221,7 @@ test("a new device starts empty with the first race's card", () => {
   assert.equal(response.config.fieldSize, 6);
   assert.deepEqual(response.config.bettingLimits, {
     minBet: "100",
-    maxBet: "6000",
+    maxBet: null,
   });
 });
 
@@ -438,10 +438,12 @@ test("the slip is checked like the server checks it", () => {
     () => start(rich, [{ betType: "WIN", entryNumbers: [1], amount: "99" }]),
     "BET_TOO_LOW",
   );
-  assertRefused(
-    () => start(rich, [{ betType: "WIN", entryNumbers: [1], amount: "6001" }]),
-    "BET_TOO_HIGH",
-  );
+  // One ticket can stake the whole wallet.
+  const allIn = start(rich, [
+    { betType: "WIN", entryNumbers: [1], amount: "100000" },
+  ]);
+
+  assert.equal(allIn.state.races.length, 1);
   assertRefused(() => start(rich, []), "INVALID_REQUEST");
   assertRefused(
     () =>

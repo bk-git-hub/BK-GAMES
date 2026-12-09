@@ -1178,7 +1178,7 @@
 .betChipRack {
   display: grid;
   gap: 5px;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 .betChipRack button,
@@ -3455,8 +3455,9 @@
     min-height: 34px;
   }
 
+  /* Two rows of three: the add chips, then MIN and going all in. */
   .betChipRack {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .betPanelHeader strong {

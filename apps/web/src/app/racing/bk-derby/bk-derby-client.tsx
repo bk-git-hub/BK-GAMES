@@ -68,6 +68,7 @@ import {
   subscribeToLocalDerbyChanges,
   type LocalDerbyDailyReward,
 } from "@/lib/bk-derby-local";
+import { formatCompactPoints } from "@/lib/compact-points";
 import {
   createLineupEntries,
   createPointsRun,
@@ -1632,6 +1633,9 @@ function RacingBettingPanel({
   const activeConfig = getRacingBetTypeConfig(selectedBetType);
   const canEditSlip = hasWallet && !isStartPending;
   const amountValue = parsePointAmountText(amount);
+  // Going all in stakes whatever the slip has not taken yet.
+  const minBetAmount = parsePointAmountText(limits?.minBet) ?? 100;
+  const allInAmount = Math.max(0, (walletBalance ?? 0) - slipTotal);
   // The exact odds once the selection is complete; the card's range before.
   const selectionOdds =
     oddsBoard && selectedNumbers.length === activeConfig.requiredSelections
@@ -1678,11 +1682,17 @@ function RacingBettingPanel({
       <div className={styles.betAccountStrip}>
         <div>
           <span>{playerNickname ?? "Guest"}</span>
-          <strong>
+          <strong
+            title={
+              hasWallet && walletBalance !== null
+                ? `${formatPoints(walletBalance)}P`
+                : undefined
+            }
+          >
             {hasWallet
               ? walletBalance === null
                 ? "Wallet"
-                : `${formatPoints(walletBalance)}P`
+                : `${formatCompactPoints(walletBalance)}P`
               : "Practice only"}
           </strong>
         </div>
@@ -1822,11 +1832,20 @@ function RacingBettingPanel({
             >
               MIN
             </button>
+            <button
+              disabled={!canEditSlip || allInAmount < minBetAmount}
+              onClick={() => onSetStake(allInAmount)}
+              title="남은 포인트를 이 마권에 전부 겁니다."
+              type="button"
+            >
+              올인
+            </button>
           </div>
           <div className={styles.betSlipFooter}>
             <span>
-              {formatPointText(limits?.minBet)}P-
-              {formatPointText(limits?.maxBet)}P
+              {limits?.maxBet
+                ? `${formatPointText(limits.minBet)}P-${formatPointText(limits.maxBet)}P`
+                : `최소 ${formatPointText(limits?.minBet)}P`}
             </span>
             <strong>
               {selectionOdds === null

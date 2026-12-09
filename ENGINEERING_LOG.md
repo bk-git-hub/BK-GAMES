@@ -638,6 +638,25 @@ Lesson:
 
 - Keep dormant code out of the default checks rather than letting its known failures turn every run red.
 
+### Slalom Split Plate Reads Like an Olympic Timing Board (2026-12-09)
+
+Problem:
+
+- At each split the plate under the race clock showed the gap only on the trailing side, in that side's colour (BLUE +0.15). At a glance it looked as if that side was the one ahead.
+
+Correction:
+
+- The plate now reads like an Olympic timing board: SPLIT 2 over 기문 10 on the left, then one row per rider in the order they went through the gate, with their place (a gold 1, a grey 2), their lane chip, and their time to the gate from the start, and +0.15 at the end of the second row in a muted grey that belongs to neither side. Riders level to 1/1000 s are both first, red then blue, with no gap.
+- The times read to hundredths, or to thousandths when the hundredths tie, as on the finish board. They never switch to thousandths because the race goes to the photo-finish review, so a split cannot give that away. The gap is the difference of the two times shown, so it always agrees with them.
+- One helper (`readSlalomSplit` in `slalom-commentary.ts`) reads each split for both the plate and the 중계 line. That line used to truncate the engine's raw gap, which is 0.01 less than the difference of the two shown times in 45.7% of splits (20,000 races). It would have said 0.03 under a plate reading 6.58 and 6.62 +0.04.
+- The plate is 53 px tall where the old one was 40 px, so it ends 113 px down the view (119 px from 601 px wide). `HUD_SPLIT_BOTTOM` was re-measured to match. Callouts keep clear of the plate, and the framing camera keeps the board of a rider behind 2.2 m under it. On a phone the camera now frames both riders under a plate up to about 8.4 m (0.35 s) apart, where it was about 9 m (0.4 s).
+- Browser checks (production build): 390, 320, and 1280 px wide, with a race whose three splits are an ordinary gap, a hundredths tie read to thousandths, and a dead heat, plus two photo-review races. Every plate row and every 중계 split line matched an independent reading of the engine's split times. The plate held its height at 53 px. The widest plate (11.006 / 11.009 +0.003) left 17 px on each side at 320 px, and no visible callout came within 6 px of a plate.
+
+Lesson:
+
+- Put both riders' times and places on a gap display, not just a delta on one side: a lone number in a side's colour reads as that side's score.
+- Derive every on-screen gap from the times shown beside it, and send all the surfaces that show one through the same function.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

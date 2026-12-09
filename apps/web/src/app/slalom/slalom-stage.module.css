@@ -206,8 +206,11 @@
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 20'%3E%3Cpath d='M2 1.5l12 8.5-12 8.5z' fill='black'/%3E%3Crect x='16.5' y='1.5' width='5' height='17' rx='1.3' fill='black'/%3E%3C/svg%3E");
 }
 
-/* "SPLIT 2 · 기문 10" with the gap beside the trailing side: first when RED
-   trails, last when BLUE does. */
+/* The split plate, read like an Olympic timing board: "SPLIT 2 / 기문 10",
+   then the riders in the order they went through the gate, each with their
+   place, lane, and time to the gate, and the second with how far behind.
+   Riders level to 1/1000 s are both first, with no gap, and the gap column
+   is not there at all. */
 .splitRow {
   position: absolute;
   top: 60px;
@@ -221,67 +224,94 @@
 .split {
   display: inline-flex;
   align-items: stretch;
-  height: 40px;
   border-radius: 10px;
+  background: var(--plate);
   box-shadow: var(--hud-shadow);
+  color: #fff;
 }
 
 .splitHead {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 11px;
-  background: var(--plate);
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px 0 11px;
+  border-right: 1px solid rgb(255 255 255 / 14%);
   white-space: nowrap;
 }
 
 .splitHead b {
   padding-top: 1px;
   color: var(--gold);
-  font: italic 800 19px/1 var(--display);
+  font: italic 800 17px/1 var(--display);
   letter-spacing: 0.04em;
 }
 
 .splitHead span {
-  color: #d3d9e6;
-  font-size: 13px;
+  color: #c3cad8;
+  font-size: 12px;
   font-weight: 750;
+  line-height: 1;
 }
 
-.splitHead span i {
-  margin-right: 5px;
-  color: #7f8aa1;
-  font-style: normal;
-}
-
-.splitDelta {
-  display: flex;
+/* One grid for both rows, so the lanes, times and gap line up; each cell
+   names its column, so the gap's column comes only with a gap. */
+.splitTimes {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  grid-auto-rows: 20px;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px 0 9px;
+  gap: 3px 7px;
+  margin: 0;
+  padding: 5px 10px 5px 9px;
+  list-style: none;
+}
+
+.splitTimes li {
+  display: contents;
+}
+
+.splitPos {
+  grid-column: 1;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--ink);
+  font: 800 13px/18px var(--display);
+  text-align: center;
+}
+
+.splitPos.splitSecond {
+  background: #c9d1dc;
+}
+
+.splitSide {
+  display: grid;
+  grid-column: 2;
+  place-items: center;
+  height: 18px;
+  padding: 1px 6px 0;
+  border-radius: 4px;
   background: var(--side);
-  white-space: nowrap;
+  font: italic 800 12px/1 var(--display);
+  letter-spacing: 0.06em;
 }
 
-.splitDelta small {
+.splitTime {
+  grid-column: 3;
+  justify-self: end;
   padding-top: 1px;
-  font: italic 800 13px/1 var(--display);
-  letter-spacing: 0.08em;
-  opacity: 0.92;
-}
-
-.splitDelta b {
-  padding-top: 1px;
-  font: italic 800 25px/1 var(--display);
+  font: 700 19px/1 var(--display);
   font-variant-numeric: tabular-nums;
 }
 
-.split > :first-child {
-  border-radius: 10px 0 0 10px;
-}
-
-.split > :last-child {
-  border-radius: 0 10px 10px 0;
+.splitGap {
+  grid-column: 4;
+  padding-top: 1px;
+  color: #cbd3e1;
+  font: 700 15px/1 var(--display);
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes drop {

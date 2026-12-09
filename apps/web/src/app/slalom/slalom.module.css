@@ -828,6 +828,27 @@
   margin-top: 10px;
 }
 
+/* 사진 판독 다시 보기: under the other two, after a race that went to the
+   photo-finish review. */
+.row2 .photoAgain {
+  display: inline-flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.photoAgainIcon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' fill='black' d='M3.6 6.6h3.6l1.8-2.7h6l1.8 2.7h3.6a1.8 1.8 0 0 1 1.8 1.8v10a1.8 1.8 0 0 1-1.8 1.8H3.6a1.8 1.8 0 0 1-1.8-1.8v-10a1.8 1.8 0 0 1 1.8-1.8zM12 9a4.1 4.1 0 1 0 0 8.2A4.1 4.1 0 0 0 12 9zm0 2.2a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' fill='black' d='M3.6 6.6h3.6l1.8-2.7h6l1.8 2.7h3.6a1.8 1.8 0 0 1 1.8 1.8v10a1.8 1.8 0 0 1-1.8 1.8H3.6a1.8 1.8 0 0 1-1.8-1.8v-10a1.8 1.8 0 0 1 1.8-1.8zM12 9a4.1 4.1 0 1 0 0 8.2A4.1 4.1 0 0 0 12 9zm0 2.2a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
 .seed {
   margin-top: 10px;
   color: var(--sub);

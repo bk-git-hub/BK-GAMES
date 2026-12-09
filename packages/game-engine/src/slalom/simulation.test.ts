@@ -40,12 +40,12 @@ const fallSeed = getSlalomPracticeSeed(3);
 const photoSeed = getSlalomPracticeSeed(258);
 const dsqSeed = getSlalomPracticeSeed(7);
 const dnfSeed = getSlalomPracticeSeed(57);
-const twoFallsSeed = getSlalomPracticeSeed(29);
-const deadHeatSeed = getSlalomPracticeSeed(535);
-const deadHeatASeed = getSlalomPracticeSeed(595);
+const twoFallsSeed = getSlalomPracticeSeed(497);
+const deadHeatSeed = getSlalomPracticeSeed(336);
+const deadHeatASeed = getSlalomPracticeSeed(346);
 // Both riders out: RED misses gate 2, BLUE gate 8; and both stay down.
 const bothDsqSeed = createSlalomSeedFromKey("both-out|11004");
-const bothDnfSeed = createSlalomSeedFromKey("both-out|12891");
+const bothDnfSeed = createSlalomSeedFromKey("both-out|578360");
 
 describe("BK Slalom race simulation", () => {
   it("runs the same race from the same seed", () => {
@@ -234,8 +234,8 @@ describe("BK Slalom race simulation", () => {
 
     const dnf = runSlalomRace(bothDnfSeed);
 
-    expect(dnf.riders.RED).toMatchObject({ status: "dnf", gates: 15, falls: 1 });
-    expect(dnf.riders.BLUE).toMatchObject({ status: "dnf", gates: 5, falls: 1 });
+    expect(dnf.riders.RED).toMatchObject({ status: "dnf", gates: 17, falls: 1 });
+    expect(dnf.riders.BLUE).toMatchObject({ status: "dnf", gates: 3, falls: 1 });
     expect(dnf.winner).toBe("RED");
     expect(dnf.decidedBy).toBe("dnf");
   });
@@ -356,8 +356,8 @@ describe("BK Slalom race simulation", () => {
   // If this fails, the model runs stored seeds differently: bump
   // slalomEngineVersion so old races show their stored result instead of a
   // different replay, then update these results.
-  it("runs these seeds as slalom-v2 always has", () => {
-    expect(slalomEngineVersion).toBe("slalom-v2");
+  it("runs these seeds as slalom-v3 always has", () => {
+    expect(slalomEngineVersion).toBe("slalom-v3");
 
     const summary = (index: number) => {
       const race = runSlalomRace(getSlalomPracticeSeed(index));
@@ -372,9 +372,9 @@ describe("BK Slalom race simulation", () => {
       ];
     };
 
-    expect(summary(0)).toEqual(["RED", "finish", 20.932, 21.263, 0, 1346]);
-    expect(summary(7)).toEqual(["BLUE", "dsq", null, 20.602, 0, 1327]);
-    expect(summary(57)).toEqual(["BLUE", "dnf", null, 20.619, 1, 1328]);
-    expect(summary(535)).toEqual(["RED", "finish", 20.794, 20.794, 0, 1338]);
+    expect(summary(0)).toEqual(["RED", "finish", 20.789, 20.808, 0, 1338]);
+    expect(summary(7)).toEqual(["BLUE", "dsq", null, 20.588, 0, 1326]);
+    expect(summary(57)).toEqual(["BLUE", "dnf", null, 20.776, 1, 1337]);
+    expect(summary(336)).toEqual(["RED", "finish", 20.369, 20.369, 0, 1313]);
   });
 });

@@ -68,24 +68,25 @@ describe("BK Slalom odds", () => {
     }
 
     // Close finishes, photo finishes, lead changes and comebacks: about one
-    // race in six goes to the photo, and the lead changes in two in three.
-    expect(share(stats.within010)).toBeGreaterThanOrEqual(0.27);
-    expect(share(stats.within010)).toBeLessThanOrEqual(0.33);
-    expect(share(stats.within030)).toBeGreaterThanOrEqual(0.55);
-    expect(share(stats.within030)).toBeLessThanOrEqual(0.61);
-    expect(share(stats.photoFinishes)).toBeGreaterThanOrEqual(0.14);
-    expect(share(stats.photoFinishes)).toBeLessThanOrEqual(0.19);
-    expect(share(stats.leadChanges)).toBeGreaterThan(0.64);
-    expect(share(stats.leadChanges)).toBeLessThan(0.74);
-    expect(share(stats.comebacks)).toBeGreaterThan(0.26);
-    expect(share(stats.comebacks)).toBeLessThan(0.33);
+    // race in three goes to the photo, the lead changes in four in five, and
+    // the leader at gate 15 loses more than two in five.
+    expect(share(stats.within010)).toBeGreaterThanOrEqual(0.51);
+    expect(share(stats.within010)).toBeLessThanOrEqual(0.58);
+    expect(share(stats.within030)).toBeGreaterThanOrEqual(0.84);
+    expect(share(stats.within030)).toBeLessThanOrEqual(0.9);
+    expect(share(stats.photoFinishes)).toBeGreaterThanOrEqual(0.27);
+    expect(share(stats.photoFinishes)).toBeLessThanOrEqual(0.34);
+    expect(share(stats.leadChanges)).toBeGreaterThan(0.77);
+    expect(share(stats.leadChanges)).toBeLessThan(0.86);
+    expect(share(stats.comebacks)).toBeGreaterThan(0.39);
+    expect(share(stats.comebacks)).toBeLessThan(0.47);
 
-    // Mistakes: a fall in about one race in seven, a rider out in about one
-    // in thirty.
-    expect(share(stats.racesWithFall)).toBeGreaterThanOrEqual(0.1);
-    expect(share(stats.racesWithFall)).toBeLessThanOrEqual(0.15);
-    expect(share(stats.racesWithOut)).toBeGreaterThan(0.022);
-    expect(share(stats.racesWithOut)).toBeLessThan(0.038);
+    // Mistakes: a fall in about one race in fifteen, a rider out in about
+    // one in fifty.
+    expect(share(stats.racesWithFall)).toBeGreaterThanOrEqual(0.05);
+    expect(share(stats.racesWithFall)).toBeLessThanOrEqual(0.085);
+    expect(share(stats.racesWithOut)).toBeGreaterThan(0.012);
+    expect(share(stats.racesWithOut)).toBeLessThan(0.028);
     expect(stats.racesWithDsq).toBeGreaterThan(0);
     expect(stats.racesWithDnf).toBeGreaterThan(0);
 
@@ -98,8 +99,8 @@ describe("BK Slalom odds", () => {
 
   // From the start signal to the result on screen: the model's 20.5 s
   // median makes it about 23.5 s, and the photo-finish review, about 6 s on
-  // about one race in six, about 24.6.
-  it("takes about 24.6 s from the start signal to the result", () => {
+  // about one race in three, about 25.6.
+  it("takes about 25.6 s from the start signal to the result", () => {
     let total = 0;
     const races = 1000;
 
@@ -110,7 +111,7 @@ describe("BK Slalom odds", () => {
       total += getSlalomSignalLength() + planSlalomPlayback(race, pick).decidedWall;
     }
 
-    expect(total / races).toBeGreaterThan(23.6);
-    expect(total / races).toBeLessThan(25.6);
+    expect(total / races).toBeGreaterThan(24.6);
+    expect(total / races).toBeLessThan(26.6);
   }, 30_000);
 });

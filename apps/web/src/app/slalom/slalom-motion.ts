@@ -35,8 +35,8 @@ import {
 // times, and how it moves on screen stay as they are.
 export const SLALOM_REAL_SCALE = 0.75;
 // The speed readout: read this many times a second of wall time, each the
-// rider's speed down the fall line, to scale (about 56 km/h round a gate,
-// about 65 out of it), averaged over the last SPEED_WINDOW of race time.
+// rider's speed down the fall line, to scale (about 58 km/h round a gate,
+// about 62 out of it), averaged over the last SPEED_WINDOW of race time.
 export const SLALOM_SPEED_HZ = 8;
 const SPEED_WINDOW = 0.2;
 const SPEED_SAMPLES = 12;

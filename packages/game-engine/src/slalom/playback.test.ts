@@ -236,7 +236,7 @@ describe("BK Slalom playback", () => {
   });
 
   it("plays a clean race at normal speed throughout", () => {
-    const race = runSlalomRace(getSlalomPracticeSeed(0));
+    const race = runSlalomRace(getSlalomPracticeSeed(1));
     const plan = planSlalomPlayback(race, "BLUE");
 
     expect(plan.segments).toEqual([{ wall: 0, sim: 0, rate: 1 }]);
@@ -412,13 +412,13 @@ describe("BK Slalom photo-finish review", () => {
     }
   });
 
-  it("reviews practice race 258, decided by 0.013 s, after both riders are across", () => {
+  it("reviews practice race 258, decided by 0.041 s, after both riders are across", () => {
     const race = runSlalomRace(getSlalomPracticeSeed(258));
 
     for (const pick of [null, "RED", "BLUE"] as const) {
       const plan = planSlalomPlayback(race, pick);
 
-      expect(race.margin).toBe(0.013);
+      expect(race.margin).toBe(0.041);
       expect(hasSlalomPhotoReview(race)).toBe(true);
       expect(plan.reviewWall).toBe(plan.endWall);
       expect(plan.decidedWall - plan.endWall).toBeCloseTo(rules.review, 9);

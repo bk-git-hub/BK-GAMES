@@ -20,12 +20,12 @@ import { rollSlalomKey as rnd, rollSlalomRange as range } from "./random.js";
 // The BK Slalom race model: two riders, A and B, down the parallel giant
 // slalom, stepped 60 times a second. The riders are identical: no names, no
 // stats. Everything that separates them comes from the seed: the start
-// reaction, the day's form, how sharp each turn is, and the line judged at
-// every gate (clean, late, an edge catch that can end in a fall, or, very
-// rarely, a missed gate and a disqualification). Every turn scrubs speed
-// round the pole and drives out of it. A rider trailing by more than 0.02 s
-// chases: faster the further behind, with more mistakes. Units are metres
-// and seconds.
+// reaction, the day's form, how sharp each turn is and how well it flows,
+// and the line judged at every gate (clean, late, an edge catch that can end
+// in a fall, or, very rarely, a missed gate and a disqualification). Every
+// turn scrubs a little speed round the pole and drives out of it. A rider
+// who sees the other ahead chases: faster the further behind, with more
+// mistakes. Units are metres and seconds.
 //
 // Both riders run in RED's course frame, so the course they race on can
 // never touch the race: the seed's last character only decides which course
@@ -36,7 +36,7 @@ import { rollSlalomKey as rnd, rollSlalomRange as range } from "./random.js";
 // favours A or B.
 
 // Bumped whenever a change would run a stored seed differently.
-export const slalomEngineVersion = "slalom-v2";
+export const slalomEngineVersion = "slalom-v3";
 
 export const SLALOM_DT = 1 / 60;
 const DT = SLALOM_DT;
@@ -50,12 +50,10 @@ export const slalomRaceRules = {
   // neither rider is simply faster all the way down.
   reaction: [0.05, 0.25],
   form: [0.998, 1.002],
-  // A rider more than this far behind at the last gate rides under pressure
-  // and chases.
-  pressureGap: 0.02,
-  // Time lost on a late line and an edge catch (s).
+  // Time lost on a late line and an edge catch (s): a lost tenth or two,
+  // which a rider can still win back, unless the edge catch ends in a fall.
   lateLoss: [0.05, 0.25],
-  edgeLoss: [0.3, 0.8],
+  edgeLoss: [0.1, 0.3],
   // The judge's flag goes up this long after a missed gate.
   dsqDelay: 0.5,
   // A finish decided by less than this (s) is a photo finish, too close to
@@ -72,20 +70,20 @@ const G = 9.81;
 // Speed. u, the speed down the fall line, relaxes towards the section's top
 // speed: du/dt = K (top^2 - u^2), so a change of pitch takes about 1 / (2K)
 // = 30 m to settle. Top speeds (m/s at form 1) by distance down the course,
-// linear between the knots: a steep top (about 83 km/h), the flatter
-// middle (77 km/h), the steepest bottom (84 km/h, up to 94 driving out of a
-// turn), and the finish pitch.
+// linear between the knots: a steep top (about 81 km/h), the flatter
+// middle (76 km/h), the steepest bottom (84 km/h), and the finish pitch,
+// run nearly straight, the fastest (87 km/h).
 const K = 1 / 60;
 const speedKnots: readonly (readonly [number, number])[] = [
-  [-1, 21.0],
-  [20, 21.0],
-  [35, 23.0],
-  [135, 23.0],
-  [150, 21.3],
-  [235, 21.3],
-  [255, 23.3],
-  [375, 23.3],
-  [390, 23.1],
+  [-1, 20.85],
+  [20, 20.85],
+  [35, 22.44],
+  [135, 22.44],
+  [150, 21.05],
+  [235, 21.05],
+  [255, 23.24],
+  [370, 23.24],
+  [385, 24.23],
 ];
 // Pushing out of the start gate, and off again after a fall (m/s^2,
 // fading to nothing over PUSH_TIME).
@@ -98,10 +96,12 @@ const ROLL_DRAG = 0.3;
 // The turn rhythm. Through each gate's turn the rider scrubs speed, from
 // SCRUB_FROM to SCRUB_TO metres past the pole, slowest just as the turn
 // comes round, then drives out of it, building speed down to the next turn.
-// Both pull on u (m/s^2) in proportion to u^2, up to TURN u^2, so a turn
-// takes the same share of the speed at any pace; the drive gives back what
-// an average turn scrubs.
-const TURN = 0.034;
+// Both pull on u (m/s^2) in proportion to u^2, up to TURN u^2 times the
+// section's factor (sectionTurn), so a turn takes the same share of the
+// speed at any pace; the drive gives back what an average turn scrubs. A
+// carved giant slalom turn costs little: about 7% from the fastest point to
+// the slowest on the steep pitches, 4% on the flat.
+const TURN = 0.01;
 const SCRUB_FROM = -5;
 const SCRUB_TO = 4;
 const SCRUB_LENGTH = SCRUB_TO - SCRUB_FROM;
@@ -109,9 +109,14 @@ const DRIVE_LENGTH = SLALOM_GATE_SPACING - SCRUB_LENGTH;
 const DRIVE_SHARE = SCRUB_LENGTH / DRIVE_LENGTH;
 // How sharp each turn is: it scrubs 1 ± TURN_SPREAD times an average turn
 // (the average of two rolls). Under 1 a sharper turn carries speed out of
-// it; over 1 a scrappier one costs speed. These small gains and losses swap
-// the lead in a close race.
+// it; over 1 a scrappier one costs speed.
 const TURN_SPREAD = 0.53;
+// How well each turn flows: the rider's top speed through it is 1 + flow
+// times the section's, with flow drawn per turn around 0 (FLOW_SIGMA, about
+// 2 km/h) and carrying FLOW_CARRY of the last turn's into the next. These
+// small gains and losses, turn after turn, swap the lead in a close race.
+const FLOW_SIGMA = 0.035;
+const FLOW_CARRY = 0.3;
 
 // Gate judgments. A gate is judged when the rider is this far above it, and
 // an edge catches this far above the pole.
@@ -129,25 +134,39 @@ type GateRisk = {
 // The middle section punishes a late line most; the bottom is where edges
 // catch and riders fall.
 const sectionRisk: Record<Exclude<SlalomSectionId, "start">, GateRisk> = {
-  upper: { late: 0.04, lateLoss: [0.05, 0.2], edge: 0.01, fall: 0.14 },
-  middle: { late: 0.06, lateLoss: [0.1, 0.25], edge: 0.01, fall: 0.14 },
-  lower: { late: 0.06, lateLoss: [0.05, 0.2], edge: 0.024, fall: 0.2 },
-  finish: { late: 0.05, lateLoss: [0.05, 0.2], edge: 0.016, fall: 0.15 },
+  upper: { late: 0.048, lateLoss: [0.05, 0.2], edge: 0.01, fall: 0.084 },
+  middle: { late: 0.072, lateLoss: [0.1, 0.25], edge: 0.01, fall: 0.084 },
+  lower: { late: 0.072, lateLoss: [0.05, 0.2], edge: 0.024, fall: 0.12 },
+  finish: { late: 0.06, lateLoss: [0.05, 0.2], edge: 0.016, fall: 0.09 },
+};
+// The turn rhythm's strength by section: the steep pitches, faster, load the
+// board more and scrub more through each turn than the flat middle.
+const sectionTurn: Record<Exclude<SlalomSectionId, "start">, number> = {
+  upper: 1.25,
+  middle: 0.7,
+  lower: 1.25,
+  finish: 0.9,
 };
 // A missed gate: almost never from a clean line, mostly straight after a
 // late line or an edge catch.
 const MISS_BASE = 0.00012;
 const MISS_AFTER_LATE = 0.0022;
 const MISS_AFTER_EDGE = 0.0065;
-// The chase. A rider under pressure chases harder the further behind they
-// were at the last gate, flat out from CHASE_GAP (s) past pressureGap. Flat
-// out, their top speed is CHASE_SPEED higher and mistakes (and falls from an
-// edge) are CHASE_RISK (CHASE_FALL) times as likely; a lighter chase gains
-// and risks in proportion.
-const CHASE_GAP = 0.06;
-const CHASE_SPEED = 0.035;
-const CHASE_RISK = 1.5;
-const CHASE_FALL = 1.3;
+// The chase. Racing side by side, a rider sees how far the other is ahead
+// and pushes harder the further behind they are, flat out from CHASE_GAP
+// (s) behind. The push builds and eases with time constant CHASE_TAU (s),
+// quick enough that a rider who draws level stops pushing before going far
+// past: who leads at a split never makes a rider less likely to win. Flat
+// out, their top speed is CHASE_SPEED higher and mistakes (and falls from
+// an edge) are CHASE_RISK (CHASE_FALL) times as likely; a lighter chase
+// gains and risks in proportion. A gap in metres is read as time at the two
+// riders' mean speed, never under CHASE_MIN_SPEED (m/s).
+const CHASE_GAP = 0.12;
+const CHASE_TAU = 0.4;
+const CHASE_SPEED = 0.055;
+const CHASE_RISK = 1.15;
+const CHASE_FALL = 1.05;
+const CHASE_MIN_SPEED = 8;
 
 // How a lost time is taken off the rider's speed: it ramps in over `ramp`
 // seconds and fades with time constant `tau`, and the time lost is the area
@@ -383,9 +402,11 @@ type Rider = {
   push: number;
   pushT0: number;
   deficits: Deficit[];
-  // Each gate's turn quality, by gate number (see TURN_SPREAD).
+  // Each gate's turn quality, by gate number (see TURN_SPREAD), and how
+  // well each turn flows (see FLOW_SIGMA), by turnGateAt.
   turns: number[];
-  // How hard the rider chases, 0 to 1 (flat out); 0 unless under pressure.
+  flow: number[];
+  // How hard the rider chases, 0 to 1 (flat out); 0 while ahead.
   chase: number;
   nextGate: number;
   judged: number;
@@ -525,11 +546,13 @@ function lookup(table: Float64Array, y: number) {
 }
 
 const gateRisk: GateRisk[] = [sectionRisk.upper];
+const gateTurn: number[] = [1];
 
 for (let n = 1; n <= GATES; n += 1) {
   const id = getSlalomSection(gateY(n)).id;
 
   gateRisk.push(id === "start" ? sectionRisk.upper : sectionRisk[id]);
+  gateTurn.push(id === "start" ? 1 : sectionTurn[id]);
 }
 
 // The outside of the turn at gate n, in RED's frame: odd gates turn round a
@@ -545,7 +568,8 @@ function turnGateAt(y: number) {
 }
 
 // The turn rhythm's pull on u at y, per u^2 (1/m): the scrub, the turn's
-// quality times an average one, then the drive, the same in every turn.
+// quality times an average one, then the drive, the same in every turn of a
+// section.
 function turnPull(r: Rider, y: number) {
   const gate = turnGateAt(y);
 
@@ -553,8 +577,28 @@ function turnPull(r: Rider, y: number) {
 
   return (
     TURN *
+    gateTurn[gate] *
     (DRIVE_SHARE * lookup(driveTable, y) - r.turns[gate] * lookup(scrubTable, y))
   );
+}
+
+// How well each turn flows, by turnGateAt from the start (0) to past the
+// last gate (GATES + 1): a mean-zero draw for each turn, near normal (the sum
+// of three rolls) with spread FLOW_SIGMA, carrying FLOW_CARRY of the last.
+function rollFlow(key: string) {
+  const flow: number[] = [];
+  const fresh = FLOW_SIGMA * Math.sqrt(1 - FLOW_CARRY * FLOW_CARRY);
+  let f = 0;
+
+  for (let gate = 0; gate <= GATES + 1; gate += 1) {
+    const k = `${key}|g${gate}|flow`;
+    const z = 2 * (rnd(`${k}|a`) + rnd(`${k}|b`) + rnd(`${k}|c`) - 1.5);
+
+    f = gate === 0 ? FLOW_SIGMA * z : FLOW_CARRY * f + fresh * z;
+    flow.push(f);
+  }
+
+  return flow;
 }
 
 function makeRider(seed63: string, i: 0 | 1): Rider {
@@ -587,6 +631,7 @@ function makeRider(seed63: string, i: 0 | 1): Rider {
           TURN_SPREAD *
             (rnd(`${key}|g${gate}|turn|a`) + rnd(`${key}|g${gate}|turn|b`) - 1),
     ),
+    flow: rollFlow(key),
     chase: 0,
     nextGate: 1,
     judged: 0,
@@ -671,6 +716,7 @@ export function runSlalomRace(
     ctx.crossed.length = 0;
     for (const r of riders) moveRider(r, t, ctx);
     for (const [index, gate] of ctx.crossed) afterGate(riders[index], gate, ctx);
+    chase(ctx);
     trackLead(ctx, t);
 
     if (decision === null) {
@@ -923,8 +969,12 @@ function moveRider(r: Rider, t: number, ctx: Context) {
 }
 
 function ride(r: Rider, t: number, dt: number) {
+  const turn = Math.max(0, Math.min(GATES + 1, turnGateAt(r.y)));
   const top =
-    lookup(topSpeedTable, r.y) * r.form * (1 + CHASE_SPEED * r.chase);
+    lookup(topSpeedTable, r.y) *
+    r.form *
+    (1 + CHASE_SPEED * r.chase) *
+    (1 + r.flow[turn]);
   let a =
     K * (top * top - r.u * r.u) +
     lookup(rollTable, r.y) +
@@ -1133,8 +1183,8 @@ function callOut(r: Rider, t: number, status: "dnf", ctx: Context) {
   emit(ctx, t, "dnf", r, { gate: r.gates });
 }
 
-// The chase and splits, once both riders have moved: who is ahead at a gate
-// is known only from both riders' times through it.
+// The splits, once both riders have moved: who is ahead at a gate is known
+// only from both riders' times through it.
 function afterGate(r: Rider, gate: number, ctx: Context) {
   const other = ctx.riders[r.i === 0 ? 1 : 0];
   const mine = r.gateTimes[gate];
@@ -1142,11 +1192,6 @@ function afterGate(r: Rider, gate: number, ctx: Context) {
   const otherOut = other.outFrom !== null && other.outFrom <= mine;
   const behind =
     !otherOut && (theirs < mine || (theirs === mine && r.i === 1));
-
-  r.chase = behind
-    ? clamp((mine - theirs - slalomRaceRules.pressureGap) / CHASE_GAP, 0, 1)
-    : 0;
-
   const split = SLALOM_SPLIT_GATES.indexOf(gate);
 
   if (split >= 0 && behind) {
@@ -1155,6 +1200,29 @@ function afterGate(r: Rider, gate: number, ctx: Context) {
       split: split + 1,
       gap: round3(mine - theirs),
     });
+  }
+}
+
+// The chase, once both riders have moved and while both are racing: each
+// rider's push follows how far behind they are now, read as time.
+function chase(ctx: Context) {
+  const [a, b] = ctx.riders;
+  const racing = (r: Rider) =>
+    (r.mode === RIDE || r.mode === WOBBLE) && r.finishT === null;
+  const both = racing(a) && racing(b);
+
+  for (const r of ctx.riders) {
+    const other = r === a ? b : a;
+    let target = 0;
+
+    if (both) {
+      const behind =
+        (other.y - r.y) / Math.max(CHASE_MIN_SPEED, (r.v + other.v) / 2);
+
+      target = clamp(behind / CHASE_GAP, 0, 1);
+    }
+
+    r.chase += (target - r.chase) * Math.min(1, DT / CHASE_TAU);
   }
 }
 

@@ -67,6 +67,10 @@ const oddsText = `×${(odds / 100).toFixed(2)}`;
 // course feed runs on its own animation frames.
 const domTickMs = 160;
 
+// 사진 판독 다시 보기 joins the replay this long (wall seconds) before the
+// photo finish's slow motion, so the run to the line plays before the photo.
+const PHOTO_REPLAY_LEAD = 2.5;
+
 // A race played back on screen is run again from its seed, frames and all;
 // keep the last two so the screen does not run them again every update.
 const replayCache = new Map<string, SlalomLocalReplay | null>();
@@ -124,6 +128,9 @@ export function SlalomClient() {
     startMs: number;
     skipped: boolean;
     count: number;
+    // Wall seconds after the gates open the replay joins at: 0 for the whole
+    // race after a short signal, later for 사진 판독 다시 보기.
+    from: number;
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // The race whose result the slip was changed after: the card then shows
@@ -146,6 +153,14 @@ export function SlalomClient() {
   const finished = live ? null : shownLast;
   const playback = record ? getReplay(record) : null;
   const replayRun = isReplay ? replay : null;
+  // A replay opens the gates after its short signal, or, joining later, was
+  // under way that long already.
+  const replaySignalMs = getSlalomSignalLength(true) * 1000;
+  const replayGoMs = replayRun
+    ? replayRun.from > 0
+      ? replayRun.startMs - replayRun.from * 1000
+      : replayRun.startMs + replaySignalMs
+    : 0;
   const run: SlalomRun | null =
     record && playback
       ? {
@@ -155,11 +170,9 @@ export function SlalomClient() {
           pick: record.pick,
           amount: Number(record.bet?.amount ?? 0),
           signalStartMs: replayRun
-            ? replayRun.startMs
+            ? replayGoMs - replaySignalMs
             : Date.parse(record.lockedAt),
-          goMs: replayRun
-            ? replayRun.startMs + getSlalomSignalLength(true) * 1000
-            : Date.parse(record.startedAt),
+          goMs: replayRun ? replayGoMs : Date.parse(record.startedAt),
           replay: replayRun !== null,
           skipped: replayRun ? replayRun.skipped : record.revealedAt !== null,
           runId: record.raceNo * 1000 + (replayRun ? replayRun.count : 0),
@@ -205,6 +218,12 @@ export function SlalomClient() {
       : [];
   const isRewardClaimed = dailyReward.reward?.claimedToday ?? false;
   const canReplay = last !== null && !isRacing && !live;
+  // 사진 판독 다시 보기, for a last race that went to the photo-finish
+  // review, offered only once its result is in: shown while a race runs, it
+  // would tell that race goes to the photo.
+  const lastPlayback = canReplay && last ? getReplay(last) : null;
+  const canReplayPhoto =
+    lastPlayback !== null && lastPlayback.plan.reviewWall !== null;
   const raceNo =
     record && phase !== "idle" ? record.raceNo : (view?.nextRaceNo ?? 1);
   const showsResult =
@@ -266,6 +285,38 @@ export function SlalomClient() {
       startMs: Date.now(),
       skipped: false,
       count: (current?.count ?? 0) + 1,
+      from: 0,
+    }));
+    revealStage();
+  };
+
+  // The finish of the last race again, from just before its photo-finish
+  // slow motion, then the frame-by-frame photo and the result, as it played.
+  const replayPhoto = () => {
+    if (!last || !canReplay) return;
+
+    const lastRun = getReplay(last);
+
+    if (!lastRun || lastRun.plan.reviewWall === null) {
+      setNotice("이 레이스는 이 기기에서 사진 판독을 다시 볼 수 없어요.");
+      return;
+    }
+
+    const { plan } = lastRun;
+
+    if (sound) getSlalomAudio().unlock();
+    game.clearError();
+    setNotice(null);
+    setSlipEditedAfter(null);
+    setReplay((current) => ({
+      raceNo: last.raceNo,
+      startMs: Date.now(),
+      skipped: false,
+      count: (current?.count ?? 0) + 1,
+      from: Math.max(
+        0,
+        (plan.photoWall ?? plan.reviewWall ?? 0) - PHOTO_REPLAY_LEAD,
+      ),
     }));
     revealStage();
   };
@@ -492,6 +543,16 @@ export function SlalomClient() {
               >
                 결과로 건너뛰기
               </button>
+              {canReplayPhoto ? (
+                <button
+                  className={`${styles.ghost} ${styles.photoAgain}`}
+                  onClick={replayPhoto}
+                  type="button"
+                >
+                  <span aria-hidden="true" className={styles.photoAgainIcon} />
+                  사진 판독 다시 보기
+                </button>
+              ) : null}
             </div>
 
             <p className={styles.seed}>

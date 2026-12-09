@@ -571,6 +571,39 @@ Lesson:
 
 - When a race's time and look are right but a number on screen reads wrong, scale the number, not the race: slowing the engine would have changed the times, the odds, and every test that pins them, for a figure the player only reads.
 
+### Slalom v3 Race Model: Real Turns, Races Open to the End (2026-12-09)
+
+Problem:
+
+- Playing `slalom-v2`, a rider who caught an edge almost never caught up again, and the race was often settled long before the line: the leader at gate 15 won 71% of races, and only one race in six went to the photo. Real parallel giant slalom also brakes far less into a turn than v2's 15% speed swing: GNSS work on the Swiss World Cup team (3,716 turns) puts a turn's entry-to-exit change at about ±1 km/h, a point-mass estimate gives 2 to 4% from fastest to slowest on a flat pitch and 5 to 7% on a tight steep one, and real mistakes cost tenths (a hand down at gate 6 lost an Olympic quarter-final by only 0.06 s; a rider 0.32 s down at the second split won a World Cup final by 0.20 s). The 2026 Olympic heats, scaled to a 20.5 s run, finish 28% within 0.05 s and 50% within 0.10 s.
+
+Correction:
+
+- `slalom-v3` softens every turn (`TURN` 0.034 to 0.01, times 1.25 on the steep pitches, 0.7 in the middle, 0.9 on the finish pitch): the speed swing within a turn is 6.1% as a median (7.0% on the steep top, 4.0% in the middle, 6.7% on the bottom steep), and the section top speeds read about 61 km/h on the top, 57 in the middle, 63 on the bottom steep, and 65 on the finish pitch, the fastest. A race still averages about 55 km/h; a rider's best readout is 67 as a median (95% 70, at most 74).
+- An edge catch costs 0.1 to 0.3 s instead of 0.3 to 0.8 s, and falls and missed gates come about half as often: a fall in 6.64% of races (was 13.54%) and a rider out in 1.94% (was 2.77%).
+- Each turn flows a little better or worse: its top speed is 1 + flow times the section's, with flow drawn per rider and turn around 0 (3.5%, about 2 km/h) and carrying 30% of the last turn's. These small gains and losses swap the lead turn after turn.
+- The chase follows the gap as it is, not as it was at the last gate: while both race, a rider behind pushes in proportion to the gap read as time at the two riders' mean speed, flat out from 0.12 s (5.5% more top speed, mistakes 1.15 times as likely), building and easing with a 0.4 s time constant. A chase that lagged the gap by 2.5 s overshot: the rider behind drew level and kept pushing past, so leading at gate 10 made a rider less likely to win (about 39%). With the quick chase the leader's chances only rise down the course: 50.6%, 50.7%, and 56.5% at gates 5, 10, and 15, then 75.1%, 85.2%, and 95.4% at gates 18 to 20.
+- Over 10,000 practice races: 54.58% finish within 0.10 s (was 30.25%) and 87.29% within 0.30 s (was 57.99%), 30.34% go to the photo-finish review (was 16.35%) with 32 dead heats, the lead changes between splits in 81.66% (was 69.00%), the rider behind at gate 15 wins 42.80% (was 29.20%), and on screen the leader changes 1.64 times a race (was 1.29), twice or more in 53.2% (was 38.6%). A rider who alone caught an edge wins 31.6% (was 8.5%). RED wins 49.96% by the course draw, the winning time median stays 20.50 s, and the start signal to the result averages 25.42 s (was 24.58) with the review on three races in ten. All 3,034 reviews' crossing frames match the official times, and in the 32 dead heats the other board is short at the decisive frame.
+- The fixed seeds in the engine tests were found again for their roles under v3 (a both-DNF race is now rare: `both-out|578360`), and the camera, the speed lines, and the sound were re-measured on v3 races: in 3,000 practice races no frame runs the view faster than 1.25 times the faster rider (1.2 at worst), and in 300 a rider 0.2 to 0.4 s behind is under the HUD for under 0.05% of the time (44% with a camera on the leader alone). The version bump retires stored `slalom-v2` races to their stored results; their settlement stands.
+
+Lesson:
+
+- A race stays open when it is decided by many small swings both riders can win back, so a mistake should cost what it costs in real racing, not the race. A rider behind who chases must stop chasing once level: a push that lags the gap overshoots and turns the leader at a split into the likelier loser, which reads as unfair even when the 50:50 holds.
+
+### Slalom Photo-Finish Replay (2026-12-09)
+
+Problem:
+
+- A photo finish could be watched only once, or by replaying the whole race from the start signal.
+
+Correction:
+
+- After a race that went to the photo-finish review, the race card offers 사진 판독 다시 보기 (with a camera icon) once the result is in. It joins the race's own playback plan 2.5 s of screen time before the photo-finish slow motion, with no start signal, and plays the run to the line, the slow motion, the frame-by-frame review, and the result as they played, on the screen only. 결과로 건너뛰기 ends it. The button stays hidden while a race runs, since showing it would tell that race goes to the photo.
+
+Lesson:
+
+- A replay that joins late must hand the stage the time the gates opened, not the time the button was pressed, so every surface keyed to race time (the clock, the splits, the photo) picks up exactly where that moment of the race was.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

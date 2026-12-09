@@ -107,7 +107,8 @@ function payoutFor(amount: bigint, tenths: number) {
   return (amount * BigInt(tenths)) / BigInt(10);
 }
 
-// The points a stake chip bets: going all in bets the whole wallet.
+// The points a stake chip bets: going all in bets the whole balance a bet
+// may spend, which leaves out winnings other games have yet to show.
 function stakeAmount(stake: Stake, balance: string | null) {
   return stake === "all" ? balance : stake;
 }
@@ -212,7 +213,8 @@ export function BmxClient() {
   };
 
   const startRace = async () => {
-    if (!view || isRacing) return;
+    // Going all in waits until the spendable balance is known.
+    if (!view || isRacing || (stake === "all" && balance === null)) return;
 
     if (sound) getBmxAudio().unlock();
     game.clearError();
@@ -222,7 +224,7 @@ export function BmxClient() {
     const response = await game.start(
       view.nextRaceNo,
       pick,
-      stakeAmount(stake, view.walletBalance),
+      stakeAmount(stake, balance),
     );
 
     if (response) {

@@ -686,16 +686,19 @@ Correction:
 - A close pass now knocks the stubby toward the flag, about 45 degrees at the hardest slap (the tall pole went about 22). The flag's short side bends with it, its top edge goes slack and droops with a crease, and the outer pole stays still. The motion arcs, the snow puff, the spring back held short by the flag, and reduced motion work as before. The BK mark is painted upright on the flag, across the slope and up the outer pole, 60% of the way out, where the flag is tall enough for it.
 - The top edge's length at rest is measured to the same point on the unbent stubby that the drawing uses. A first version took it 0.6 cm off that point, so every standing flag drew the slack crease and a 2.8 cm droop, which a review caught before release.
 - The lobby card's 14 gates and the side-pick icon are reshaped the same way, in the same proportions. The art kit's, renderer's, motion's, and stage's comments and the design document now describe the gate as it is.
+- Turned round, the card's gates put every tall pole near the middle of its rider's swing, so five pairs of gates in a row on one course met end to end and read as one long pole flagged on both sides. The card's short poles now stand just inside each rider's apex, 0.43 of a flag's width out as in the game, or at least clear of the trail on the far gates. The card's gates are 12% smaller, so the closest pair's tall poles now stand 1.3 card units apart, clear of each other (a pole is 0.8 wide).
 - Checks:
   - Web typecheck, lint, and build pass.
   - A side-by-side sheet shows red and blue, both flips, at rest, slapped either way, and leaning with the view's perspective. It shows each flag on the snow, low at the stubby, with the outer pole above it and no crease at rest.
   - In the production build, a race's frames show each stubby 0.5 m inside its rider's line and the tall pole 1.15 m toward the lane centre. The lobby card's trails pass every gate on its short pole's side.
+  - A script over the card's gates finds no two tall poles in a row on one course meeting end to end. Every passed gate's trail runs on the far side of the short pole from the flag and clears it.
   - A review in four parts (drawing code, every other depiction of a gate, the FIS rules and race photos, the merge with main), each finding checked by a second reviewer, confirmed the orientation and found the rest-length bug, the flag's height, and four stale comments, all fixed here.
 
 Lesson:
 
 - Check sports equipment against how the real thing is set before drawing it, in plan and in elevation: the first fix turned the gates round and still left the flags hanging off the pole tips.
 - Take a rest state from the same curve the drawing uses: a rest length measured to a point a few millimetres off put a slack crease on every standing flag.
+- After moving parts of a drawing, look at the whole picture at the size people see it: swapping each gate's poles was right gate by gate and still lined the card's tall poles up into one long pole.
 
 ## Current Public Status
 

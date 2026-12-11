@@ -94,10 +94,10 @@ export type {
 
 export const SLALOM_LOCAL_STATE_VERSION = 1;
 
+// A bet stakes at least 100 points and at most the whole wallet.
 export const slalomLocalRules = {
   minBet: String(slalomOddsRules.minBet),
-  maxBet: String(slalomOddsRules.maxBet),
-  // The stake chips on the screen.
+  // The stake chips on the screen, besides watching and going all in.
   stakes: ["100", "500", "1000"],
   // The recent-results strip shows this many races.
   recentRaces: 20,
@@ -256,7 +256,6 @@ export type SlalomLocalErrorCode =
   | "INVALID_REQUEST"
   | "INSUFFICIENT_BALANCE"
   | "BET_TOO_LOW"
-  | "BET_TOO_HIGH"
   | "IDEMPOTENCY_CONFLICT"
   | "RACE_CLOSED"
   | "RACE_IN_PROGRESS";
@@ -398,7 +397,6 @@ export function startSlalomLocalRace(
 
   if (bet) {
     const minBet = BigInt(slalomLocalRules.minBet);
-    const maxBet = BigInt(slalomLocalRules.maxBet);
     const held = readHeld(options.held);
 
     if (bet.amount > balance - held) {
@@ -412,13 +410,6 @@ export function startSlalomLocalRace(
       throw new SlalomLocalError(
         "BET_TOO_LOW",
         `Bet amount must be at least ${minBet.toString()}.`,
-      );
-    }
-
-    if (bet.amount > maxBet) {
-      throw new SlalomLocalError(
-        "BET_TOO_HIGH",
-        `Bet amount must not exceed ${maxBet.toString()}.`,
       );
     }
   }

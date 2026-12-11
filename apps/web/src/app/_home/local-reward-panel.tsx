@@ -18,6 +18,7 @@ import {
   subscribeToDeviceChanges,
   type DeviceDailyReward,
 } from "@/lib/device-store";
+import { formatCompactPoints } from "@/lib/compact-points";
 import { useDeviceShownBalance } from "@/lib/use-device-held-winnings";
 
 type ClaimStatus =
@@ -154,8 +155,11 @@ export function LocalRewardPanel() {
           <p
             aria-live="polite"
             className="mt-3 text-4xl leading-none font-black tracking-tight break-words tabular-nums"
+            title={
+              balance !== null ? `${formatPoints(balance)} pts` : undefined
+            }
           >
-            {balance !== null ? formatPoints(balance) : "—"}
+            {balance !== null ? formatCompactPoints(balance) : "—"}
             <span className="ml-1.5 text-lg font-bold tracking-normal text-[#8fc4e8]">
               pts
             </span>

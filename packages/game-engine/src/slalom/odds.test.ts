@@ -14,7 +14,8 @@ import { isSlalomSeed, runSlalomRace } from "./simulation";
 describe("BK Slalom odds", () => {
   it("pays x1.97 on either side", () => {
     expect(getSlalomOdds()).toBe(197);
-    expect(slalomOddsRules).toMatchObject({ odds: 197, minBet: 100, maxBet: 1000 });
+    expect(slalomOddsRules).toMatchObject({ odds: 197, minBet: 100 });
+    expect(slalomOddsRules).not.toHaveProperty("maxBet");
   });
 
   it("pays the stake times 1.97, rounded down", () => {

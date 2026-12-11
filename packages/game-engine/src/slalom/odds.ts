@@ -12,9 +12,9 @@ import { runSlalomRace, type SlalomRace } from "./simulation.js";
 export const slalomOddsRules = {
   // In hundredths: x1.97, on RED and BLUE alike.
   odds: 197,
-  // Points on one bet, whole numbers.
+  // Points on one bet, whole numbers: at least this, at most the whole
+  // wallet.
   minBet: 100,
-  maxBet: 1000,
   // The practice races the tests run: "slalom-practice|0" to "|9999".
   practiceRaces: 10_000,
 } as const;

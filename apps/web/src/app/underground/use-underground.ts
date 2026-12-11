@@ -24,7 +24,6 @@ const errorMessages: Record<UndergroundLocalErrorCode, string> = {
   INVALID_REQUEST: "슬립을 다시 확인해 주세요.",
   INSUFFICIENT_BALANCE: "포인트가 모자라요.",
   BET_TOO_LOW: `최소 ${formatPoints(undergroundLocalRules.minBet)}P부터 걸 수 있어요.`,
-  BET_TOO_HIGH: `최대 ${formatPoints(undergroundLocalRules.maxBet)}P까지 걸 수 있어요.`,
   IDEMPOTENCY_CONFLICT: "같은 슬립이 두 번 들어왔어요. 다시 걸어 주세요.",
   FIGHT_CLOSED: "그 대진은 이미 끝났어요. 새 대진표를 불러왔어요.",
 };

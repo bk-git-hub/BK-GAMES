@@ -25,8 +25,8 @@ export type BmxMonteCarloStats = {
   // Crashes per rider, counted every time they go down.
   crashes: number[];
   dnfs: number[];
-  // Slips, cased and overshot landings, pump misses, washouts, and sent
-  // jumps, plus every crash.
+  // Slips, cased and overshot landings, pump misses, dropped and looped-out
+  // manuals, washouts, and sent jumps, plus every crash.
   mistakes: number;
   crashTotal: number;
   racesWithCrash: number;
@@ -43,8 +43,8 @@ export type BmxMonteCarloStats = {
 // The 400 practice races, counted: wins and crashes in roster order.
 export const bmxOddsTable = {
   races: 400,
-  wins: [45, 87, 31, 46, 65, 31, 58, 37],
-  crashes: [243, 141, 226, 248, 163, 264, 151, 249],
+  wins: [44, 86, 23, 40, 83, 37, 53, 34],
+  crashes: [243, 152, 221, 267, 162, 258, 152, 237],
 } as const;
 
 const mistakeTypes: ReadonlySet<BmxEventType> = new Set<BmxEventType>([
@@ -52,6 +52,8 @@ const mistakeTypes: ReadonlySet<BmxEventType> = new Set<BmxEventType>([
   "case",
   "over",
   "pumpmiss",
+  "mandrop",
+  "loopout",
   "washout",
   "send",
 ]);

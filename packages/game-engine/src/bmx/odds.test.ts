@@ -22,7 +22,7 @@ describe("BK BMX odds", () => {
     expect(stats.wins).toEqual([...bmxOddsTable.wins]);
     expect(stats.crashes).toEqual([...bmxOddsTable.crashes]);
 
-    // The racing feels like the prototype's 혼전 level: about 18.7 mistakes
+    // The racing feels like the prototype's 혼전 level: about 19.1 mistakes
     // and 4.2 crashes a race, the rider first into berm 1 wins about 30%,
     // and about 1 race in 5 is won wire to wire.
     expect(stats.mistakes / stats.races).toBeGreaterThan(17.5);
@@ -38,11 +38,11 @@ describe("BK BMX odds", () => {
   it("adds up to every practice race", () => {
     expect(bmxOddsTable.wins.reduce((sum, wins) => sum + wins, 0)).toBe(bmxOddsTable.races);
     expect(bmxRoster.map((rider) => getBmxWinChance(rider.id)).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
-    expect(getBmxCrashRate(6)).toBe(264 / 400);
+    expect(getBmxCrashRate(6)).toBe(258 / 400);
   });
 
   it("pays 90% of the fair price, rounded down to a tenth, from x1.2", () => {
-    expect(bmxRoster.map((rider) => getBmxOdds(rider.id))).toEqual([80, 41, 116, 78, 55, 116, 62, 97]);
+    expect(bmxRoster.map((rider) => getBmxOdds(rider.id))).toEqual([81, 41, 156, 90, 43, 97, 67, 105]);
 
     for (const rider of bmxRoster) {
       const odds = getBmxOdds(rider.id)!;

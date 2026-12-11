@@ -25,13 +25,14 @@ import {
 } from "./track.js";
 
 // The BK BMX race model: eight riders from the gate to the line, stepped 60
-// times a second. Riders pedal, pump the rollers, carve the berms and fly the
-// jumps; they slip pedals, case and overshoot landings, wash out, tangle in
-// the berms and crash, and a crash in front can bring down the riders behind.
-// The same seed always runs the same race. Units are meters and seconds.
+// times a second. Riders pedal, pump or manual the rollers, carve the berms and
+// fly the jumps; they slip pedals, case and overshoot landings, drop the front
+// wheel or loop out of a manual, wash out, tangle in the berms and crash, and a
+// crash in front can bring down the riders behind. The same seed always runs
+// the same race. Units are meters and seconds.
 
 // Bumped whenever a change would run a stored seed differently.
-export const bmxEngineVersion = "bmx-v1";
+export const bmxEngineVersion = "bmx-v2";
 
 export const BMX_DT = 1 / 60;
 // A race that has not finished after this long is called.
@@ -91,6 +92,9 @@ export type BmxEventType =
   | "roll"
   | "send"
   | "pumpmiss"
+  | "manual"
+  | "mandrop"
+  | "loopout"
   | "washout"
   | "contact"
   | "block"
@@ -103,6 +107,8 @@ export type BmxEventType =
 
 export type BmxCrashCause =
   | "nosedive"
+  | "mandrop"
+  | "loopout"
   | "washout"
   | "case"
   | "over"
@@ -119,8 +125,12 @@ export type BmxRaceEvent = {
   x: number;
   other?: number;
   place?: number;
-  how?: "draft";
+  // A lead change won in the slipstream or by manualing the rollers.
+  how?: "draft" | "manual";
   cause?: BmxCrashCause;
+  // A manual: how many rollers it takes, and the rider's place when it starts.
+  n?: number;
+  rank?: number;
   // The section or jump where it happened.
   sec?: string;
   jump?: string;
@@ -171,6 +181,19 @@ type Air = {
   dur: number;
 };
 
+// A manual under way: the front wheel up from x0 until x1, over n rollers.
+// fail is 0 for a clean one, 1 if the front wheel drops into a roller face at
+// failX, 2 if the rider loops out backwards there; q is how much speed it
+// carries.
+type Manual = {
+  x0: number;
+  x1: number;
+  n: number;
+  fail: number;
+  failX: number;
+  q: number;
+};
+
 type Crash = {
   t0: number;
   x0: number;
@@ -218,8 +241,12 @@ type Rider = {
   flow: number;
   roller: number;
   pumpQ: number;
-  manualTo: number;
   berm: number;
+  man: Manual | null;
+  manEnd: number;
+  manT: number;
+  manLift: number;
+  loopUntil: number;
   nextJump: number;
   air: Air | null;
   crash: Crash | null;
@@ -271,7 +298,8 @@ function makeRider(R: BmxRider, i: number, lane: number, seed: string, m: number
     form, prefs, plan: [-1, -1, -1],
     slipUntil: -1, wobbleUntil: -1, avoidUntil: -1, avoidLat: 0, avoidEvT: null, pushOut: 0,
     draft: 0, draftT: -9, passUntil: -1, passLat: 0,
-    noiseK: -1, noise: 1, flow: 0, roller: -1, pumpQ: 0.35, manualTo: -1, berm: -1,
+    noiseK: -1, noise: 1, flow: 0, roller: -1, pumpQ: 0.35, berm: -1,
+    man: null, manEnd: -9, manT: -9, manLift: 0, loopUntil: -1,
     nextJump: 0, air: null, crash: null, downUntil: 0, remountAt: 0, doom: null, seen: null,
     pitch: Math.atan(slopeAt(-0.45)), crank: 0, pose: 0, aux: 0, rot: 0, bikeRot: 0, pedal: false,
     finishT: null, place: 0, crashes: 0, mistakes: 0, rolls: 0,
@@ -339,7 +367,10 @@ export function runBmxRace(seed: string, options: { record?: boolean } = {}): Bm
         if (best.x - prev.x > 0.4 && t - lastLeadT > 1.2) {
           leader = best.id; lastLeadT = t;
           const e: BmxRaceEvent = { t, type: "lead", id: best.id, x: best.x, other: prev.id };
-          if (t - best.draftT < 1.5 && !recentFault(ev, prev.id, t)) e.how = "draft";
+          if (!recentFault(ev, prev.id, t)) {
+            if (t - best.manT < 1.5) e.how = "manual";
+            else if (t - best.draftT < 1.5) e.how = "draft";
+          }
           ev.push(e);
         }
       }
@@ -369,10 +400,10 @@ export function runBmxRace(seed: string, options: { record?: boolean } = {}): Bm
   };
 }
 
-// A lead change is a slipstream pass only if the old leader did not just slow
-// down on their own or in a clash.
+// A lead change is a slipstream or manual pass only if the old leader did not
+// just slow down on their own or in a clash.
 const FAULTS: ReadonlySet<BmxEventType | "crash"> = new Set<BmxEventType>([
-  "slip", "case", "over", "pumpmiss", "washout", "send", "wobble", "roll",
+  "slip", "case", "over", "pumpmiss", "mandrop", "loopout", "washout", "send", "wobble", "roll",
   "crash", "avoid", "contact", "block", "tangle",
 ]);
 
@@ -509,8 +540,23 @@ function ground(r: Rider, t: number, ctx: Context) {
     const ri = rollerAt(x);
     if (ri !== r.roller) { r.roller = ri; if (ri >= 0) pumpRoll(r, ri, t, ctx); }
     if (r.mode !== M_RIDE) return;
-    if (sl < -0.03) a += (0.6 + 0.13 * s.pump) * r.pumpQ;
-    if (r.v < 7) { a += Math.min(5, (r.pw * r.noise) / Math.max(r.v, 3)) * drive(r.v, r.vmax); pedal = true; }
+    const M = r.man;
+    if (M && x < M.x1 && M.fail && x >= M.failX) {
+      manualFail(r, M, t, ctx);
+      if (r.mode !== M_RIDE) return;
+    }
+    if (r.man && x < r.man.x1) {
+      // On the back wheel: the front never meets a roller face, and the back
+      // wheel still pumps the backside. The carry depends less on pumping
+      // skill than pumping itself does, so a manual helps a weak pumper more;
+      // a strong one gains mostly by rarely getting it wrong.
+      if (sl > 0.03) a += G * sl * inv * MANUAL_FACE * r.man.q;
+      else if (sl < -0.03) a += (0.9 + 0.07 * s.pump) * (0.6 + 0.5 * r.man.q);
+      r.manT = t;
+    } else {
+      if (sl < -0.03) a += (0.6 + 0.13 * s.pump) * r.pumpQ;
+      if (r.v < 7) { a += Math.min(5, (r.pw * r.noise) / Math.max(r.v, 3)) * drive(r.v, r.vmax); pedal = true; }
+    }
   } else if (z === Z_BERM && bermAt(x) >= 0) {
     const bi = bermAt(x);
     if (bi !== r.berm) { r.berm = bi; enterBerm(r, bi, t, ctx); if (r.mode !== M_RIDE) return; }
@@ -544,15 +590,20 @@ function bermCap(s: BmxRiderStats) {
 
 function pumpRoll(r: Rider, ri: number, t: number, ctx: Context) {
   const s = r.s;
+  if (r.man) {
+    // This roller is part of the manual under way.
+    if (ROLLERS[ri][0] < r.man.x1 - 0.01) return;
+    r.manEnd = r.man.x1;
+    r.man = null;
+  }
+  if (tryManual(r, ri, t, ctx)) return;
   const k = r.key + "|roll|" + ri + "|" + r.crashes;
   const u = rnd(k);
   const pMiss = clamp((0.02 + 0.008 * (6 - s.pump)) * ctx.m, 0.003, 0.4);
   const pGood = clamp(0.5 + 0.05 * (s.pump - 5) - 0.05 * (ctx.m - 1), 0.1, 0.93);
-  if (s.pump >= 8 && r.manualTo < r.x && rnd(k + "|man") < 0.4) r.manualTo = ROLLERS[ri][0] + ROLLERS[ri][1] * 2;
   if (u < pMiss) {
     r.pumpQ = -1;
     r.mistakes++;
-    r.manualTo = -1;
     if (rnd(k + "|endo") < 0.08 * ctx.m * (0.6 + s.risk / 10)) {
       crash(r, t, "nosedive", 0.8, ctx, 0, sectionName(r.x));
       return;
@@ -561,6 +612,76 @@ function pumpRoll(r: Rider, ri: number, t: number, ctx: Context) {
     push(ctx, { t, type: "pumpmiss", id: r.id, x: r.x, sec: sectionName(r.x) });
   } else if (u < pMiss + pGood) r.pumpQ = 1;
   else r.pumpQ = 0.35;
+}
+
+// Over the rollers a rider can lift the front wheel and ride the back wheel
+// across one to three rollers instead of pumping each one, the way pros skip
+// roller faces. Clean, it carries more speed than pumping. Dropped early, the
+// front wheel digs into a roller face; pulled too far, the rider loops out
+// backwards. Better rhythm riders try it more, hold it longer and fail less;
+// risk takers try it more and fail more.
+
+// The share of the climb up a roller face that a clean manual saves.
+const MANUAL_FACE = 0.3;
+
+function manualSkill(s: BmxRiderStats) {
+  return 0.85 * s.pump + 0.15 * s.air;
+}
+
+// Whether the next roller starts where this one ends.
+function joined(ri: number) {
+  return ri + 1 < ROLLERS.length && Math.abs(ROLLERS[ri + 1][0] - ROLLERS[ri][0] - ROLLERS[ri][1]) < 0.01;
+}
+
+function tryManual(r: Rider, ri: number, t: number, ctx: Context) {
+  const s = r.s;
+  // Too slow, still unsettled, or just set the front down: pump this one.
+  if (r.v < 8.5 || t < r.wobbleUntil || ROLLERS[ri][0] < r.manEnd + 0.5) return false;
+  const k = r.key + "|man|" + ri + "|" + r.crashes;
+  const sk = manualSkill(s);
+  if (rnd(k) >= clamp(0.55 + 0.05 * (sk - 5) + 0.04 * (s.risk - 5), 0.3, 0.92)) return false;
+  let n = 1;
+  const pMore = clamp(0.4 + 0.06 * (sk - 5) + 0.04 * (s.risk - 5), 0.15, 0.85);
+  while (n < 3 && joined(ri + n - 1) && rnd(k + "|n" + n) < pMore) n++;
+  const last = ROLLERS[ri + n - 1];
+  const M: Manual = {
+    x0: r.x, x1: last[0] + last[1], n, fail: 0, failX: 0,
+    q: clamp(0.6 + 0.04 * (sk - 5) + 0.12 * gauss(k + "|q"), 0.3, 1),
+  };
+  const pFail = clamp((0.02 + 0.005 * (6.5 - sk) + 0.003 * (s.risk - 5)) * ctx.m * (0.6 + 0.3 * n), 0.008, 0.35);
+  if (rnd(k + "|fail") < pFail) {
+    const R = ROLLERS[ri + Math.floor(rnd(k + "|which") * n)];
+    M.fail = rnd(k + "|how") < 0.55 ? 1 : 2;
+    const at = rnd(k + "|at");
+    M.failX = Math.max(r.x + 0.3, R[0] + R[1] * (M.fail === 1 ? 0.12 + 0.3 * at : 0.35 + 0.45 * at));
+  }
+  r.man = M;
+  let rank = 1;
+  for (const o of ctx.riders) if (o !== r && o.x > r.x && o.mode !== M_DNF) rank++;
+  push(ctx, { t, type: "manual", id: r.id, x: r.x, sec: sectionName(r.x), n, rank });
+  return true;
+}
+
+function manualFail(r: Rider, M: Manual, t: number, ctx: Context) {
+  const s = r.s;
+  const k = r.key + "|manx|" + Math.round(M.x0) + "|" + r.crashes;
+  const sec = sectionName(r.x);
+  r.man = null;
+  r.manEnd = r.x;
+  r.mistakes++;
+  r.pumpQ = 0;
+  if (M.fail === 1) {
+    if (rnd(k + "|down") < clamp(0.09 * ctx.m * (0.6 + s.risk / 10), 0.02, 0.6)) { crash(r, t, "mandrop", 0.8, ctx, 0, sec); return; }
+    r.v = Math.max(3, r.v - (1.5 + 0.8 * rnd(k + "|loss")));
+    r.wobbleUntil = t + 0.45;
+    push(ctx, { t, type: "mandrop", id: r.id, x: r.x, sec });
+  } else {
+    if (rnd(k + "|down") < clamp(0.08 * ctx.m * (0.6 + s.risk / 10), 0.02, 0.6)) { crash(r, t, "loopout", 0.7, ctx, 0, sec); return; }
+    r.v = Math.max(3, r.v - (1.0 + 0.6 * rnd(k + "|loss")));
+    r.loopUntil = t + 0.25;
+    r.wobbleUntil = t + 0.65;
+    push(ctx, { t, type: "loopout", id: r.id, x: r.x, sec });
+  }
 }
 
 function enterBerm(r: Rider, bi: number, t: number, ctx: Context) {
@@ -675,14 +796,17 @@ function crash(r: Rider, t: number, cause: BmxCrashCause, sev: number, ctx: Cont
     t0: t, x0: r.x, v0: Math.max(2.5, r.v * 0.72), sev, cause, by: by || 0,
     down: 0.6 + 1.3 * rnd(ck + "|down") + 0.5 * sev,
     dnf: rnd(ck + "|dnf") < 0.045 * Math.min(ctx.m, 1.5) * sev,
-    spin: rnd(ck + "|spin") < 0.5 ? -1 : 1,
+    // +1 tumbles backwards, -1 over the bars.
+    spin: cause === "loopout" ? 1 : cause === "nosedive" || cause === "mandrop" ? -1 : rnd(ck + "|spin") < 0.5 ? -1 : 1,
   };
   r.v = r.crash.v0;
   r.rot = 0;
   r.bikeRot = 0;
   r.slipUntil = -1;
   r.wobbleUntil = -1;
-  r.manualTo = -1;
+  r.man = null;
+  r.loopUntil = -1;
+  r.manLift = 0;
   push(ctx, { t, type: "crash", id: r.id, x: r.x, cause, other: by || 0, sec: where || sectionName(r.x) });
 }
 
@@ -800,16 +924,19 @@ function contact(a: Rider, b: Rider, bi: number, t: number, ctx: Context) {
 function visual(r: Rider, t: number) {
   const md = r.mode;
   if (md === M_RIDE || md === M_FIN || md === M_GATE) {
-    let tp = Math.atan(slopeAt(r.x));
-    const manual = md === M_RIDE && r.x < r.manualTo && zoneAt(r.x) === Z_PUMP;
-    if (manual) tp += 0.3;
+    const tp = Math.atan(slopeAt(r.x));
     r.pitch += (tp - r.pitch) * Math.min(1, 16 * DT);
     const c = curvAt(r.x);
     r.pose += (clamp(-c * 1.1, -1, 1) - r.pose) * Math.min(1, 10 * DT);
-    // aux in RIDE: 1 manual, 2 feet off the pedals (gate slip), below 0 a stumble fading back to 0
+    // How far the front wheel is up: 1 a held manual, 1.4 the moment a loop-out is caught.
+    const lift = md !== M_RIDE ? 0 : t < r.loopUntil ? 1.4 : r.man && r.x < r.man.x1 ? 1 : 0;
+    r.manLift += (lift - r.manLift) * Math.min(1, (lift > r.manLift ? 9 : 13) * DT);
+    // aux in RIDE: 2 feet off the pedals (gate slip); 0 to 1.45 the manual
+    // lift, the bike pivoting on the back wheel; below 0 a stumble fading back to 0.
     if (md === M_RIDE && t < r.slipUntil) r.aux = 2;
+    else if (md === M_RIDE && r.manLift > 0.3) r.aux = Math.min(1.45, r.manLift);
     else if (md === M_RIDE && t < r.wobbleUntil) r.aux = -clamp((r.wobbleUntil - t) / 0.45, 0.2, 1);
-    else r.aux = manual ? 1 : 0;
+    else r.aux = md === M_RIDE && r.manLift > 0.02 ? r.manLift : 0;
   } else if (md === M_AIR && r.air) {
     const A = r.air;
     const ta = t - A.t0;
@@ -828,7 +955,10 @@ function visual(r: Rider, t: number) {
     r.pose = r.bikeRot * (1 - p);
     r.pitch = Math.atan(slopeAt(r.x));
   }
-  if (r.pedal && md === M_RIDE) r.crank += r.v * 1.43 * DT;
+  // The crank angle falls while pedaling: drawn with y up and the rider heading
+  // toward +x, that turns the cranks clockwise on screen, the same way as the
+  // wheels, so the rider pedals forward.
+  if (r.pedal && md === M_RIDE) r.crank -= r.v * 1.43 * DT;
   else if (md !== M_CRASH && md !== M_DOWN && md !== M_DNF) {
     const target = Math.round(r.crank / Math.PI) * Math.PI;
     r.crank += (target - r.crank) * Math.min(1, 6 * DT);

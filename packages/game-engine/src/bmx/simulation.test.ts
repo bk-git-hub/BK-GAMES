@@ -3,6 +3,7 @@ import { BMX_RIDER_COUNT, bmxRoster, getBmxRider } from "./riders";
 import {
   BMX_FRAME_FIELDS,
   bmxEngineVersion,
+  bmxModes,
   runBmxRace,
   type BmxRace,
 } from "./simulation";
@@ -92,6 +93,73 @@ describe("BK BMX race simulation", () => {
     }
   });
 
+  it("has every rider manual the rollers, one to three at a time", () => {
+    const pumpSections = new Set(["롤러", "리듬 섹션", "피니시 롤러"]);
+    const manualRiders = new Set<number>();
+    const counts = new Set<number>();
+    let faults = 0;
+    let manualPasses = 0;
+
+    for (let index = 0; index < 20; index += 1) {
+      const race = runBmxRace(`manual-${index}`);
+      const lastManual = new Map<number, BmxRace["ev"][number]>();
+
+      for (const event of race.ev) {
+        if (event.type === "manual") {
+          manualRiders.add(event.id);
+          counts.add(event.n!);
+          expect(pumpSections.has(event.sec!)).toBe(true);
+          expect(event.rank).toBeGreaterThanOrEqual(1);
+          expect(event.rank).toBeLessThanOrEqual(BMX_RIDER_COUNT);
+          lastManual.set(event.id, event);
+        }
+        const fault =
+          event.type === "mandrop" ||
+          event.type === "loopout" ||
+          (event.type === "crash" && (event.cause === "mandrop" || event.cause === "loopout"));
+        if (fault) {
+          // A dropped front wheel or a loop-out only ends a manual under way.
+          const manual = lastManual.get(event.id);
+          expect(manual?.sec).toBe(event.sec);
+          faults += 1;
+        }
+        if (event.type === "lead" && event.how === "manual") manualPasses += 1;
+      }
+    }
+
+    expect([...manualRiders].sort()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect([...counts].sort()).toEqual([1, 2, 3]);
+    expect(faults).toBeGreaterThan(0);
+    expect(manualPasses).toBeGreaterThan(0);
+  });
+
+  it("lifts the front wheel in a manual and pedals forward", () => {
+    const fields = BMX_FRAME_FIELDS;
+
+    for (let index = 0; index < 5; index += 1) {
+      const race = runBmxRace(`manual-${index}`, { record: true });
+      const frames = race.frames!;
+      let lifted = 0;
+
+      for (let step = 0; step <= race.steps; step += 1) {
+        for (let rider = 0; rider < BMX_RIDER_COUNT; rider += 1) {
+          const at = (step * BMX_RIDER_COUNT + rider) * fields;
+          if (frames[at + 3] !== bmxModes.ride || frames[at + 7] === 2) continue;
+          // aux in a ride: up to 1.45 for the manual lift, below 0 a stumble.
+          expect(frames[at + 7]).toBeLessThanOrEqual(1.45 + 1e-6);
+          if (frames[at + 7] > 0.3) lifted += 1;
+        }
+      }
+      expect(lifted).toBeGreaterThan(0);
+
+      // Two seconds in, every rider has pedaled down the start hill: the
+      // crank angle falls as the cranks turn forward, clockwise on screen.
+      for (let rider = 0; rider < BMX_RIDER_COUNT; rider += 1) {
+        expect(frames[(120 * BMX_RIDER_COUNT + rider) * fields + 5]).toBeLessThan(-1);
+      }
+    }
+  });
+
   it("records every rider at every step", () => {
     const race = runBmxRace("frames-0", { record: true });
 
@@ -103,6 +171,6 @@ describe("BK BMX race simulation", () => {
     expect(bmxRoster.map((rider) => rider.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(getBmxRider(3)?.name).toBe("요나스 베리");
     expect(getBmxRider(9)).toBeNull();
-    expect(bmxEngineVersion).toBe("bmx-v1");
+    expect(bmxEngineVersion).toBe("bmx-v2");
   });
 });

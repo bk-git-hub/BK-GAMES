@@ -657,6 +657,23 @@ Lesson:
 - Put both riders' times and places on a gap display, not just a delta on one side: a lone number in a side's colour reads as that side's score.
 - Derive every on-screen gap from the times shown beside it, and send all the surfaces that show one through the same function.
 
+### BMX Roller Manuals and Forward Pedaling (2026-12-09)
+
+Problem:
+
+- Feedback on BK BMX: there was no manual, the pro technique of lifting the front wheel to ride the rollers on the back wheel. The only trace of one was a cosmetic tilt for riders with pump 8 or more, which changed nothing in the race. The riders also pedaled backwards on screen: the crank angle rose while the wheels turned clockwise.
+
+Correction:
+
+- `bmx-v2` adds the manual to the race model, first tuned in the prototype and ported unchanged. On a roller, a rider at 8.5 m/s or more who is not wobbling may lift the front wheel and ride one to three joined rollers on the back wheel, more often and longer the better their manual skill (85% pump, 15% air) and the bolder they are. Clean, it carries more speed than pumping; the gain leans less on pumping skill, so a strong pumper gains mostly by failing less. A front wheel dropped into a roller face (nose in) or a loop-out costs speed and sometimes ends in a crash. A lead taken within 1.5 s of a manual is told as a manual pass.
+- Over the 400 practice races every rider manuals, about 36 times a race (63% over one roller, 24% over two, 13% over three), and 4.9% of manuals fail. A race averages 19.1 mistakes (was 18.7) and 4.2 crashes; the holeshot rider wins 31.5% (was 30.3%) and 20.3% are won wire to wire (was 19%). The odds were counted again: 레오 x8.1, 미카 x4.1, 요나스 x15.6, 루비 x9.0, 테오 x4.3, 카이 x9.7, 김하나 x6.7, 덱스 x10.5.
+- The crank angle now falls while pedaling, so the cranks turn clockwise on screen with the wheels and the riders pedal forward.
+- `/bmx` draws a manual as the bike pivoting up on the back wheel's contact patch with the hips back over the rear axle, and a loop-out as the front wheel kicking higher. With about 36 manuals a race, only three-roller ones, two-roller ones by a rider in the top three, and every one by the rider backed get a commentary line, a smaller and shorter callout (MANUAL), and a line in 중계; nose-ins (NOSE IN!), loop-outs (LOOP OUT!), and manual passes (MANUAL PASS) are always told. Stored `bmx-v1` races keep their results and settlement and are no longer replayed.
+
+Lesson:
+
+- A technique the riders choose changes the odds through who is best at it: the first tuning in the prototype gave the best manual riders too much (미카 26.3% and 테오 21.4% of wins), and the field stayed close only once the manual's gain leaned less on the skill that decides who manuals well.
+
 ### Slalom Gates Planted the Right Way Round (2026-12-11)
 
 Problem:

@@ -45,9 +45,13 @@ export function evText(e: BmxTextEvent): [string, BmxTone] {
     case "holeshot":
       return [j(n, "이", "가") + " 홀샷! 1번 베름을 먼저 차지합니다", "good"];
     case "lead":
-      return e.how === "draft"
-        ? ["선두 교체! " + j(n, "이", "가") + " 슬립스트림을 타고 치고 나옵니다", "good"]
-        : ["선두 교체! " + j(n, "이", "가") + " 앞으로 나섭니다", "good"];
+      if (e.how === "manual") {
+        return ["선두 교체! " + j(n, "이", "가") + " 매뉴얼로 속도를 붙여 앞서 나갑니다", "good"];
+      }
+      if (e.how === "draft") {
+        return ["선두 교체! " + j(n, "이", "가") + " 슬립스트림을 타고 치고 나옵니다", "good"];
+      }
+      return ["선두 교체! " + j(n, "이", "가") + " 앞으로 나섭니다", "good"];
     case "case":
       return [n + ", " + jump + " 케이스! 착지가 짧아 속도를 잃습니다", "miss"];
     case "over":
@@ -62,6 +66,14 @@ export function evText(e: BmxTextEvent): [string, BmxTone] {
       return [n + ", 속도가 모자란데도 " + j(jump, "을", "를") + " 그대로 뜁니다!", "miss"];
     case "pumpmiss":
       return [n + ", " + sec + " 펌핑 타이밍을 놓칩니다", "miss"];
+    case "manual":
+      if ((e.n ?? 1) >= 3) return [n + ", " + sec + "에서 매뉴얼! 롤러 세 개를 한 번에 넘습니다", "good"];
+      if (e.n === 2) return [n + ", " + sec + "에서 매뉴얼! 롤러 두 개를 앞바퀴 들고 넘습니다", "good"];
+      return [n + ", " + sec + "에서 앞바퀴를 들고 매뉴얼로 넘습니다", "info"];
+    case "mandrop":
+      return [n + ", 매뉴얼 중 앞바퀴가 떨어져 롤러에 박힙니다", "miss"];
+    case "loopout":
+      return [n + ", 매뉴얼에서 뒤로 넘어갈 뻔! 브레이크로 겨우 버팁니다", "miss"];
     case "washout":
       return [n + ", " + sec + "에서 앞바퀴가 미끄러집니다", "miss"];
     case "contact": {
@@ -78,6 +90,8 @@ export function evText(e: BmxTextEvent): [string, BmxTone] {
       if (c === "tangle") return [n + ", 엉킨 채로 넘어집니다", "crash"];
       if (c === "washout") return [n + " 크래시! " + sec + "에서 미끄러져 넘어집니다", "crash"];
       if (c === "nosedive") return [n + " 크래시! " + sec + "에서 앞으로 고꾸라집니다", "crash"];
+      if (c === "mandrop") return [n + " 크래시! 매뉴얼 앞바퀴가 롤러에 박혀 고꾸라집니다", "crash"];
+      if (c === "loopout") return [n + " 크래시! 매뉴얼에서 뒤로 넘어갑니다 (루프아웃)", "crash"];
       if (c === "case") return [n + " 크래시! " + sec + " 케이스 충격을 버티지 못합니다", "crash"];
       if (c === "over") return [n + " 크래시! " + sec + " 평지 착지에서 넘어집니다", "crash"];
       return [n + " 크래시! " + sec + "에서 넘어집니다", "crash"];
@@ -100,8 +114,8 @@ export function evText(e: BmxTextEvent): [string, BmxTone] {
   }
 }
 
-// The callout over a rider for each kind of event: label and color. A pile-up
-// and a slipstream pass get their own.
+// The callout over a rider for each kind of event: label and color. A pile-up,
+// a slipstream pass and a manual pass get their own.
 export const CALL: Readonly<Record<string, readonly [string, string]>> = {
   slip: ["PEDAL SLIP", "#ff8c1a"],
   holeshot: ["HOLESHOT", "#16a571"],
@@ -114,6 +128,10 @@ export const CALL: Readonly<Record<string, readonly [string, string]>> = {
   roll: ["ROLL", "#64748b"],
   send: ["SEND IT!", "#ff8c1a"],
   pumpmiss: ["PUMP MISS", "#ff8c1a"],
+  manual: ["MANUAL", "#16a571"],
+  manpass: ["MANUAL PASS", "#16a571"],
+  mandrop: ["NOSE IN!", "#ff8c1a"],
+  loopout: ["LOOP OUT!", "#ff8c1a"],
   washout: ["WASHOUT", "#ff8c1a"],
   block: ["BLOCK PASS", "#16a571"],
   tangle: ["TANGLE!", "#e5383b"],
@@ -122,6 +140,18 @@ export const CALL: Readonly<Record<string, readonly [string, string]>> = {
   avoid: ["DODGE", "#64748b"],
   dnf: ["DNF", "#e5383b"],
 };
+
+// Riders manual the rollers about 36 times a race. A three-roller manual, a
+// two-roller one in the top three, and every manual by the rider backed get a
+// line and a callout; the rest show only as the front wheel coming up.
+export function isBmxManualTold(e: BmxRaceEvent, pick: number | null): boolean {
+  const n = e.n ?? 1;
+  return n >= 3 || (n === 2 && (e.rank ?? 9) <= 3) || (pick !== null && pick === e.id);
+}
+
+// A manual line gives way to anything but small talk (a wobble, a dodge, a
+// remount) when lines pile up on the commentary bar.
+export const MANUAL_TICK_PRI = 1.2;
 
 export const ORD: readonly string[] = ["1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH"];
 
@@ -183,9 +213,11 @@ export type BmxFeedItem = {
   tone: BmxTone;
 };
 
-// The 중계 list at race time t, newest first. Contacts in the same section
-// within 2 s of the first are told as one line naming every rider in them.
-export function buildBmxFeed(race: BmxRace, t: number): BmxFeedItem[] {
+// The 중계 list at race time t, newest first, for a race backing `pick` (or
+// none). Contacts in the same section within 2 s of the first are told as one
+// line naming every rider in them; most manuals are left out
+// (isBmxManualTold).
+export function buildBmxFeed(race: BmxRace, t: number, pick: number | null): BmxFeedItem[] {
   const items: BmxFeedItem[] = [];
   let lastContact: { t: number; sec: string | undefined; ids: number[]; index: number } | null =
     null;
@@ -193,6 +225,7 @@ export function buildBmxFeed(race: BmxRace, t: number): BmxFeedItem[] {
   for (let k = 0; k < race.ev.length; k += 1) {
     const e = race.ev[k];
     if (e.t > t) break;
+    if (e.type === "manual" && !isBmxManualTold(e, pick)) continue;
     if (e.type === "contact") {
       const pair = [e.id, e.other ?? 0].filter((id) => id > 0);
       if (lastContact && lastContact.sec === e.sec && e.t - lastContact.t < 2) {

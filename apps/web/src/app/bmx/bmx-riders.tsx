@@ -27,7 +27,7 @@ const STAT_NAMES: Record<keyof BmxRiderStats, string> = {
   gate: "게이트",
   speed: "스피드",
   air: "점프",
-  pump: "펌핑",
+  pump: "펌핑·매뉴얼",
   berm: "코너",
   stamina: "체력",
   risk: "대담함",
@@ -112,8 +112,9 @@ export function BmxRiders({ pick, onPick, disabled, live, className }: BmxRiders
         })}
       </ol>
       <p className={`${styles.hint} ${styles.keynote}`}>
-        막대는 게이트 반응·속도·점프·펌핑·코너·체력이고, 빗금 막대는 대담함입니다. 대담할수록 무리한
-        점프와 몸싸움이 늘어 더 자주 넘어집니다.
+        막대는 게이트 반응·속도·점프·펌핑·코너·체력이고, 빗금 막대는 대담함입니다. 펌핑이 좋을수록
+        롤러 매뉴얼이 길고 정확합니다. 대담할수록 무리한 점프와 매뉴얼, 몸싸움이 늘어 더 자주
+        넘어집니다.
       </p>
     </section>
   );

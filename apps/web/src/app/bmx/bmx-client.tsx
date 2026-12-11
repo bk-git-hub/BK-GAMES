@@ -15,6 +15,7 @@ import {
   type BmxLocalView,
 } from "@bk-games/shared/src/bmx-local";
 
+import { formatCompactPoints } from "@/lib/compact-points";
 import {
   useOtherHeldWinnings,
   withoutHeldWinnings,
@@ -29,7 +30,8 @@ import { BmxStage, type BmxRun } from "./bmx-stage";
 import styles from "./bmx.module.css";
 import { formatBmxPoints, useBmx, useClockUntil } from "./use-bmx";
 
-type Stake = "100" | "500" | "1000" | null;
+// "all" stakes the whole wallet.
+type Stake = "100" | "500" | "1000" | "all" | null;
 type Phase = "idle" | "cadence" | "race" | "result";
 
 const stakes: { value: Stake; label: string }[] = [
@@ -37,6 +39,7 @@ const stakes: { value: Stake; label: string }[] = [
   { value: "100", label: "100" },
   { value: "500", label: "500" },
   { value: "1000", label: "1,000" },
+  { value: "all", label: "올인" },
 ];
 
 // The rider rows and the commentary keep up with the race this often.
@@ -100,8 +103,14 @@ function formatOdds(tenths: number) {
   return `x${(tenths / 10).toFixed(1)}`;
 }
 
-function payoutFor(amount: number, tenths: number) {
-  return Math.floor((amount * tenths) / 10);
+function payoutFor(amount: bigint, tenths: number) {
+  return (amount * BigInt(tenths)) / BigInt(10);
+}
+
+// The points a stake chip bets: going all in bets the whole balance a bet
+// may spend, which leaves out winnings other games have yet to show.
+function stakeAmount(stake: Stake, balance: string | null) {
+  return stake === "all" ? balance : stake;
 }
 
 export function BmxClient() {
@@ -184,7 +193,7 @@ export function BmxClient() {
       : null;
   const feed =
     run && (phase === "race" || phase === "result")
-      ? buildBmxFeed(run.race, shownT)
+      ? buildBmxFeed(run.race, shownT, run.pick)
       : [];
   // Other games' winnings stay out of it too until their screens show them.
   const balance =
@@ -204,14 +213,19 @@ export function BmxClient() {
   };
 
   const startRace = async () => {
-    if (!view || isRacing) return;
+    // Going all in waits until the spendable balance is known.
+    if (!view || isRacing || (stake === "all" && balance === null)) return;
 
     if (sound) getBmxAudio().unlock();
     game.clearError();
     setNotice(null);
     setReplay(null);
 
-    const response = await game.start(view.nextRaceNo, pick, stake);
+    const response = await game.start(
+      view.nextRaceNo,
+      pick,
+      stakeAmount(stake, balance),
+    );
 
     if (response) {
       revealStage();
@@ -291,8 +305,10 @@ export function BmxClient() {
         </div>
         <div className={styles.wallet}>
           <span>보유 포인트</span>
-          <strong>
-            {balance === null ? "-" : formatBmxPoints(balance)}
+          <strong
+            title={balance === null ? undefined : formatBmxPoints(balance)}
+          >
+            {balance === null ? "-" : formatCompactPoints(balance)}
           </strong>
         </div>
         <div className={styles.topActions}>
@@ -373,7 +389,7 @@ export function BmxClient() {
               pick={pick}
               record={record}
               showsResult={showsResult}
-              stake={stake}
+              stakePoints={stakeAmount(stake, balance)}
             />
 
             <div aria-label="베팅 금액" className={styles.stakes} role="group">
@@ -477,7 +493,7 @@ function PickLine({
   pick,
   record,
   showsResult,
-  stake,
+  stakePoints,
 }: {
   error: string | null;
   isRacing: boolean;
@@ -486,7 +502,8 @@ function PickLine({
   record: BmxLocalRaceRecord | null;
   // The race's result, until the slip is changed after it.
   showsResult: boolean;
-  stake: Stake;
+  // The points the chosen stake would bet; null to watch.
+  stakePoints: string | null;
 }) {
   if (error) {
     return (
@@ -500,7 +517,7 @@ function PickLine({
     const rider = getBmxRider(record.pick);
     const result = record.results.find((entry) => entry.riderId === record.pick);
     const won = record.results[0]?.riderId === record.pick;
-    const amount = Number(record.bet?.amount ?? 0);
+    const amount = BigInt(record.bet?.amount ?? 0);
     const odds = record.bet?.odds ?? getBmxOdds(record.pick) ?? 0;
     const place = !result ? "-" : result.status === "dnf" ? "DNF" : `${result.place}위`;
 
@@ -513,10 +530,10 @@ function PickLine({
         <span className={won ? styles.win : styles.lose}>
           {won
             ? amount
-              ? `적중! +${formatBmxPoints(Number(record.bet?.payoutAmount ?? 0))}P (${formatOdds(odds)})`
+              ? `적중! +${formatCompactPoints(record.bet?.payoutAmount ?? "0")}P (${formatOdds(odds)})`
               : "적중!"
             : amount
-              ? `낙첨 -${formatBmxPoints(amount)}P`
+              ? `낙첨 -${formatCompactPoints(amount)}P`
               : "아쉽네요"}
         </span>
         {isReplay ? " (다시 보기)" : null}
@@ -536,10 +553,9 @@ function PickLine({
 
   const rider = getBmxRider(shownPick);
   const odds = getBmxOdds(shownPick) ?? 0;
-  const amount =
-    isRacing && record
-      ? Number(record.bet?.amount ?? 0)
-      : Number(stake ?? 0);
+  const amount = BigInt(
+    (isRacing && record ? record.bet?.amount : stakePoints) ?? 0,
+  );
 
   return (
     <div className={styles.pickLine}>
@@ -548,7 +564,7 @@ function PickLine({
       </b>
       {` 단승 · ${formatOdds(odds)}${
         amount
-          ? ` · ${formatBmxPoints(amount)}P → ${formatBmxPoints(payoutFor(amount, odds))}P`
+          ? ` · ${formatCompactPoints(amount)}P → ${formatCompactPoints(payoutFor(amount, odds))}P`
           : " · 구경만"
       }`}
     </div>

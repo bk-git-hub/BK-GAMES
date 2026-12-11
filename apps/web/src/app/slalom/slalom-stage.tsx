@@ -27,6 +27,8 @@ import {
   type SlalomSignalState,
 } from "@bk-games/shared/src/slalom-local";
 
+import { formatCompactPoints } from "@/lib/compact-points";
+
 import {
   attachSlalomAudio,
   getSlalomAudio,
@@ -74,7 +76,6 @@ import {
   type SlalomTrailPoint,
 } from "./slalom-renderer";
 import styles from "./slalom-stage.module.css";
-import { formatSlalomPoints } from "./use-slalom";
 
 // The course feed: the chase-camera canvas and the broadcast HUD over it.
 // Every animation frame turns the clock into a scene (the start signal, then
@@ -91,8 +92,8 @@ export type SlalomRun = {
   raceNo: number;
   // The side backed (내 픽), with or without points; null to watch.
   pick: SlalomSide | null;
-  // Points on the pick; 0 for none.
-  amount: number;
+  // Points on the pick; "0" for none.
+  amount: string;
   // Date.now() epoch ms when the start signal began and when the gates
   // opened: the record's lockedAt and startedAt, or a replay's own.
   signalStartMs: number;
@@ -1628,14 +1629,16 @@ function ResultBoard({
     const pickWon = run.pick === winner;
     const name = slalomSideNames[run.pick];
 
-    if (run.amount > 0) {
-      const profit = Number(getSlalomPayout(BigInt(run.amount))) - run.amount;
+    const amount = BigInt(run.amount);
+
+    if (amount > BigInt(0)) {
+      const profit = getSlalomPayout(amount) - amount;
 
       bet = {
         won: pickWon,
         text: pickWon
-          ? `내 픽 ${name} · 적중! +${formatSlalomPoints(profit)}P`
-          : `내 픽 ${name} · 낙첨 −${formatSlalomPoints(run.amount)}P`,
+          ? `내 픽 ${name} · 적중! +${formatCompactPoints(profit)}P`
+          : `내 픽 ${name} · 낙첨 −${formatCompactPoints(amount)}P`,
       };
     } else {
       bet = {

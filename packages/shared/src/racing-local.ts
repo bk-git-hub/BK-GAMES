@@ -104,7 +104,8 @@ const localConfig: RacingSoloConfig = {
   fieldSize: RACING_CARD_FIELD_SIZE,
   // The standard distance; each card sets its own.
   raceDistanceM: 1_200,
-  bettingLimits: { minBet: "100", maxBet: "6000" },
+  // A ticket stakes at least 100 points and at most the whole wallet.
+  bettingLimits: { minBet: "100", maxBet: null },
   payoutRateBps: 9_000,
   maxTicketsPerRace: 10,
   betTypes: [
@@ -570,20 +571,12 @@ export function startRacingLocalRace(
   }
 
   const minBet = BigInt(localConfig.bettingLimits.minBet);
-  const maxBet = BigInt(localConfig.bettingLimits.maxBet);
 
   for (const ticket of tickets) {
     if (ticket.amount < minBet) {
       throw new RacingLocalError(
         "BET_TOO_LOW",
         `Bet amount must be at least ${minBet.toString()}.`,
-      );
-    }
-
-    if (ticket.amount > maxBet) {
-      throw new RacingLocalError(
-        "BET_TOO_HIGH",
-        `Bet amount must not exceed ${maxBet.toString()}.`,
       );
     }
   }

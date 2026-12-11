@@ -68,6 +68,7 @@ import {
   subscribeToLocalDerbyChanges,
   type LocalDerbyDailyReward,
 } from "@/lib/bk-derby-local";
+import { formatCompactPoints } from "@/lib/compact-points";
 import { useOtherHeldWinnings } from "@/lib/use-device-held-winnings";
 import {
   createLineupEntries,
@@ -1016,7 +1017,7 @@ export function BkDerbyClient() {
       detail: `${activeBetTypeConfig.label} ${formatEntryNumbers(
         activeSelectedNumbers,
         activeBetTypeConfig.ordered,
-      )} · ${formatPoints(amount)}P`,
+      )} · ${formatCompactPoints(amount)}P`,
       title: "마권 추가",
       tone: "success",
     });
@@ -1066,7 +1067,7 @@ export function BkDerbyClient() {
     showFeedback({
       detail: outcome.replayed
         ? "이미 산 픽입니다. 포인트는 다시 나가지 않았습니다."
-        : `${tipster.name}의 예상 1·2·3등이 열렸습니다.`,
+        : `${tipster.epithet} ${tipster.name}의 예상 1·2·3등이 열렸습니다.`,
       title: "픽 도착",
       tone: "success",
     });
@@ -1170,7 +1171,7 @@ export function BkDerbyClient() {
     }
 
     showFeedback({
-      detail: `${activeSlip.length}장 · ${formatPoints(slipTotal)}P 발권 중입니다.`,
+      detail: `${activeSlip.length}장 · ${formatCompactPoints(slipTotal)}P 발권 중입니다.`,
       title: "출발 준비",
       tone: "pending",
     });
@@ -1639,6 +1640,9 @@ function RacingBettingPanel({
   const activeConfig = getRacingBetTypeConfig(selectedBetType);
   const canEditSlip = hasWallet && !isStartPending;
   const amountValue = parsePointAmountText(amount);
+  // Going all in stakes whatever the slip has not taken yet.
+  const minBetAmount = parsePointAmountText(limits?.minBet) ?? 100;
+  const allInAmount = Math.max(0, (walletBalance ?? 0) - slipTotal);
   // The exact odds once the selection is complete; the card's range before.
   const selectionOdds =
     oddsBoard && selectedNumbers.length === activeConfig.requiredSelections
@@ -1663,7 +1667,7 @@ function RacingBettingPanel({
       : "연습 출발";
   const startDetail =
     slip.length > 0
-      ? `${slip.length}장 · ${formatPoints(slipTotal)}P`
+      ? `${slip.length}장 · ${formatCompactPoints(slipTotal)}P`
       : "포인트 없이 진행";
 
   return (
@@ -1685,11 +1689,17 @@ function RacingBettingPanel({
       <div className={styles.betAccountStrip}>
         <div>
           <span>{playerNickname ?? "Guest"}</span>
-          <strong>
+          <strong
+            title={
+              hasWallet && walletBalance !== null
+                ? `${formatPoints(walletBalance)}P`
+                : undefined
+            }
+          >
             {hasWallet
               ? walletBalance === null
                 ? "Wallet"
-                : `${formatPoints(walletBalance)}P`
+                : `${formatCompactPoints(walletBalance)}P`
               : "Practice only"}
           </strong>
         </div>
@@ -1829,11 +1839,20 @@ function RacingBettingPanel({
             >
               MIN
             </button>
+            <button
+              disabled={!canEditSlip || allInAmount < minBetAmount}
+              onClick={() => onSetStake(allInAmount)}
+              title="남은 포인트를 이 마권에 전부 겁니다."
+              type="button"
+            >
+              올인
+            </button>
           </div>
           <div className={styles.betSlipFooter}>
             <span>
-              {formatPointText(limits?.minBet)}P-
-              {formatPointText(limits?.maxBet)}P
+              {limits?.maxBet
+                ? `${formatPointText(limits.minBet)}P-${formatPointText(limits.maxBet)}P`
+                : `최소 ${formatPointText(limits?.minBet)}P`}
             </span>
             <strong>
               {selectionOdds === null
@@ -1842,7 +1861,7 @@ function RacingBettingPanel({
               /{" "}
               {estimatedReturn === null
                 ? "-"
-                : `${formatPoints(estimatedReturn)}P`}
+                : `${formatCompactPoints(estimatedReturn)}P`}
             </strong>
           </div>
           <div className={styles.betActions}>
@@ -1915,7 +1934,7 @@ function RacingBettingPanel({
                       ))}
                     </span>
                     <em>
-                      {formatPoints(ticket.amount)}P
+                      {formatCompactPoints(ticket.amount)}P
                       {ticketOdds === null
                         ? ""
                         : ` · x${formatOdds(ticketOdds)}`}
@@ -2034,7 +2053,7 @@ function TicketHistoryPanel({
                   <span>
                     {ticket.amount === null
                       ? "Stake -"
-                      : `${formatPoints(ticket.amount)}P`}
+                      : `${formatCompactPoints(ticket.amount)}P`}
                     {ticket.oddsNumerator === null
                       ? ""
                       : ` · x${formatOdds(ticket.oddsNumerator)}`}
@@ -2068,7 +2087,7 @@ function TicketHistoryPanel({
                   {ticket.projectedReturn !== null ? (
                     <strong>
                       {ticket.outcomeStatus === "won" ? "지급" : "반환"}{" "}
-                      {formatPoints(ticket.projectedReturn)}P
+                      {formatCompactPoints(ticket.projectedReturn)}P
                     </strong>
                   ) : null}
                 </div>
@@ -2148,7 +2167,7 @@ function TipsterPanel({
         {tipsters.map((tipster) => {
           const canAfford =
             walletBalance !== null && walletBalance >= Number(tipster.price);
-          const { record, tip } = tipster;
+          const { tip } = tipster;
 
           return (
             <li className={styles.tipsterItem} key={tipster.id}>
@@ -2158,6 +2177,9 @@ function TipsterPanel({
                   tipsterId={tipster.id}
                 />
                 <div className={styles.tipsterIdentity}>
+                  <small className={styles.tipsterEpithet}>
+                    {tipster.epithet}
+                  </small>
                   <div className={styles.tipsterTopline}>
                     <strong>{tipster.name}</strong>
                     <em>{formatPointText(tipster.price)}P</em>
@@ -2167,16 +2189,6 @@ function TipsterPanel({
                   </p>
                   <p className={styles.tipsterMotto}>{tipster.motto}</p>
                 </div>
-              </div>
-              <div className={styles.tipsterRates}>
-                <span title="이 픽스터가 내세우는 적중률">
-                  적중률 단승 {tipster.winRate}% · 연승 {tipster.placeRate}%
-                </span>
-                <small title="이 기기에서 끝난 최근 경주의 적중 횟수">
-                  {record.races > 0
-                    ? `최근 ${record.races}경주 단승 ${record.hits.WIN} · 연승 ${record.hits.PLACE}`
-                    : "이 기기 기록 없음"}
-                </small>
               </div>
               {tip ? (
                 <>
@@ -3259,7 +3271,7 @@ function getRunFeedback(
 
     return {
       atMs,
-      detail: `${run.tickets.length}장 · ${formatPoints(stake)}P 발권 완료. 결과는 결승선에서 공개됩니다.`,
+      detail: `${run.tickets.length}장 · ${formatCompactPoints(stake)}P 발권 완료. 결과는 결승선에서 공개됩니다.`,
       title: "출발",
       tone: "pending",
     };
@@ -3268,7 +3280,7 @@ function getRunFeedback(
   if (run.payoutTotal > 0) {
     return {
       atMs,
-      detail: `${formatPoints(run.payoutTotal)}P가 지급되었습니다.`,
+      detail: `${formatCompactPoints(run.payoutTotal)}P가 지급되었습니다.`,
       title: "적중",
       tone: "success",
     };

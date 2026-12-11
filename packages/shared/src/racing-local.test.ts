@@ -214,6 +214,7 @@ test("a new device starts empty with the first race's card", () => {
       tipster.tip,
     ]),
     [
+      ["chairman", "100000", 0, null],
       ["granny", "3000", 0, null],
       ["excel", "1000", 0, null],
       ["dream", "200", 0, null],
@@ -222,7 +223,7 @@ test("a new device starts empty with the first race's card", () => {
   assert.equal(response.config.fieldSize, 6);
   assert.deepEqual(response.config.bettingLimits, {
     minBet: "100",
-    maxBet: "6000",
+    maxBet: null,
   });
 });
 
@@ -439,10 +440,12 @@ test("the slip is checked like the server checks it", () => {
     () => start(rich, [{ betType: "WIN", entryNumbers: [1], amount: "99" }]),
     "BET_TOO_LOW",
   );
-  assertRefused(
-    () => start(rich, [{ betType: "WIN", entryNumbers: [1], amount: "6001" }]),
-    "BET_TOO_HIGH",
-  );
+  // One ticket can stake the whole wallet.
+  const allIn = start(rich, [
+    { betType: "WIN", entryNumbers: [1], amount: "100000" },
+  ]);
+
+  assert.equal(allIn.state.races.length, 1);
   assertRefused(() => start(rich, []), "INVALID_REQUEST");
   assertRefused(
     () =>
@@ -761,7 +764,7 @@ test("a bought pick charges once and reads the race the start then runs", () => 
 
   assert.deepEqual(
     view.tipsters.map((tipster) => tipster.tip),
-    [tip, null, null],
+    [null, tip, null, null],
   );
   assert.deepEqual(view.card, getRacingLocalStateResponse(state, startMs).card);
 
@@ -828,7 +831,10 @@ test("a bought pick charges once and reads the race the start then runs", () => 
           : raceTip,
     ),
   );
-  assert.deepEqual(race.tips?.[0]?.entryNumbers, tip.entryNumbers);
+  assert.deepEqual(
+    race.tips?.find((raceTip) => raceTip.tipsterId === "granny")?.entryNumbers,
+    tip.entryNumbers,
+  );
 
   // The buy command still returns its pick; a new one is for the next race.
   const late = buy(after, "granny", {

@@ -22,14 +22,20 @@ import type { RacingBetType } from "./socket-events.js";
 // winner with the chance their skill gives, and otherwise their own read of
 // the card, which is also their pick for second and third.
 //
-// - The All-in Gentleman, the dearest, reads each horse's day and form in the
-//   paddock, which nobody else can see. His first pick wins about 49% of
-//   races and finishes in the first two (a place ticket) about 68% of the
-//   time, still clearly ahead of the manager.
-// - Excel Manager Oh reads the records by distance: about 40% and 58%, where
-//   the crowd's favorite manages 27% and 49%.
+// - The Chairman, the dearest by far, owns racehorses and is in-laws with a
+//   trainer, so he hears each horse's day and form, which nobody else can
+//   see. His first pick wins about 60% of races and finishes in the first two
+//   (a place ticket) about 75% of the time.
+// - The All-in Gentleman lost his house lately. He now backs only the two
+//   horses the crowd likes least, the one he likes better in the paddock
+//   first: about 35% and 45%, but his winners pay well.
+// - Excel Manager Oh reads the records by distance: about 42% and 63%, where
+//   the crowd's favorite manages 28% and 53%.
 // - The Racetrack Regular, the cheapest, picks what he dreamt: about 20% and
 //   36%, worse than backing the favorite, though his winners pay well.
+//
+// The dearer the pick, the more a win ticket on it returns on average. The
+// screen shows no hit rates: players find the tipsters out for themselves.
 //
 // A tip depends only on the card, the records before the race, the race's
 // seed and its result, so a race always gets the same tips.
@@ -37,15 +43,19 @@ import type { RacingBetType } from "./socket-events.js";
 // Stored with every pick a device buys, so an id stays when the tipster
 // behind it changes: "granny" is the All-in Gentleman and "dream" the
 // Racetrack Regular.
-export type RacingTipsterId = "granny" | "excel" | "dream";
+export type RacingTipsterId = "chairman" | "granny" | "excel" | "dream";
 
 export type RacingTipster = {
   id: RacingTipsterId;
+  // How they are doing lately, shown before the name: why a tipster hits as
+  // often as they do.
+  epithet: string;
   name: string;
   // A pick for one race, in points.
   price: string;
   // How often, in percent, the pick for first wins, and finishes in the
-  // first two: the tipster's long-run rates, measured over many races.
+  // first two: the tipster's long-run rates, measured over many races. Not
+  // shown to players.
   winRate: number;
   placeRate: number;
   motto: string;
@@ -91,27 +101,41 @@ export const RACING_TIP_BET_TYPES: readonly RacingBetType[] = [
 
 export const RACING_TIPSTERS: readonly RacingTipster[] = [
   {
+    id: "chairman",
+    epithet: "조교사랑 사돈 맺은",
+    name: "마주 회장님",
+    price: "100000",
+    winRate: 60,
+    placeRate: 75,
+    motto: "말이 이기면, 제 말이 맞는 겁니다.",
+    realName: "정보통",
+    profile: "68세 · 말 열두 마리 주인, VIP석 고정",
+  },
+  {
     id: "granny",
+    epithet: "최근 집 날린",
     name: "올인 신사",
     price: "3000",
-    winRate: 49,
-    placeRate: 68,
+    winRate: 35,
+    placeRate: 45,
     motto: "언제든 끊을 수 있습니다. 이번 경주만 보고요.",
     realName: "전재산",
     profile: "49세 · 남은 건 양복 한 벌",
   },
   {
     id: "excel",
+    epithet: "정품 인증 풀린",
     name: "엑셀 오과장",
     price: "1000",
-    winRate: 40,
-    placeRate: 58,
+    winRate: 42,
+    placeRate: 63,
     motto: "데이터는 거짓말을 안 합니다. 가끔 제가 할 뿐.",
     realName: "오차범",
     profile: "42세 · 13년째 과장, 오늘도 야근",
   },
   {
     id: "dream",
+    epithet: "출입 금지 당한",
     name: "경마장 죽돌이",
     price: "200",
     winRate: 20,
@@ -144,6 +168,18 @@ const excelBandPriorStarts = 3;
 // The gentleman calls a horse a long shot when the crowd gives it less than
 // this chance, about 10x odds.
 const longShotMarketChance = 0.09;
+// Since losing his house the gentleman backs only this many of the horses the
+// crowd likes least.
+const gentlemanLongShotCount = 2;
+
+const chairmanLines = [
+  "{a}번 마방에서 직접 듣고 왔습니다. 여기서만 하는 얘기입니다.",
+  "사돈이 그러더군요. 오늘은 {a}번 몸이 가볍답니다.",
+  "VIP석에선 다 보입니다. {a}-{b}-{c}.",
+  "{a}번 기수가 어젯밤 일찍 잤답니다. 그게 다입니다.",
+  "10만 포인트짜리 얘기입니다. {a}번. 남한테는 말하지 마세요.",
+  "제 말이 안 뛰어도 압니다. {a}-{b}-{c} 순서입니다.",
+] as const;
 
 const gentlemanLines = {
   form: [
@@ -159,11 +195,14 @@ const gentlemanLines = {
   longShot: [
     "다들 {a}번을 버렸군요. 버림받은 눈빛, 제가 잘 압니다.",
     "배당판이 {a}번을 무시하네요. 큰돈은 늘 거기서 나옵니다.",
+    "집 날리고 깨달았습니다. 인생은 한 방, {a}번입니다.",
+    "{a}번 배당이면 집 한 채 다시 삽니다. 이번엔 진짜입니다.",
   ],
   plain: [
     "{a}번. 이 양복 걸고 말씀드립니다. 마지막 남은 양복입니다.",
     "이번에 {a}번만 맞히면 진짜 끊습니다. 진짜로요.",
     "잃은 적은 없습니다. 아직 못 땄을 뿐이죠. {a}번입니다.",
+    "집은 날렸어도 감은 살아 있습니다. {a}번.",
   ],
 } as const;
 
@@ -190,29 +229,53 @@ const dreamLines = [
 
 const tipsterReads: Record<RacingTipsterId, TipsterRead> = {
   // Each horse's day and form: its true strength.
-  granny: {
-    winnerInsight: 0.25,
+  chairman: {
+    winnerInsight: 0.41,
     read: ({ card }) =>
       card.entries
         .slice()
+        .sort(byStrength)
+        .map((entry) => entry.number),
+    line: (_input, picks, random) => {
+      const [a, b, c] = picks as [number, number, number];
+
+      return fillLine(pickLine(chairmanLines, random), {
+        a: String(a),
+        b: String(b),
+        c: String(c),
+      });
+    },
+  },
+  // The horses the crowd likes least, the strongest of them first, then the
+  // rest by strength.
+  granny: {
+    winnerInsight: 0.26,
+    read: (input) => {
+      const chances = getMarketChances(input);
+      const longShots = input.card.entries
+        .map((entry, index) => ({ entry, chance: chances[index] ?? 0 }))
         .sort(
           (left, right) =>
-            right.winProbability - left.winProbability ||
-            left.number - right.number,
+            left.chance - right.chance ||
+            left.entry.number - right.entry.number,
         )
-        .map((entry) => entry.number),
+        .slice(0, gentlemanLongShotCount)
+        .map(({ entry }) => entry);
+      const rest = input.card.entries.filter(
+        (entry) => !longShots.includes(entry),
+      );
+
+      return [...longShots.sort(byStrength), ...rest.sort(byStrength)].map(
+        (entry) => entry.number,
+      );
+    },
     line: (input, picks, random) => {
       const [first] = picks as [number];
       const index = input.card.entries.findIndex(
         (entry) => entry.number === first,
       );
       const entry = input.card.entries[index];
-      const marketChance =
-        getRacingMarketChances(
-          input.card.entries.map((cardEntry) => cardEntry.horseId),
-          input.records,
-          input.card.distanceM,
-        )[index] ?? 0;
+      const marketChance = getMarketChances(input)[index] ?? 0;
       const lines =
         marketChance < longShotMarketChance
           ? gentlemanLines.longShot
@@ -377,6 +440,25 @@ export function scoreRacingTipsters(
 
     return { tipsterId: tipster.id, races: count, hits };
   });
+}
+
+// The crowd's chance for each horse on the card, in card order.
+function getMarketChances({ card, records }: TipInput) {
+  return getRacingMarketChances(
+    card.entries.map((entry) => entry.horseId),
+    records,
+    card.distanceM,
+  );
+}
+
+// Strongest first: the horse's true chance on the day.
+function byStrength(
+  left: RacingCard["entries"][number],
+  right: RacingCard["entries"][number],
+) {
+  return (
+    right.winProbability - left.winProbability || left.number - right.number
+  );
 }
 
 // Where the manager expects each horse to finish at the race's distance band.

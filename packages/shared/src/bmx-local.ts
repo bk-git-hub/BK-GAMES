@@ -89,10 +89,10 @@ export type {
 
 export const BMX_LOCAL_STATE_VERSION = 1;
 
+// A bet stakes at least 100 points and at most the whole wallet.
 export const bmxLocalRules = {
   minBet: "100",
-  maxBet: "1000",
-  // The stake chips on the screen.
+  // The stake chips on the screen, besides watching and going all in.
   stakes: ["100", "500", "1000"],
 } as const;
 
@@ -222,7 +222,6 @@ export type BmxLocalErrorCode =
   | "INVALID_REQUEST"
   | "INSUFFICIENT_BALANCE"
   | "BET_TOO_LOW"
-  | "BET_TOO_HIGH"
   | "IDEMPOTENCY_CONFLICT"
   | "RACE_CLOSED"
   | "RACE_IN_PROGRESS";
@@ -325,7 +324,6 @@ export function startBmxLocalRace(
 
   if (bet) {
     const minBet = BigInt(bmxLocalRules.minBet);
-    const maxBet = BigInt(bmxLocalRules.maxBet);
     const held = readHeld(options.held);
 
     if (bet.amount > balance - held) {
@@ -339,13 +337,6 @@ export function startBmxLocalRace(
       throw new BmxLocalError(
         "BET_TOO_LOW",
         `Bet amount must be at least ${minBet.toString()}.`,
-      );
-    }
-
-    if (bet.amount > maxBet) {
-      throw new BmxLocalError(
-        "BET_TOO_HIGH",
-        `Bet amount must not exceed ${maxBet.toString()}.`,
       );
     }
   }

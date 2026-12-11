@@ -228,6 +228,23 @@ test("one pick pays the stake times its odds, and every bout counts", () => {
   ]);
 });
 
+test("a slip can stake the whole wallet", () => {
+  const seed = "one-pick";
+  const [mainWinner] = winnersOf(context(), seed);
+  const played = start(
+    context("50000"),
+    {
+      commandId: "all-in",
+      fightNo: 1,
+      slip: { amount: "50000", picks: [pick(1, mainWinner)] },
+    },
+    seed,
+  );
+
+  assert.equal(played.response.fight.slip?.payoutAmount, "100000");
+  assert.equal(played.balance, "100000");
+});
+
 test("a slip that hits every pick pays the product of their odds", () => {
   const seed = "five-picks";
   const winners = winnersOf(context(), seed);
@@ -352,7 +369,7 @@ test("a refused slip changes nothing and draws no seed", () => {
     [
       [context("500"), slip("600"), "INSUFFICIENT_BALANCE"],
       [context("500"), slip("99"), "BET_TOO_LOW"],
-      [context("10000"), slip("6001"), "BET_TOO_HIGH"],
+      [context("10000"), slip("10001"), "INSUFFICIENT_BALANCE"],
       [
         context("10000"),
         { commandId: "x", fightNo: 2, slip: null },

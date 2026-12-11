@@ -16,6 +16,8 @@ import {
   type UndergroundStanding,
 } from "@bk-games/shared/src/underground-local";
 
+import { formatCompactPoints } from "@/lib/compact-points";
+
 import {
   Flag,
   getUndergroundProfile,
@@ -42,7 +44,6 @@ type Lookup = ReturnType<typeof indexStandings>;
 
 const amountChips = [100, 500, 1_000, 3_000] as const;
 const minBet = BigInt(undergroundLocalRules.minBet);
-const maxBet = BigInt(undergroundLocalRules.maxBet);
 
 function oddsOf(matchup: UndergroundLocalMatchup, corner: UndergroundCorner) {
   return corner === "RED" ? matchup.odds.red : matchup.odds.blue;
@@ -220,8 +221,6 @@ export function FightCard({
     problem = "걸 포인트를 숫자로 적어 주세요.";
   } else if (amountValue < minBet) {
     problem = `최소 ${formatPoints(minBet)}P부터 걸 수 있어요.`;
-  } else if (amountValue > maxBet) {
-    problem = `한 슬립에 최대 ${formatPoints(maxBet)}P까지예요.`;
   } else if (amountValue > wallet) {
     problem = "포인트가 모자라요. 오늘의 보상을 받아 보세요.";
   }
@@ -233,7 +232,6 @@ export function FightCard({
       ? getUndergroundPayout(amountValue, oddsList)
       : null;
   const canBet = pickList.length > 0 && problem === null && !isBusy;
-  const maxAmount = wallet < maxBet ? wallet : maxBet;
   const topRanked = ranked
     .filter((standing) => standing.wins + standing.losses > 0)
     .slice(0, 5);
@@ -331,7 +329,7 @@ export function FightCard({
           )}
 
           <label className={styles.fieldLabel} htmlFor="underground-amount">
-            걸 포인트 ({formatPoints(minBet)}~{formatPoints(maxBet)}P)
+            걸 포인트 (최소 {formatPoints(minBet)}P)
           </label>
           <input
             className={styles.amountInput}
@@ -353,11 +351,12 @@ export function FightCard({
               </button>
             ))}
             <button
-              disabled={maxAmount < minBet}
-              onClick={() => setAmount(maxAmount.toString())}
+              disabled={wallet < minBet}
+              onClick={() => setAmount(wallet.toString())}
+              title="보유 포인트를 전부 겁니다."
               type="button"
             >
-              최대
+              올인
             </button>
           </div>
 
@@ -374,8 +373,10 @@ export function FightCard({
             </div>
             <div className={styles.totalsPayout}>
               <span>모두 맞히면</span>
-              <strong>
-                {payout === null ? "-" : `${formatPoints(payout)}P`}
+              <strong
+                title={payout === null ? undefined : `${formatPoints(payout)}P`}
+              >
+                {payout === null ? "-" : `${formatCompactPoints(payout)}P`}
               </strong>
             </div>
           </div>
@@ -448,8 +449,8 @@ export function FightCard({
                 className={`${styles.slipOutcome} ${lastFight.slip.status === "WON" ? styles.slipWon : styles.slipLost}`}
               >
                 {lastFight.slip.status === "WON"
-                  ? `슬립 적중! +${formatPoints(lastFight.slip.payoutAmount)}P`
-                  : `슬립 실패 -${formatPoints(lastFight.slip.amount)}P`}
+                  ? `슬립 적중! +${formatCompactPoints(lastFight.slip.payoutAmount)}P`
+                  : `슬립 실패 -${formatCompactPoints(lastFight.slip.amount)}P`}
               </div>
             ) : null}
           </section>

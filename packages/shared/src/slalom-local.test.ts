@@ -340,9 +340,8 @@ test("a bet is checked in order before the seed is drawn", () => {
 
   refused(() => tryStart("500", "1000"), "INSUFFICIENT_BALANCE");
   refused(() => tryStart("5000", "99"), "BET_TOO_LOW");
-  refused(() => tryStart("5000", "1001"), "BET_TOO_HIGH");
   refused(() => tryStart("5000", "100", 2), "RACE_CLOSED");
-  // The balance before the limits, the race number before the balance.
+  // The balance before the minimum, the race number before the balance.
   refused(() => tryStart("50", "99"), "INSUFFICIENT_BALANCE");
   refused(() => tryStart("500", "1001"), "INSUFFICIENT_BALANCE");
   refused(() => tryStart("50", "5000", 3), "RACE_CLOSED");
@@ -362,11 +361,12 @@ test("a bet is checked in order before the seed is drawn", () => {
   );
   assert.equal(draws, 0);
 
-  tryStart("5000", slalomLocalRules.maxBet);
+  // A bet can stake the whole wallet.
+  tryStart("5000", "5000");
   tryStart("5000", slalomLocalRules.minBet);
   assert.equal(draws, 2);
   assert.equal(slalomLocalRules.minBet, "100");
-  assert.equal(slalomLocalRules.maxBet, "1000");
+  assert.equal("maxBet" in slalomLocalRules, false);
 });
 
 test("a malformed start is refused", () => {

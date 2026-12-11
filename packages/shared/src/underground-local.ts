@@ -70,9 +70,9 @@ export type {
 export const UNDERGROUND_LOCAL_STATE_VERSION = 1;
 export const UNDERGROUND_LOCAL_BOUT_COUNT = 5;
 
+// A slip stakes at least 100 points and at most the whole wallet.
 export const undergroundLocalRules = {
   minBet: "100",
-  maxBet: "6000",
   maxPicks: UNDERGROUND_LOCAL_BOUT_COUNT,
   // The walk-out between the slip and the opening bell.
   prestartMs: 8_000,
@@ -248,7 +248,6 @@ export type UndergroundLocalErrorCode =
   | "INVALID_REQUEST"
   | "INSUFFICIENT_BALANCE"
   | "BET_TOO_LOW"
-  | "BET_TOO_HIGH"
   | "IDEMPOTENCY_CONFLICT"
   | "FIGHT_CLOSED";
 
@@ -361,7 +360,6 @@ export function startUndergroundLocalFight(
 
   if (slip) {
     const minBet = BigInt(undergroundLocalRules.minBet);
-    const maxBet = BigInt(undergroundLocalRules.maxBet);
     const held = readHeld(options.held);
 
     if (slip.amount > balance - held) {
@@ -375,13 +373,6 @@ export function startUndergroundLocalFight(
       throw new UndergroundLocalError(
         "BET_TOO_LOW",
         `Bet amount must be at least ${minBet.toString()}.`,
-      );
-    }
-
-    if (slip.amount > maxBet) {
-      throw new UndergroundLocalError(
-        "BET_TOO_HIGH",
-        `Bet amount must not exceed ${maxBet.toString()}.`,
       );
     }
   }

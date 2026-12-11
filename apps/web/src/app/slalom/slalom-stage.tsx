@@ -287,7 +287,7 @@ type RunInfo = {
   // time, whoever's it is) and the gantry reads PHOTO until the result is in.
   photo: SlalomPhoto | null;
   photoFrom: number | null;
-  // Every gate a rider's shoulder slaps on the way past, for the renderer.
+  // Every gate a rider's body knocks on the way past, for the renderer.
   passes: SlalomGatePass[];
   // When the split plates are up, in race time, for the framing camera.
   plates: SlalomPlate[];

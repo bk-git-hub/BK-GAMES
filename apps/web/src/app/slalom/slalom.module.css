@@ -461,8 +461,8 @@
   opacity: 1;
 }
 
-/* The gate panel: a triangle between a tall inner pole and a short outer
-   one. */
+/* A gate: the triangular panel high at the tall outer pole and low at the
+   short turning pole, as on the course. */
 .sideFlag {
   grid-area: flag;
   width: 17px;

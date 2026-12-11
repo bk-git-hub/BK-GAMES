@@ -21,7 +21,7 @@ import {
 
 // The sense of speed, read from a race's recorded frames: the riders' speed
 // on the readout, how the follow camera frames them, the gates their
-// shoulders slap on the way past, and how hard the boards drive out of a
+// bodies knock on the way past, and how hard the boards drive out of a
 // turn. Every value is a function of the frames and the race time on
 // screen, worked out over the frames rather than smoothed from one screen
 // frame to the next, so a replay, a reload, or a jump in time shows exactly
@@ -295,7 +295,7 @@ function readTrack(track: SlalomFrameTrack, t: number) {
   );
 }
 
-// Every gate a rider's shoulder slaps on the way past, for the whole race:
+// Every gate a rider's body knocks on the way past, for the whole race:
 // the race time their board passes the turning pole, riding, and how hard by
 // how close the board goes. Worked out once per race.
 export function getSlalomGatePasses(race: SlalomRace): SlalomGatePass[] {

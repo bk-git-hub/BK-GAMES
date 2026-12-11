@@ -7,12 +7,12 @@ import {
   type SlalomSide,
 } from "@bk-games/shared/src/slalom-local";
 
-// BK Slalom's canvas art kit: riders in nine poses, gates whose turning pole
-// flexes when brushed, carve trails, skid marks, spray, the start house, the
-// finish gantry with its timing board, fences, trees, spectators, split posts,
-// gate judges, and the groomed slope. Flat two-tone vector style (a dark
-// silhouette outline, light from the upper left), no image files, no
-// Math.random: the same inputs always paint the same pixels.
+// BK Slalom's canvas art kit: riders in nine poses, gates whose stubby
+// turning pole flexes when brushed, carve trails, skid marks, spray, the
+// start house, the finish gantry with its timing board, fences, trees,
+// spectators, split posts, gate judges, and the groomed slope. Flat two-tone
+// vector style (a dark silhouette outline, light from the upper left), no
+// image files, no Math.random: the same inputs always paint the same pixels.
 //
 // World units are metres: X across the slope (+ = screen right), Y down the
 // fall line (+ = downhill = screen bottom), Z up. The course geometry (lanes,
@@ -1332,12 +1332,18 @@ export function drawSlalomRider(
 // Gates, carve trails, skid marks, spray
 // =========================================================================
 
-// A tall flexible turning pole, a short outer pole, and a triangular panel.
-export const SLALOM_GATE_ART = { inner: 1.8, outer: 0.62, width: 1.15, low: 0.42 };
+// A gate as a parallel snowboard course sets it: a short flexible turning
+// pole (a stubby) on the rider's line, a tall rigid outer pole on the inside
+// of the turn, and a triangular panel between them, low at the stubby and
+// high at the outer pole. The rider goes round the outside of the stubby,
+// the panel on the inside of the turn, and a close pass knocks the stubby
+// over toward the panel. Heights and width in metres; `low` is where the
+// panel's bottom corner sits on the outer pole.
+export const SLALOM_GATE_ART = { turn: 0.62, outer: 1.8, width: 1.15, low: 0.42 };
 const GATE = SLALOM_GATE_ART;
 
 // Is a gate on the right of its lane's centre line? (use as flip: the panel
-// points toward the lane centre.)
+// points toward the lane centre, the inside of the turn round the gate.)
 export function getSlalomGateFlip(gateX: number, laneX: number): boolean {
   return gateX > laneX;
 }
@@ -1346,14 +1352,14 @@ export type SlalomGateOptions = {
   side?: SlalomSide;
   // false = panel to screen right, true = to the left.
   flip?: boolean;
-  // -1..1: the pole flexes toward the panel, the panel going slack (+), or
+  // -1..1: the stubby flexes toward the panel, the panel going slack (+), or
   // springs back past upright (-), held short by the panel pulled taut.
   hit?: number;
   persp?: number;
   scale?: number;
 };
 
-// Draws a gate whose turning-pole base is at (x, y) px.
+// Draws a gate whose turning pole (the stubby) stands at (x, y) px.
 export function drawSlalomGate(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -1364,21 +1370,21 @@ export function drawSlalomGate(
   const C = sideColors(opts.side);
   const dir = opts.flip ? -1 : 1;
   const flex = clamp(opts.hit || 0, -1, 1);
-  // swinging back away from the panel, the pole soon pulls it taut
+  // swinging back away from the panel, the stubby soon pulls it taut
   const hit = flex < 0 ? flex * 0.6 : flex;
   const persp = opts.persp || 0;
   const bst = boostFor(S);
-  const HI = GATE.inner;
+  const HT = GATE.turn;
   const HO = GATE.outer;
   const PW = GATE.width;
   const PL = GATE.low;
-  // A brushed pole flexes from its base toward the panel and a little
-  // downhill (the rider's push), and back the other way as it springs back;
-  // capped near 26 degrees so the gate still reads as a gate on a phone.
-  const beta = hit * 0.46;
-  const sb = HI * Math.sin(beta);
-  const tip: Vec3 = [dir * 0.95 * sb, 0.31 * sb, HI * Math.cos(beta)];
-  const ctl: Vec3 = [tip[0] * 0.1, tip[1] * 0.1, HI * 0.55];
+  // A brushed stubby bends from its base toward the panel and a little
+  // downhill (the rider's push), and back the other way as it springs back:
+  // at full flex about 50 degrees, which a short pole shows plainly.
+  const beta = hit * 0.9;
+  const sb = HT * Math.sin(beta);
+  const tip: Vec3 = [dir * 0.95 * sb, 0.31 * sb, HT * Math.cos(beta)];
+  const ctl: Vec3 = [tip[0] * 0.1, tip[1] * 0.1, HT * 0.55];
   const bez = (u: number): Vec3 => {
     const b = 2 * u * (1 - u);
     const c = u * u;
@@ -1386,12 +1392,14 @@ export function drawSlalomGate(
   };
   const P3 = (q: Vec3): Pt => [x + (q[0] + q[2] * persp) * S, y + (q[1] - q[2] * VZ) * S];
   const G3 = (q: Vec3): Pt => [x + (q[0] + q[2] * SUN.x) * S, y + (q[1] + q[2] * SUN.y) * S];
-  const uLow = PL / HI;
-  const A = tip;
-  const B = bez(uLow);
-  const Cc: Vec3 = [dir * PW, 0, HO];
-  // the panel's free top edge goes slack (and droops) as the pole bends
-  const L0 = Math.hypot(PW, HI - HO);
+  // The panel hangs on the outer pole from its top (A) down to `low` (B),
+  // and its low corner (C) is tied to the stubby just under its top.
+  const A: Vec3 = [dir * PW, 0, HO];
+  const B: Vec3 = [dir * PW, 0, PL];
+  const Cc = bez(0.9);
+  // the panel's free top edge goes slack (and droops) as the stubby bends in
+  const C0: Vec3 = [0, 0, HT * 0.9];
+  const L0 = vlen(vsub(A, C0));
   const Lc = vlen(vsub(A, Cc));
   const sag = Math.min(0.2, 0.55 * Math.sqrt(Math.max(0, (3 * Lc * (L0 - Lc)) / 8)));
   const Mmid = vmix(A, Cc, 0.5);
@@ -1409,12 +1417,12 @@ export function drawSlalomGate(
     ctx.closePath();
   };
   const poleW = Math.max(1.2, 0.055 * S * bst);
-  const outW = Math.max(1.1, 0.05 * S * bst);
   const curve = (proj: (q: Vec3) => Pt, n: number) => {
     const p: Pt[] = [];
     for (let i = 0; i <= n; i += 1) p.push(proj(bez(i / n)));
     return p;
   };
+  const outerBase: Vec3 = [dir * PW, 0, 0];
 
   ctx.save();
   ctx.lineCap = "round";
@@ -1424,7 +1432,7 @@ export function drawSlalomGate(
   panelPath(G3);
   ctx.fill();
   strokeLine(ctx, curve(G3, 8), poleW, colors.shadow);
-  strokeLine(ctx, [G3([dir * PW, 0, 0]), G3(Cc)], outW, colors.shadow);
+  strokeLine(ctx, [G3(outerBase), G3(A)], poleW, colors.shadow);
   shadowEnd(ctx);
   // snow mounds at the pole bases
   const mound = (q: Vec3) => {
@@ -1440,22 +1448,20 @@ export function drawSlalomGate(
     ctx.fill();
   };
   mound([0, 0, 0]);
-  mound([dir * PW, 0, 0]);
-  // outer short pole
-  strokeLine(ctx, [P3([dir * PW, 0, 0]), P3([dir * PW, 0, HO + 0.06])], outW, C.dark);
-  // brushed-pole motion arcs: where the pole tip swung from, for the push
+  mound(outerBase);
+  // brushed-stubby motion arcs: where its tip swung from, for the push
   // (not the spring back)
   const t1 = P3(bez(1));
   if (hit > 0.05) {
     const base = P3([0, 0, 0]);
-    const up0 = P3([0, 0, HI]);
+    const up0 = P3([0, 0, HT]);
     const a0 = Math.atan2(up0[1] - base[1], up0[0] - base[0]);
     const a1 = Math.atan2(t1[1] - base[1], t1[0] - base[0]);
     const r0 = Math.hypot(up0[0] - base[0], up0[1] - base[1]);
     const r1 = Math.hypot(t1[0] - base[0], t1[1] - base[1]);
     ctx.lineWidth = Math.max(0.8, S * 0.022);
     for (let k = 0; k < 3; k += 1) {
-      const f = 1.06 - k * 0.14;
+      const f = 1.12 - k * 0.16;
       ctx.strokeStyle = rgba("#1c2a44", (0.34 - k * 0.08) * (0.5 + 0.5 * hit));
       ctx.beginPath();
       for (let m = 0; m <= 12; m += 1) {
@@ -1477,7 +1483,7 @@ export function drawSlalomGate(
   panelPath(P3);
   ctx.fillStyle = C.main;
   ctx.fill();
-  // lighter fold along the pole edge for a flat two-tone panel
+  // lighter fold along the outer pole for a flat two-tone panel
   ctx.save();
   panelPath(P3);
   ctx.clip();
@@ -1494,23 +1500,17 @@ export function drawSlalomGate(
   ctx.lineWidth = Math.max(0.7, S * 0.016);
   ctx.strokeStyle = C.dark;
   ctx.stroke();
-  // white "BK" mark, painted in the panel's own plane
+  // white "BK" mark, painted in the panel's own plane: across the slope,
+  // and up the outer pole
   const cx = (A[0] + B[0] + Cc[0] * 1.15) / 3.15;
   const cz = (A[2] + B[2] + Cc[2]) / 3;
-  const cy = (A[1] + B[1]) / 3;
-  const org = P3([cx, cy, cz]);
-  const vUx = ((Cc[0] - B[0]) / PW) * dir;
-  const vUy = (Cc[1] - B[1]) / PW;
-  const vVraw = vsub(A, B);
-  const vV = vmul(vVraw, 1 / vlen(vVraw));
-  const ux = vUx * S;
-  const uy = vUy * S;
-  const vx = (vV[0] + vV[2] * persp) * S;
-  const vy = (vV[1] - vV[2] * VZ) * S;
+  const org = P3([cx, 0, cz]);
+  const vx = persp * S;
+  const vy = -VZ * S;
   const textH = (0.3 * Math.hypot(vx, vy)) / S;
   if (sag < 0.05 && textH * S >= 4.5) {
     ctx.save();
-    ctx.transform(ux / S, uy / S, -vx / S, -vy / S, org[0], org[1]);
+    ctx.transform(1, 0, -vx / S, -vy / S, org[0], org[1]);
     ctx.font = font(800, 0.3 * S, true);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -1521,9 +1521,11 @@ export function drawSlalomGate(
     ctx.fillStyle = "rgba(255,255,255,0.95)";
     ctx.fillRect(org[0] - S * 0.12, org[1] - S * 0.05, S * 0.24, Math.max(1, S * 0.08));
   }
-  // turning pole (flexible), white tip
-  strokeLine(ctx, curve(P3, 10), poleW, C.dark);
-  strokeLine(ctx, [P3(bez(0.93)), t1], poleW, "#ffffff");
+  // outer pole (rigid), white tip, then the stubby (flexible) over the
+  // panel's low corner
+  strokeLine(ctx, [P3(outerBase), pa], poleW, C.dark);
+  strokeLine(ctx, [P3([dir * PW, 0, HO * 0.93]), pa], poleW, "#ffffff");
+  strokeLine(ctx, curve(P3, 8), poleW, C.dark);
   ctx.restore();
 }
 

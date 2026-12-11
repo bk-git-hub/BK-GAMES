@@ -657,6 +657,23 @@ Lesson:
 - Put both riders' times and places on a gap display, not just a delta on one side: a lone number in a side's colour reads as that side's score.
 - Derive every on-screen gap from the times shown beside it, and send all the surfaces that show one through the same function.
 
+### Slalom Gates Planted the Right Way Round (2026-12-11)
+
+Problem:
+
+- Every gate on the course and on the lobby card stood the wrong way round. The tall pole stood on the riders' line, and the panel sloped down from it to a short pole inside the turn. A parallel snowboard course sets each gate the other way: a short flexible turning pole (a stubby) where the rider turns, a tall rigid outer pole inside the turn, and a triangular panel low at the stubby and high at the outer pole. The riders' line and the side the panel points to were already right.
+
+Correction:
+
+- `drawSlalomGate` now stands the stubby (0.62 m) where the turning pole was, on the rider's line, and the tall outer pole (1.8 m) 1.15 m toward the lane centre. The panel hangs on the outer pole from its top down to 0.42 m, and its low corner is tied to the stubby just under the stubby's top. The gate's footprint, the riders' line, and every position and time in a race are unchanged.
+- A close pass now knocks the stubby toward the panel, about 45 degrees at the hardest slap (the tall pole went about 22). The panel's low corner goes with it, and the outer pole stays still. The motion arcs, the snow puff, the spring back held short by the panel, and reduced motion work as before. The BK mark is painted upright on the panel, across the slope and up the outer pole.
+- The lobby card's 14 gates swap their poles' heights the same way. The art kit's, renderer's, and stage's comments and the design document now describe the gate as it is.
+- Checks: web typecheck, lint, and build pass. A side-by-side sheet of the old and new gates (red and blue, both flips, at rest and slapped either way) shows the new panel low at the stubby and the BK mark readable. In the production build, a race's frames show each stubby 0.5 m inside its rider's line and the tall pole 1.15 m toward the lane centre. The lobby card's trails pass every gate on its short pole's side.
+
+Lesson:
+
+- Check sports equipment against how the real thing is set before drawing it: a gate drawn from memory can be right in plan and wrong in elevation.
+
 ## Current Public Status
 
 Ready to show as portfolio material:

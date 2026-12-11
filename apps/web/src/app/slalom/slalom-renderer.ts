@@ -328,8 +328,8 @@ function streakInk(metres: number) {
   return Math.min(1, Math.sqrt(STREAK_INK / Math.max(1e-6, Math.abs(metres))));
 }
 
-// A slapped pole's flex `age` seconds after the board passed it, -1..1:
-// pushed over as the rider's shoulder goes by, then springing back and forth,
+// A slapped stubby's flex `age` seconds after the board passed it, -1..1:
+// knocked over as the rider's body goes by, then springing back and forth,
 // settled by about 0.4 s. `still` (reduced motion) springs back without the
 // wobble.
 function slapCurve(age: number, still: boolean) {

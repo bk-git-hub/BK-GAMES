@@ -678,18 +678,24 @@ Lesson:
 
 Problem:
 
-- Every gate on the course and on the lobby card stood the wrong way round. The tall pole stood on the riders' line, and the panel sloped down from it to a short pole inside the turn. A parallel snowboard course sets each gate the other way: a short flexible turning pole (a stubby) where the rider turns, a tall rigid outer pole inside the turn, and a triangular panel low at the stubby and high at the outer pole. The riders' line and the side the panel points to were already right.
+- Every gate on the course and on the lobby card stood the wrong way round. The tall pole stood on the riders' line, and the flag sloped down from its tip to a short pole inside the turn, hanging there above the snow. A parallel snowboard course (FIS parallel giant slalom) sets each gate the other way. A short flexible turning pole (a stubby) stands where the rider turns, and a tall rigid outer pole stands inside the turn. The flag is fastened at the bottom of the gate: its base runs along the snow, its short side runs up the stubby in a sleeve, and its long side runs up the outer pole, which stands well above it. The riders' line and the side the flag points to were already right.
 
 Correction:
 
-- `drawSlalomGate` now stands the stubby (0.62 m) where the turning pole was, on the rider's line, and the tall outer pole (1.8 m) 1.15 m toward the lane centre. The panel hangs on the outer pole from its top down to 0.42 m, and its low corner is tied to the stubby just under the stubby's top. The gate's footprint, the riders' line, and every position and time in a race are unchanged.
-- A close pass now knocks the stubby toward the panel, about 45 degrees at the hardest slap (the tall pole went about 22). The panel's low corner goes with it, and the outer pole stays still. The motion arcs, the snow puff, the spring back held short by the panel, and reduced motion work as before. The BK mark is painted upright on the panel, across the slope and up the outer pole.
-- The lobby card's 14 gates swap their poles' heights the same way. The art kit's, renderer's, and stage's comments and the design document now describe the gate as it is.
-- Checks: web typecheck, lint, and build pass. A side-by-side sheet of the old and new gates (red and blue, both flips, at rest and slapped either way) shows the new panel low at the stubby and the BK mark readable. In the production build, a race's frames show each stubby 0.5 m inside its rider's line and the tall pole 1.15 m toward the lane centre. The lobby card's trails pass every gate on its short pole's side.
+- `drawSlalomGate` now stands a 0.5 m stubby where the turning pole was, on the rider's line, and the 1.8 m outer pole 1.15 m toward the lane centre. The flag's base sits 5 cm above the snow, its short side runs up the stubby to 0.47 m, and its long side runs up the outer pole to 1.1 m. That leaves 0.7 m of pole above the flag, close to the FIS flag (45 cm short side, 110 cm long side, fastened at the bottom of the gate). The gate's footprint, the riders' line, and every position and time in a race are unchanged.
+- A close pass now knocks the stubby toward the flag, about 45 degrees at the hardest slap (the tall pole went about 22). The flag's short side bends with it, its top edge goes slack and droops with a crease, and the outer pole stays still. The motion arcs, the snow puff, the spring back held short by the flag, and reduced motion work as before. The BK mark is painted upright on the flag, across the slope and up the outer pole, 60% of the way out, where the flag is tall enough for it.
+- The top edge's length at rest is measured to the same point on the unbent stubby that the drawing uses. A first version took it 0.6 cm off that point, so every standing flag drew the slack crease and a 2.8 cm droop, which a review caught before release.
+- The lobby card's 14 gates and the side-pick icon are reshaped the same way, in the same proportions. The art kit's, renderer's, motion's, and stage's comments and the design document now describe the gate as it is.
+- Checks:
+  - Web typecheck, lint, and build pass.
+  - A side-by-side sheet shows red and blue, both flips, at rest, slapped either way, and leaning with the view's perspective. It shows each flag on the snow, low at the stubby, with the outer pole above it and no crease at rest.
+  - In the production build, a race's frames show each stubby 0.5 m inside its rider's line and the tall pole 1.15 m toward the lane centre. The lobby card's trails pass every gate on its short pole's side.
+  - A review in four parts (drawing code, every other depiction of a gate, the FIS rules and race photos, the merge with main), each finding checked by a second reviewer, confirmed the orientation and found the rest-length bug, the flag's height, and four stale comments, all fixed here.
 
 Lesson:
 
-- Check sports equipment against how the real thing is set before drawing it: a gate drawn from memory can be right in plan and wrong in elevation.
+- Check sports equipment against how the real thing is set before drawing it, in plan and in elevation: the first fix turned the gates round and still left the flags hanging off the pole tips.
+- Take a rest state from the same curve the drawing uses: a rest length measured to a point a few millimetres off put a slack crease on every standing flag.
 
 ## Current Public Status
 

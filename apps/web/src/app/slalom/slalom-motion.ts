@@ -71,9 +71,9 @@ const FRAME_SMOOTH = 0.3;
 // The framing makes room under a split plate this long (race time) before
 // the plate shows, so a plate never drops onto a rider the camera framed.
 const FRAME_LEAD = 0.9;
-// A board this close to a gate's turning pole as it passes (m) slaps the
-// panel fully, and one PASS_FADE further off not at all. The line through a
-// gate passes half a metre from the pole.
+// A board this close to a gate's turning pole (the stubby) as it passes (m)
+// knocks it over fully, and one PASS_FADE further off not at all. The line
+// through a gate passes half a metre from the pole.
 const PASS_NEAR = 0.45;
 const PASS_FADE = 0.6;
 // Drive out of a turn (m/s² along the path) the boards' sound swells from,

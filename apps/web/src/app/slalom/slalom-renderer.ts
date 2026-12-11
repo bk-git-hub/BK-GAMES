@@ -122,8 +122,8 @@ export type SlalomFinishBoard = {
 // A gate pole flexed by more than the riders' own positions show (0..1).
 export type SlalomGateHit = { side: SlalomSide; gate: number; amount: number };
 
-// A rider passing a gate's turning pole close enough to slap its panel: the
-// race time the board passed the pole and how hard (0..1).
+// A rider passing a gate's turning pole (the stubby) close enough to knock
+// it over: the race time the board passed the pole and how hard (0..1).
 export type SlalomGatePass = { side: SlalomSide; gate: number; t: number; amount: number };
 
 export type SlalomFrame = {
@@ -136,9 +136,10 @@ export type SlalomFrame = {
   gatesOpen?: number;
   board?: SlalomFinishBoard;
   hits?: readonly SlalomGateHit[];
-  // Every close pass of the race (getSlalomGatePasses): each slapped panel
-  // flexes and wobbles for about 0.4 s of race time from its pass, throwing
-  // a little snow. Left out: a pole flexes only while a rider brushes it.
+  // Every close pass of the race (getSlalomGatePasses): each knocked stubby
+  // flexes and wobbles for about 0.4 s of race time from its pass, the
+  // flag's sleeve with it, throwing a little snow. Left out: a stubby flexes
+  // only while a rider brushes it.
   passes?: readonly SlalomGatePass[];
   // Seconds on a steady clock (the race clock suits slow motion): drives
   // the moving parts (snow spray, a rocking rider in the gate, flailing
@@ -835,10 +836,10 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     items.push(it);
   }
 
-  // A gate's turning-pole flex, -1..1 (+ toward the panel). With the race's
-  // close passes, a slapped panel is pushed over as the rider goes by, then
+  // A gate's stubby flex, -1..1 (+ toward the flag). With the race's close
+  // passes, a knocked stubby is pushed over as the rider goes by, then
   // springs back and forth until it settles (slapCurve), on the race clock,
-  // and eases back to rest once the replay stops. Without them a pole
+  // and eases back to rest once the replay stops. Without them a stubby
   // flexes while a rider of that course is just past it and within a metre
   // of it. A hit given with the frame flexes it further.
   function hitFor(side: SlalomSide, n: number, gx: number, gy: number) {
@@ -866,10 +867,10 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
     return best;
   }
 
-  // The snow a slapped panel knocks loose: a few grains thrown out past the
-  // panel and down the hill, arcing up and falling back within PUFF_S of
-  // the pass. `dir` is the panel's side of the pole (+1 screen right). None
-  // with reduced motion.
+  // The snow a knocked gate throws off its flag: a few grains thrown out
+  // past the flag and down the hill, arcing up and falling back within
+  // PUFF_S of the pass. `dir` is the flag's side of the stubby (+1 screen
+  // right). None with reduced motion.
   function drawPuff(ctx: CanvasRenderingContext2D, side: SlalomSide, n: number, gx: number, gy: number, dir: number) {
     if (reduced || !framePasses || frameTime === undefined) return;
     for (const p of framePasses) {
@@ -890,7 +891,7 @@ export function createSlalomRenderer(options: SlalomRendererOptions = {}): Slalo
           const h1 = slalomHash(n, k, sideSeed);
           const h2 = slalomHash(k, n, sideSeed + 2);
           const h3 = slalomHash(n + k, k, sideSeed + 4);
-          // out past the panel and down the hill, a fan about 90 degrees wide
+          // out past the flag and down the hill, a fan about 90 degrees wide
           const ang = (dir > 0 ? 0.55 : Math.PI - 0.55) + (h1 - 0.5) * 1.6;
           const dist = (0.15 + 1.05 * (0.45 + 0.55 * h2) * out) * S;
           const lift = 0.75 * (0.4 + 0.6 * h3) * 4 * u * (1 - u) * SLALOM_VZ * S;

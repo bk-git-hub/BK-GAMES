@@ -1332,17 +1332,28 @@ export function drawSlalomRider(
 // Gates, carve trails, skid marks, spray
 // =========================================================================
 
-// A gate as a parallel snowboard course sets it: a short flexible turning
-// pole (a stubby) on the rider's line, a tall rigid outer pole on the inside
-// of the turn, and a triangular panel between them, low at the stubby and
+// A gate as a parallel snowboard course sets it (FIS parallel giant
+// slalom): a short flexible turning pole (a stubby) on the rider's line, a
+// tall rigid outer pole on the inside of the turn, and the gate flag between
+// them, fastened at the bottom of the gate. The flag's base runs along the
+// snow, its short side up the stubby in a sleeve, and its long side up the
+// outer pole, which stands well above it: the flag is low at the stubby and
 // high at the outer pole. The rider goes round the outside of the stubby,
-// the panel on the inside of the turn, and a close pass knocks the stubby
-// over toward the panel. Heights and width in metres; `low` is where the
-// panel's bottom corner sits on the outer pole.
-export const SLALOM_GATE_ART = { turn: 0.62, outer: 1.8, width: 1.15, low: 0.42 };
+// the flag on the inside of the turn, and a close pass knocks the stubby
+// over toward the flag. In metres: the stubby (`turn`) and the outer pole
+// (`outer`), the flag's width, its base above the snow, and where its sides
+// end on the stubby (`sleeve`) and on the outer pole (`top`).
+export const SLALOM_GATE_ART = {
+  turn: 0.5,
+  outer: 1.8,
+  width: 1.15,
+  base: 0.05,
+  sleeve: 0.47,
+  top: 1.1,
+};
 const GATE = SLALOM_GATE_ART;
 
-// Is a gate on the right of its lane's centre line? (use as flip: the panel
+// Is a gate on the right of its lane's centre line? (use as flip: the flag
 // points toward the lane centre, the inside of the turn round the gate.)
 export function getSlalomGateFlip(gateX: number, laneX: number): boolean {
   return gateX > laneX;
@@ -1350,10 +1361,11 @@ export function getSlalomGateFlip(gateX: number, laneX: number): boolean {
 
 export type SlalomGateOptions = {
   side?: SlalomSide;
-  // false = panel to screen right, true = to the left.
+  // false = flag to screen right, true = to the left.
   flip?: boolean;
-  // -1..1: the stubby flexes toward the panel, the panel going slack (+), or
-  // springs back past upright (-), held short by the panel pulled taut.
+  // -1..1: the stubby flexes toward the flag, the flag's top edge going
+  // slack (+), or springs back past upright (-), held short by the flag
+  // pulled taut.
   hit?: number;
   persp?: number;
   scale?: number;
@@ -1370,21 +1382,22 @@ export function drawSlalomGate(
   const C = sideColors(opts.side);
   const dir = opts.flip ? -1 : 1;
   const flex = clamp(opts.hit || 0, -1, 1);
-  // swinging back away from the panel, the stubby soon pulls it taut
+  // swinging back away from the flag, the stubby soon pulls it taut
   const hit = flex < 0 ? flex * 0.6 : flex;
   const persp = opts.persp || 0;
   const bst = boostFor(S);
   const HT = GATE.turn;
   const HO = GATE.outer;
   const PW = GATE.width;
-  const PL = GATE.low;
-  // A brushed stubby bends from its base toward the panel and a little
+  // A brushed stubby bends from its base toward the flag and a little
   // downhill (the rider's push), and back the other way as it springs back:
-  // at full flex about 50 degrees, which a short pole shows plainly.
+  // at full flex about 50 degrees, which a short pole shows plainly. With
+  // the curve's control point at half height, the unbent stubby's bez(u)
+  // stands u * HT up the pole.
   const beta = hit * 0.9;
   const sb = HT * Math.sin(beta);
   const tip: Vec3 = [dir * 0.95 * sb, 0.31 * sb, HT * Math.cos(beta)];
-  const ctl: Vec3 = [tip[0] * 0.1, tip[1] * 0.1, HT * 0.55];
+  const ctl: Vec3 = [tip[0] * 0.1, tip[1] * 0.1, HT * 0.5];
   const bez = (u: number): Vec3 => {
     const b = 2 * u * (1 - u);
     const c = u * u;
@@ -1392,27 +1405,35 @@ export function drawSlalomGate(
   };
   const P3 = (q: Vec3): Pt => [x + (q[0] + q[2] * persp) * S, y + (q[1] - q[2] * VZ) * S];
   const G3 = (q: Vec3): Pt => [x + (q[0] + q[2] * SUN.x) * S, y + (q[1] + q[2] * SUN.y) * S];
-  // The panel hangs on the outer pole from its top (A) down to `low` (B),
-  // and its low corner (C) is tied to the stubby just under its top.
-  const A: Vec3 = [dir * PW, 0, HO];
-  const B: Vec3 = [dir * PW, 0, PL];
-  const Cc = bez(0.9);
-  // the panel's free top edge goes slack (and droops) as the stubby bends in
-  const C0: Vec3 = [0, 0, HT * 0.9];
-  const L0 = vlen(vsub(A, C0));
-  const Lc = vlen(vsub(A, Cc));
+  // The flag: down the outer pole from `top` (A) to its base (B), along the
+  // snow to the stubby, and up the stubby's sleeve, bending with it, from
+  // uB to uT.
+  const uB = GATE.base / HT;
+  const uT = GATE.sleeve / HT;
+  const A: Vec3 = [dir * PW, 0, GATE.top];
+  const B: Vec3 = [dir * PW, 0, GATE.base];
+  const Ct = bez(uT);
+  // The flag's free top edge goes slack (and droops) as the stubby bends
+  // in. Its length at rest is to the sleeve's top on the unbent stubby, the
+  // same point bez(uT) gives there, so a gate at rest is taut.
+  const L0 = vlen(vsub(A, [0, 0, GATE.sleeve]));
+  const Lc = vlen(vsub(A, Ct));
   const sag = Math.min(0.2, 0.55 * Math.sqrt(Math.max(0, (3 * Lc * (L0 - Lc)) / 8)));
-  const Mmid = vmix(A, Cc, 0.5);
+  const Mmid = vmix(A, Ct, 0.5);
   const Mq: Vec3 = [Mmid[0], Mmid[1], Mmid[2] - 2 * sag];
-  const panelPath = (proj: (q: Vec3) => Pt) => {
+  const sleeve = (proj: (q: Vec3) => Pt) => {
+    const p: Pt[] = [];
+    for (let i = 0; i <= 4; i += 1) p.push(proj(bez(lerp(uB, uT, i / 4))));
+    return p;
+  };
+  const flagPath = (proj: (q: Vec3) => Pt) => {
     const a = proj(A);
     const b = proj(B);
-    const c = proj(Cc);
     const m = proj(Mq);
     ctx.beginPath();
     ctx.moveTo(a[0], a[1]);
     ctx.lineTo(b[0], b[1]);
-    ctx.lineTo(c[0], c[1]);
+    for (const p of sleeve(proj)) ctx.lineTo(p[0], p[1]);
     ctx.quadraticCurveTo(m[0], m[1], a[0], a[1]);
     ctx.closePath();
   };
@@ -1423,16 +1444,17 @@ export function drawSlalomGate(
     return p;
   };
   const outerBase: Vec3 = [dir * PW, 0, 0];
+  const outerTop: Vec3 = [dir * PW, 0, HO];
 
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   // cast shadow
   shadowBegin(ctx);
-  panelPath(G3);
+  flagPath(G3);
   ctx.fill();
   strokeLine(ctx, curve(G3, 8), poleW, colors.shadow);
-  strokeLine(ctx, [G3(outerBase), G3(A)], poleW, colors.shadow);
+  strokeLine(ctx, [G3(outerBase), G3(outerTop)], poleW, colors.shadow);
   shadowEnd(ctx);
   // snow mounds at the pole bases
   const mound = (q: Vec3) => {
@@ -1476,34 +1498,37 @@ export function drawSlalomGate(
       ctx.stroke();
     }
   }
-  // panel
+  // flag
   const pa = P3(A);
   const pb = P3(B);
-  const pc = P3(Cc);
-  panelPath(P3);
+  const pct = P3(Ct);
+  const pcb = P3(bez(uB));
+  const pcm = P3(bez((uB + uT) / 2));
+  flagPath(P3);
   ctx.fillStyle = C.main;
   ctx.fill();
-  // lighter fold along the outer pole for a flat two-tone panel
+  // lighter fold along the outer pole for a flat two-tone flag
   ctx.save();
-  panelPath(P3);
+  flagPath(P3);
   ctx.clip();
   const pm = P3(vmix(B, A, 0.5));
-  fillPoly(ctx, [pa, pb, [lerp(pm[0], pc[0], 0.16), lerp(pm[1], pc[1], 0.16)]], C.tint);
+  fillPoly(ctx, [pa, pb, [lerp(pm[0], pcm[0], 0.16), lerp(pm[1], pcm[1], 0.16)]], C.tint);
   if (sag > 0.02) {
-    // a crease from the slack edge down to the low corner
+    // a crease from the slack top edge down to the base, at the outer pole
     const pq = P3(Mq);
-    const mid: Pt = [0.25 * pa[0] + 0.5 * pq[0] + 0.25 * pc[0], 0.25 * pa[1] + 0.5 * pq[1] + 0.25 * pc[1]];
-    fillPoly(ctx, [mid, pb, [lerp(pb[0], pc[0], 0.5), lerp(pb[1], pc[1], 0.5)]], rgba(C.dark, 0.32));
+    const mid: Pt = [0.25 * pa[0] + 0.5 * pq[0] + 0.25 * pct[0], 0.25 * pa[1] + 0.5 * pq[1] + 0.25 * pct[1]];
+    fillPoly(ctx, [mid, pb, [lerp(pb[0], pcb[0], 0.5), lerp(pb[1], pcb[1], 0.5)]], rgba(C.dark, 0.32));
   }
   ctx.restore();
-  panelPath(P3);
+  flagPath(P3);
   ctx.lineWidth = Math.max(0.7, S * 0.016);
   ctx.strokeStyle = C.dark;
   ctx.stroke();
-  // white "BK" mark, painted in the panel's own plane: across the slope,
-  // and up the outer pole
-  const cx = (A[0] + B[0] + Cc[0] * 1.15) / 3.15;
-  const cz = (A[2] + B[2] + Cc[2]) / 3;
+  // white "BK" mark, painted in the flag's own plane (across the slope, and
+  // up the outer pole), centred 60% of the way out to the outer pole, where
+  // the flag is tall enough for it
+  const cx = dir * PW * 0.6;
+  const cz = (GATE.base + GATE.sleeve + 0.6 * (GATE.top - GATE.sleeve)) / 2;
   const org = P3([cx, 0, cz]);
   const vx = persp * S;
   const vy = -VZ * S;
@@ -1521,10 +1546,10 @@ export function drawSlalomGate(
     ctx.fillStyle = "rgba(255,255,255,0.95)";
     ctx.fillRect(org[0] - S * 0.12, org[1] - S * 0.05, S * 0.24, Math.max(1, S * 0.08));
   }
-  // outer pole (rigid), white tip, then the stubby (flexible) over the
-  // panel's low corner
-  strokeLine(ctx, [P3(outerBase), pa], poleW, C.dark);
-  strokeLine(ctx, [P3([dir * PW, 0, HO * 0.93]), pa], poleW, "#ffffff");
+  // outer pole (rigid) standing above the flag, white tip, then the stubby
+  // (flexible) over the flag's sleeve
+  strokeLine(ctx, [P3(outerBase), P3(outerTop)], poleW, C.dark);
+  strokeLine(ctx, [P3([dir * PW, 0, HO * 0.93]), P3(outerTop)], poleW, "#ffffff");
   strokeLine(ctx, curve(P3, 8), poleW, C.dark);
   ctx.restore();
 }

@@ -461,17 +461,17 @@
   opacity: 1;
 }
 
-/* A gate: the triangular panel high at the tall outer pole and low at the
-   short turning pole, as on the course. */
+/* A gate as on the course: the flag on the snow, low at the short turning
+   pole and high at the tall outer pole, which stands above it. */
 .sideFlag {
   grid-area: flag;
   width: 17px;
   height: 18px;
   background: currentColor;
   color: var(--side);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 18'%3E%3Cpath d='M2 1.5V17.5M15 12V17.5' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M2 2.2L15 12.4H2z' fill='black'/%3E%3C/svg%3E")
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 18'%3E%3Cpath d='M2 1.5V17.5M15 13.1V17.5' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M2 7.7L15 13.3V17.1H2z' fill='black'/%3E%3C/svg%3E")
     center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 18'%3E%3Cpath d='M2 1.5V17.5M15 12V17.5' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M2 2.2L15 12.4H2z' fill='black'/%3E%3C/svg%3E")
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 18'%3E%3Cpath d='M2 1.5V17.5M15 13.1V17.5' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M2 7.7L15 13.3V17.1H2z' fill='black'/%3E%3C/svg%3E")
     center / contain no-repeat;
 }
 
